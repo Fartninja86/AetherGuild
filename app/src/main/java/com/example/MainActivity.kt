@@ -646,6 +646,7 @@ private fun AetherguildRoot(
                                                 hero = hero,
                                                 dungeon = transient.activeDungeon,
                                                 aiBusy = transient.aiBusy,
+                                                flavorLoadingRoomIds = transient.flavorLoadingRoomIds,
                                                 onEnterNewDungeon = { viewModel.enterNewDungeon(hero) },
                                                 onEnterHiddenDungeon = { template -> viewModel.enterHiddenDungeon(hero, template) },
                                                 onEnterQuestDungeon = { template -> viewModel.enterQuestUnlockedDungeon(hero, template) },
@@ -724,6 +725,25 @@ private fun AetherguildRoot(
                                 text = {
                                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Text(summary.narration, style = MaterialTheme.typography.bodyMedium)
+                                        if (summary.isAiNarrationPending) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                if (perfState.animationsEnabled) {
+                                                    CircularProgressIndicator(
+                                                        modifier = Modifier.size(12.dp),
+                                                        strokeWidth = 2.dp,
+                                                        color = AetherCyan
+                                                    )
+                                                }
+                                                Text(
+                                                    text = "AI GM enriching finisher chronicle...",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = AetherCyan
+                                                )
+                                            }
+                                        }
                                         if (summary.victory) {
                                             Text(
                                                 text = "+${summary.goldEarned}G  •  +${summary.apEarned} AP  •  +${summary.xpEarned} XP",

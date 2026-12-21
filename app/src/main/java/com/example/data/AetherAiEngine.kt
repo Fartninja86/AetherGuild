@@ -31,8 +31,9 @@ import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 
 private const val TAG = "AetherAiEngine"
-private const val PRIMARY_TIMEOUT_MS = 25_000L
-private const val FALLBACK_TIMEOUT_MS = 35_000L
+private const val PRIMARY_TIMEOUT_MS = 14_000L
+private const val FALLBACK_TIMEOUT_MS = 18_000L
+private const val FAST_TIMEOUT_MS = 7_500L
 
 private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
 private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
@@ -95,20 +96,22 @@ class AetherAiEngine {
     private suspend fun <T> runWithFallback(
         primary: GenerativeModel,
         fallback: GenerativeModel,
+        primaryTimeoutMs: Long = PRIMARY_TIMEOUT_MS,
+        fallbackTimeoutMs: Long = FALLBACK_TIMEOUT_MS,
         block: suspend (GenerativeModel) -> T
     ): T {
         try {
-            return withTimeout(PRIMARY_TIMEOUT_MS) { block(primary) }
+            return withTimeout(primaryTimeoutMs) { block(primary) }
         } catch (e: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
-            Log.w(TAG, "Primary model timed out after ${PRIMARY_TIMEOUT_MS}ms; falling back", e)
+            Log.w(TAG, "Primary model timed out after ${primaryTimeoutMs}ms; falling back", e)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             if (!isTransientAiFailure(e)) throw e
             Log.w(TAG, "Primary model hit transient error; falling back", e)
         }
-        return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback) }
+        return withTimeout(fallbackTimeoutMs) { block(fallback) }
     }
 
     private fun systemPrompt() = content {
@@ -133,6 +136,7 @@ class AetherAiEngine {
 
     private val primaryTextModel by lazy { textModel("gemini-4-hydrogen", ThinkingLevel.LOW) }
     private val fallbackTextModel by lazy { textModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL) }
+    private val fastTextModel by lazy { textModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL) }
 
     private val villagerSchema = Schema.obj(
         properties = mapOf(
@@ -210,10 +214,10 @@ class AetherAiEngine {
     private val primaryVillagerModel by lazy { jsonModel("gemini-4-hydrogen", ThinkingLevel.LOW, villagerSchema) }
     private val fallbackVillagerModel by lazy { jsonModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL, villagerSchema) }
 
-    private val primaryDungeonModel by lazy { jsonModel("gemini-4-hydrogen", ThinkingLevel.LOW, dungeonSchema) }
+    private val primaryDungeonModel by lazy { jsonModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL, dungeonSchema) }
     private val fallbackDungeonModel by lazy { jsonModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL, dungeonSchema) }
 
-    private val primaryRivalModel by lazy { jsonModel("gemini-4-hydrogen", ThinkingLevel.LOW, rivalSchema) }
+    private val primaryRivalModel by lazy { jsonModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL, rivalSchema) }
     private val fallbackRivalModel by lazy { jsonModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL, rivalSchema) }
 
     private val primaryCreatureModel by lazy { jsonModel("gemini-4-hydrogen", ThinkingLevel.LOW, creatureSchema) }
@@ -239,9 +243,16 @@ class AetherAiEngine {
     private suspend fun streamJson(
         primary: GenerativeModel,
         fallback: GenerativeModel,
-        prompt: String
+        prompt: String,
+        primaryTimeoutMs: Long = PRIMARY_TIMEOUT_MS,
+        fallbackTimeoutMs: Long = FALLBACK_TIMEOUT_MS
     ): JSONObject {
-        val raw = runWithFallback(primary, fallback) { model ->
+        val raw = runWithFallback(
+            primary = primary,
+            fallback = fallback,
+            primaryTimeoutMs = primaryTimeoutMs,
+            fallbackTimeoutMs = fallbackTimeoutMs
+        ) { model ->
             val sb = StringBuilder()
             model.generateContentStream(prompt).collect { chunk ->
                 sb.append(chunk.text.orEmpty())
@@ -252,11 +263,24 @@ class AetherAiEngine {
         return JSONObject(raw)
     }
 
-    private suspend fun streamText(prompt: String): String {
-        val raw = runWithFallback(primaryTextModel, fallbackTextModel) { model ->
+    private suspend fun streamText(
+        prompt: String,
+        useFastModel: Boolean = false,
+        onPartial: ((String) -> Unit)? = null
+    ): String {
+        val raw = runWithFallback(
+            primary = if (useFastModel) fastTextModel else primaryTextModel,
+            fallback = fallbackTextModel,
+            primaryTimeoutMs = if (useFastModel) FAST_TIMEOUT_MS else PRIMARY_TIMEOUT_MS,
+            fallbackTimeoutMs = if (useFastModel) FAST_TIMEOUT_MS else FALLBACK_TIMEOUT_MS
+        ) { model ->
             val sb = StringBuilder()
             model.generateContentStream(prompt).collect { chunk ->
-                sb.append(chunk.text.orEmpty())
+                val delta = chunk.text
+                if (!delta.isNullOrEmpty()) {
+                    sb.append(delta)
+                    onPartial?.invoke(sb.toString().trim())
+                }
             }
             sb.toString()
         }
@@ -311,7 +335,13 @@ class AetherAiEngine {
             Exact Puzzle Constraint (weave a subtle clue without breaking the rules): $puzzleContext
             Generate an atmospheric 2-sentence room description and a helpful, evocative 1-2 sentence clue.
         """.trimIndent()
-        val json = streamJson(primaryDungeonModel, fallbackDungeonModel, prompt)
+        val json = streamJson(
+            primary = primaryDungeonModel,
+            fallback = fallbackDungeonModel,
+            prompt = prompt,
+            primaryTimeoutMs = FAST_TIMEOUT_MS,
+            fallbackTimeoutMs = FAST_TIMEOUT_MS
+        )
         Result.success(
             AiDungeonFlavor(
                 roomDescription = json.optString("roomDescription", "The shifting chamber glows with arcane resonance and ancient stone pillars.").take(350),
@@ -344,7 +374,7 @@ class AetherAiEngine {
             $objectiveLine
             Write 2-3 vivid sentences where ${profession.masterName} demonstrates a secret ${profession.displayName} technique and comments on the valuable insights ${hero.heroName} gained.
         """.trimIndent()
-        Result.success(streamText(prompt))
+        Result.success(streamText(prompt, useFastModel = true))
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -409,7 +439,8 @@ class AetherAiEngine {
         victory: Boolean,
         remainingHp: Int,
         maxHp: Int,
-        companionName: String?
+        companionName: String?,
+        onPartialNarration: ((String) -> Unit)? = null
     ): Result<String> = try {
         val prompt = """
             AI Game Master Scene Narration:
@@ -419,7 +450,7 @@ class AetherAiEngine {
             Fixed Rule Outcome: ${if (victory) "VICTORY" else "DEFEAT"} (Hero HP: $remainingHp/$maxHp)
             Write 2 energetic sentences narrating the climax of this action battle and banter with ${companionName ?: "the crowd"}.
         """.trimIndent()
-        Result.success(streamText(prompt))
+        Result.success(streamText(prompt, useFastModel = true, onPartial = onPartialNarration))
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {

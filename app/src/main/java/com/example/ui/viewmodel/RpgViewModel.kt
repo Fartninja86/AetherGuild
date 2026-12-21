@@ -120,7 +120,8 @@ data class BattleOutcomeSummary(
     val discoveredInsightTitle: String? = null,
     val discoveredInsightProgress: String? = null,
     val unlockedHiddenDungeonNow: Boolean = false,
-    val narration: String = ""
+    val narration: String = "",
+    val isAiNarrationPending: Boolean = false
 )
 
 data class RpgTransientState(
@@ -129,6 +130,7 @@ data class RpgTransientState(
     val bannerMessage: String? = null,
     val errorMessage: String? = null,
     val activeDungeon: DungeonRunState? = null,
+    val flavorLoadingRoomIds: Set<String> = emptySet(),
     val activeCombat: ActiveCombatSession? = null,
     val lastBattleSummary: BattleOutcomeSummary? = null,
     val lastMasterNarration: String? = null,
@@ -1121,34 +1123,75 @@ class RpgViewModel(
 
     private fun requestAiFlavorForRoom(run: DungeonRunState, room: DungeonRoom) {
         viewModelScope.launch {
-            _transient.update { it.copy(aiBusy = true, aiStatusMessage = "AI Game Master sensing chamber...", errorMessage = null) }
+            _transient.update { state ->
+                state.copy(
+                    flavorLoadingRoomIds = state.flavorLoadingRoomIds + room.id,
+                    errorMessage = null
+                )
+            }
             val result = aiEngine.narrateDungeonRoomAndClue(run.themeName, run.floorNumber, room, room.puzzle)
-            result.fold(
-                onSuccess = { flavor ->
-                    _transient.update { state ->
-                        val active = state.activeDungeon ?: return@update state
-                        val existingRoom = active.rooms[room.id] ?: return@update state
-                        val patched = existingRoom.copy(
-                            roomDescription = flavor.roomDescription,
-                            aiClueText = flavor.clueText
-                        )
-                        val clues = if (room.type == DungeonRoomType.CLUE_SHRINE || room.type == DungeonRoomType.PUZZLE_CHAMBER) {
-                            (active.collectedClues + "${room.type.label}: ${flavor.clueText}").distinct()
-                        } else active.collectedClues
-                        state.copy(
-                            activeDungeon = active.copy(
-                                rooms = active.rooms + (room.id to patched),
-                                collectedClues = clues
-                            )
-                        )
-                    }
-                },
-                onFailure = { err ->
-                    _transient.update { it.copy(errorMessage = "Dungeon narration error: ${err.localizedMessage}") }
+            val flavor = result.getOrElse { buildFallbackRoomFlavor(run, room) }
+            _transient.update { state ->
+                val active = state.activeDungeon
+                if (active == null || active.runId != run.runId) {
+                    return@update state.copy(flavorLoadingRoomIds = state.flavorLoadingRoomIds - room.id)
                 }
-            )
-            _transient.update { it.copy(aiBusy = false, aiStatusMessage = null) }
+                val existingRoom = active.rooms[room.id]
+                    ?: return@update state.copy(flavorLoadingRoomIds = state.flavorLoadingRoomIds - room.id)
+                val patched = existingRoom.copy(
+                    roomDescription = flavor.roomDescription,
+                    aiClueText = flavor.clueText
+                )
+                val clues = if (room.type == DungeonRoomType.CLUE_SHRINE || room.type == DungeonRoomType.PUZZLE_CHAMBER) {
+                    (active.collectedClues + "${room.type.label}: ${flavor.clueText}").distinct()
+                } else active.collectedClues
+                state.copy(
+                    activeDungeon = active.copy(
+                        rooms = active.rooms + (room.id to patched),
+                        collectedClues = clues
+                    ),
+                    flavorLoadingRoomIds = state.flavorLoadingRoomIds - room.id
+                )
+            }
         }
+    }
+
+    private fun buildFallbackRoomFlavor(
+        run: DungeonRunState,
+        room: DungeonRoom
+    ): com.example.data.AiDungeonFlavor {
+        val desc = when (room.type) {
+            DungeonRoomType.ENTRANCE ->
+                "Lanternlight spills across the threshold of ${run.themeName} (Floor ${run.floorNumber}), awakening carved directional glyphs along the stone arches."
+            DungeonRoomType.PUZZLE_CHAMBER ->
+                "A resonant mechanism of amber gears and dormant sigil plates hums across the flagstones of ${run.themeName}."
+            DungeonRoomType.CLUE_SHRINE ->
+                "Ancient explorers inscribed crystalline tallies along this quiet pedestal inside ${run.themeName}."
+            DungeonRoomType.TREASURE ->
+                "A gilded relic coffer rests inside a faint protective ward, untouched since the last Guild expedition."
+            DungeonRoomType.CREATURE_DEN ->
+                "Soft bioluminescent moss carpets this hollow where an untamed Aetherkin watches curiously from the shadows."
+            DungeonRoomType.SKIRMISH ->
+                "${room.enemyName.ifBlank { "A sanctum sentinel" }} steps forward from the mist, blades ringing across the chamber stone."
+            DungeonRoomType.BOSS_STAIRS ->
+                "Runic pressure swells around the Apex Sanctum Gate as ${room.enemyName.ifBlank { "the Floor Warden" }} guards the descent."
+        }
+        val clue = when (room.type) {
+            DungeonRoomType.PUZZLE_CHAMBER ->
+                room.puzzle?.let { "Study the seal carefully: ${it.solutionSummaryForAi()}" }
+                    ?: "Align every rune on the pedestal before forcing the lock."
+            DungeonRoomType.CLUE_SHRINE ->
+                "Touch the shrine pedestal to claim +12 AP and etch this chamber's route into your chronicle."
+            DungeonRoomType.TREASURE ->
+                "The ward-ring drops as soon as you open the coffer—claim the spoils before advancing."
+            DungeonRoomType.CREATURE_DEN ->
+                "Lower your weapon and offer an Aether chime to bond this wild spirit to your Sanctuary."
+            DungeonRoomType.SKIRMISH, DungeonRoomType.BOSS_STAIRS ->
+                "Watch the glowing crimson telegraph ring—dash clear before impact, then counter with your companion!"
+            DungeonRoomType.ENTRANCE ->
+                "Follow highlighted corridors on the map grid to uncover shrines, vaults, and the Apex Gate."
+        }
+        return com.example.data.AiDungeonFlavor(roomDescription = desc, clueText = clue)
     }
 
     fun updatePuzzleInteraction(hero: HeroProfile, roomId: String, updatedPuzzle: DungeonPuzzle) {
@@ -1342,295 +1385,319 @@ class RpgViewModel(
         potionsUsed: Int
     ) {
         val session = _transient.value.activeCombat ?: return
-        _transient.update { it.copy(activeCombat = null, aiBusy = true, aiStatusMessage = "Tallying battle spoils & AI chronicle...") }
+        val dna = HeroIdentityCatalog.resolveDna(hero)
+        val companionLine = activeCreature?.customName?.let { " alongside $it" }.orEmpty()
+        val instantNarration = if (victory) {
+            "${hero.heroName} unleashed ${dna.signatureFinisherTitle}$companionLine to fell ${session.foeName}!"
+        } else {
+            "${hero.heroName} weathered ${session.foeName}'s surge and tactically withdrew to regroup."
+        }
 
+        val newPotions = (hero.potionsCount - potionsUsed.toLong()).coerceAtLeast(0L)
+        var totalGoldEarned = 0L
+        var totalApEarned = 0L
+        var totalXpEarned = 0L
+        var lootRoll: BattleLootRollResult? = null
+        var updatedDungeonAfterWin: DungeonRunState? = null
+        var heroUpdates: Map<String, Any> = mapOf("potionsCount" to newPotions)
+        var syncTierHeroSnapshot: HeroProfile? = null
+
+        when (session) {
+            is ActiveCombatSession.DungeonBattle -> {
+                val run = _transient.value.activeDungeon
+                if (victory && run != null) {
+                    val baseGold = if (session.isBoss) 140L else 50L
+                    val roll = BattleLootCatalog.rollMonsterLoot(
+                        hero = hero,
+                        foeName = session.foeName,
+                        isBoss = session.isBoss,
+                        isArena = false,
+                        creatures = creaturesState.value
+                    )
+                    lootRoll = roll
+                    val goldReward = ((baseGold + roll.bonusGold) * run.goldMultiplier).toLong()
+                    val apReward = ((if (session.isBoss) 45L else 18L) * if (run.isHiddenDungeon) 2L else 1L)
+                    val xpReward = ((if (session.isBoss) 85L else 35L) * if (run.isHiddenDungeon) 2L else 1L)
+
+                    val activeExpeditionQuest = GuildQuestCatalog.activeQuests(hero, _transient.value.dynamicQuests)
+                        .firstOrNull { it.category == QuestCategory.DUNGEON_EXPEDITION }
+                    val expeditionGold = activeExpeditionQuest?.rewardGold ?: 0L
+                    val expeditionAp = activeExpeditionQuest?.rewardAp ?: 0L
+                    val expeditionXp = activeExpeditionQuest?.rewardXp ?: 0L
+                    val expeditionKey = activeExpeditionQuest?.rewardKeySpheres ?: 0L
+
+                    totalGoldEarned = goldReward + expeditionGold
+                    totalApEarned = apReward + expeditionAp
+                    totalXpEarned = xpReward + expeditionXp
+
+                    val newXp = hero.xp + totalXpEarned
+                    val newLevel = computeLevelFromXp(hero.level, newXp)
+                    val gainedSlv = (newLevel - hero.level).coerceAtLeast(0L) + if (session.isBoss) 1L else 0L
+
+                    val existingRoom = run.rooms[session.roomId]
+                    if (existingRoom != null) {
+                        val updatedRooms = run.rooms + (session.roomId to existingRoom.copy(cleared = true))
+                        updatedDungeonAfterWin = run.copy(
+                            rooms = updatedRooms,
+                            runGoldEarned = run.runGoldEarned + goldReward.toInt(),
+                            runApEarned = run.runApEarned + apReward.toInt(),
+                            floorCompleted = run.floorCompleted || session.isBoss
+                        )
+                    }
+
+                    val baseUnlocked = if (activeExpeditionQuest != null) {
+                        hero.unlockedNodeIds.filterNot { it == GuildQuestCatalog.activeToken(activeExpeditionQuest.id) } +
+                            GuildQuestCatalog.doneToken(activeExpeditionQuest.id)
+                    } else {
+                        hero.unlockedNodeIds
+                    }
+                    val newUnlocked = (baseUnlocked + listOfNotNull(
+                        roll.droppedClassSkill?.id,
+                        roll.droppedBeastSkill?.id,
+                        roll.grantedInsightTag
+                    )).distinct().take(120)
+
+                    val updates = mutableMapOf<String, Any>(
+                        "gold" to (hero.gold + totalGoldEarned),
+                        "ap" to (hero.ap + totalApEarned),
+                        "xp" to newXp,
+                        "level" to newLevel,
+                        "sphereLevels" to (hero.sphereLevels + gainedSlv),
+                        "potionsCount" to (newPotions + roll.extraElixirs).coerceAtMost(999L),
+                        "powerSpheres" to (hero.powerSpheres + 1L + roll.extraPowerSpheres).coerceAtMost(9999L),
+                        "manaSpheres" to (hero.manaSpheres + roll.extraManaSpheres).coerceAtMost(9999L),
+                        "abilitySpheres" to (hero.abilitySpheres + roll.extraAbilitySpheres + if (session.isBoss) 1L else 0L).coerceAtMost(9999L),
+                        "keySpheres" to (hero.keySpheres + expeditionKey + roll.extraKeySpheres + if (session.isBoss) 1L else 0L).coerceAtMost(999L),
+                        "unlockedNodeIds" to newUnlocked
+                    )
+                    if (roll.weaponTierUp && hero.weaponTier < 10L) {
+                        updates["weaponTier"] = hero.weaponTier + 1L
+                    }
+                    if (roll.charmTierUp && hero.charmTier < 10L) {
+                        updates["charmTier"] = hero.charmTier + 1L
+                    }
+                    if (session.isBoss) {
+                        updates["dungeonsCleared"] = hero.dungeonsCleared + 1L
+                    }
+                    heroUpdates = updates
+                    syncTierHeroSnapshot = hero.copy(
+                        level = newLevel,
+                        dungeonsCleared = if (session.isBoss) hero.dungeonsCleared + 1L else hero.dungeonsCleared,
+                        unlockedNodeIds = newUnlocked
+                    )
+                }
+            }
+            is ActiveCombatSession.ArenaDuel -> {
+                val rival = session.rival
+                if (victory) {
+                    val roll = BattleLootCatalog.rollMonsterLoot(
+                        hero = hero,
+                        foeName = session.foeName,
+                        isBoss = false,
+                        isArena = true,
+                        creatures = creaturesState.value
+                    )
+                    lootRoll = roll
+                    val goldReward = rival.rewardGold.toLong() + roll.bonusGold
+                    val apReward = rival.rewardAp.toLong()
+                    val xpReward = 55L
+                    totalGoldEarned = goldReward
+                    totalApEarned = apReward
+                    totalXpEarned = xpReward
+
+                    val newXp = hero.xp + xpReward
+                    val newLevel = computeLevelFromXp(hero.level, newXp)
+                    val gainedSlv = (newLevel - hero.level).coerceAtLeast(0L)
+
+                    val newUnlocked = (hero.unlockedNodeIds + listOfNotNull(
+                        roll.droppedClassSkill?.id,
+                        roll.droppedBeastSkill?.id,
+                        roll.grantedInsightTag
+                    )).distinct().take(120)
+
+                    val updates = mutableMapOf<String, Any>(
+                        "gold" to (hero.gold + goldReward),
+                        "ap" to (hero.ap + apReward),
+                        "xp" to newXp,
+                        "level" to newLevel,
+                        "sphereLevels" to (hero.sphereLevels + gainedSlv),
+                        "arenaRating" to (hero.arenaRating + 35L),
+                        "arenaWins" to (hero.arenaWins + 1L),
+                        "powerSpheres" to (hero.powerSpheres + roll.extraPowerSpheres).coerceAtMost(9999L),
+                        "manaSpheres" to (hero.manaSpheres + 1L + roll.extraManaSpheres).coerceAtMost(9999L),
+                        "abilitySpheres" to (hero.abilitySpheres + roll.extraAbilitySpheres).coerceAtMost(9999L),
+                        "keySpheres" to (hero.keySpheres + roll.extraKeySpheres).coerceAtMost(999L),
+                        "potionsCount" to (newPotions + roll.extraElixirs).coerceAtMost(999L),
+                        "unlockedNodeIds" to newUnlocked
+                    )
+                    if (roll.weaponTierUp && hero.weaponTier < 10L) {
+                        updates["weaponTier"] = hero.weaponTier + 1L
+                    }
+                    if (roll.charmTierUp && hero.charmTier < 10L) {
+                        updates["charmTier"] = hero.charmTier + 1L
+                    }
+                    heroUpdates = updates
+                    syncTierHeroSnapshot = hero.copy(
+                        level = newLevel,
+                        arenaWins = hero.arenaWins + 1L
+                    )
+                } else {
+                    heroUpdates = mapOf(
+                        "arenaRating" to (hero.arenaRating - 10L).coerceAtLeast(800L),
+                        "potionsCount" to newPotions
+                    )
+                }
+            }
+            is ActiveCombatSession.TownBrawl -> {
+                val quest = (GuildQuestCatalog.quests + _transient.value.dynamicQuests).firstOrNull { it.id == session.questId }
+                if (victory) {
+                    val roll = BattleLootCatalog.rollMonsterLoot(
+                        hero = hero,
+                        foeName = session.foeName,
+                        isBoss = false,
+                        isArena = false,
+                        creatures = creaturesState.value
+                    )
+                    lootRoll = roll
+                    val questGold = quest?.rewardGold ?: 65L
+                    val questAp = quest?.rewardAp ?: 20L
+                    val questXp = quest?.rewardXp ?: 35L
+                    totalGoldEarned = questGold + roll.bonusGold
+                    totalApEarned = questAp
+                    totalXpEarned = questXp
+
+                    val newXp = hero.xp + totalXpEarned
+                    val newLevel = computeLevelFromXp(hero.level, newXp)
+                    val gainedSlv = (newLevel - hero.level).coerceAtLeast(0L)
+
+                    val filteredTokens = hero.unlockedNodeIds.filterNot {
+                        quest != null && it == GuildQuestCatalog.activeToken(quest.id)
+                    }
+                    val newUnlocked = (filteredTokens + listOfNotNull(
+                        quest?.let { GuildQuestCatalog.doneToken(it.id) },
+                        roll.droppedClassSkill?.id,
+                        roll.droppedBeastSkill?.id,
+                        roll.grantedInsightTag
+                    )).distinct().take(120)
+
+                    val updates = mutableMapOf<String, Any>(
+                        "gold" to (hero.gold + totalGoldEarned),
+                        "ap" to (hero.ap + totalApEarned),
+                        "xp" to newXp,
+                        "level" to newLevel,
+                        "sphereLevels" to (hero.sphereLevels + gainedSlv),
+                        "powerSpheres" to (hero.powerSpheres + (quest?.rewardPowerSpheres ?: 0L) + roll.extraPowerSpheres).coerceAtMost(9999L),
+                        "manaSpheres" to (hero.manaSpheres + roll.extraManaSpheres).coerceAtMost(9999L),
+                        "abilitySpheres" to (hero.abilitySpheres + (quest?.rewardAbilitySpheres ?: 0L) + roll.extraAbilitySpheres).coerceAtMost(9999L),
+                        "keySpheres" to (hero.keySpheres + (quest?.rewardKeySpheres ?: 0L) + roll.extraKeySpheres).coerceAtMost(999L),
+                        "potionsCount" to (newPotions + roll.extraElixirs).coerceAtMost(999L),
+                        "unlockedNodeIds" to newUnlocked
+                    )
+                    if (roll.weaponTierUp && hero.weaponTier < 10L) {
+                        updates["weaponTier"] = hero.weaponTier + 1L
+                    }
+                    if (roll.charmTierUp && hero.charmTier < 10L) {
+                        updates["charmTier"] = hero.charmTier + 1L
+                    }
+                    heroUpdates = updates
+                    syncTierHeroSnapshot = hero.copy(level = newLevel, unlockedNodeIds = newUnlocked)
+                }
+            }
+        }
+
+        val capturedLoot = lootRoll
+        val instantSummary = if (victory && capturedLoot != null) {
+            val insightDungeon = capturedLoot.grantedInsightDungeon
+            val unlockedNow = insightDungeon != null &&
+                capturedLoot.grantedInsightNumber >= insightDungeon.requiredInsights
+            val displayItems = buildList {
+                if (capturedLoot.bonusGold > 0L) add("Monster Gold Pouch (+${capturedLoot.bonusGold}G)")
+                addAll(capturedLoot.itemLabels)
+            }
+            BattleOutcomeSummary(
+                foeName = session.foeName,
+                victory = true,
+                goldEarned = totalGoldEarned,
+                apEarned = totalApEarned,
+                xpEarned = totalXpEarned,
+                droppedItems = displayItems,
+                droppedClassSkillTitle = capturedLoot.droppedClassSkill?.title,
+                droppedClassSkillDesc = capturedLoot.droppedClassSkill?.description,
+                droppedBeastSkillTitle = capturedLoot.droppedBeastSkill?.title,
+                empoweredBeastName = capturedLoot.empoweredCreatureName,
+                discoveredInsightTitle = insightDungeon?.name,
+                discoveredInsightProgress = insightDungeon?.let {
+                    "${capturedLoot.grantedInsightNumber}/${it.requiredInsights} Insights"
+                },
+                unlockedHiddenDungeonNow = unlockedNow,
+                narration = instantNarration,
+                isAiNarrationPending = true
+            )
+        } else {
+            BattleOutcomeSummary(
+                foeName = session.foeName,
+                victory = victory,
+                goldEarned = totalGoldEarned,
+                apEarned = totalApEarned,
+                xpEarned = totalXpEarned,
+                narration = instantNarration,
+                isAiNarrationPending = true
+            )
+        }
+
+        // Show battle results IMMEDIATELY without waiting for slow AI or network latency
+        _transient.update { state ->
+            state.copy(
+                activeCombat = null,
+                activeDungeon = updatedDungeonAfterWin ?: state.activeDungeon,
+                lastBattleSummary = instantSummary,
+                aiBusy = false,
+                aiStatusMessage = null
+            )
+        }
+
+        // Persist rewards & stream AI battle chronicle concurrently in the background
         viewModelScope.launch {
-            val newPotions = (hero.potionsCount - potionsUsed.toLong()).coerceAtLeast(0L)
-            var totalGoldEarned = 0L
-            var totalApEarned = 0L
-            var totalXpEarned = 0L
-            var lootRoll: BattleLootRollResult? = null
-
-            when (session) {
-                is ActiveCombatSession.DungeonBattle -> {
-                    val run = _transient.value.activeDungeon
-                    if (victory && run != null) {
-                        val baseGold = if (session.isBoss) 140L else 50L
-                        val roll = BattleLootCatalog.rollMonsterLoot(
-                            hero = hero,
-                            foeName = session.foeName,
-                            isBoss = session.isBoss,
-                            isArena = false,
-                            creatures = creaturesState.value
-                        )
-                        lootRoll = roll
-                        val goldReward = ((baseGold + roll.bonusGold) * run.goldMultiplier).toLong()
-                        val apReward = ((if (session.isBoss) 45L else 18L) * if (run.isHiddenDungeon) 2L else 1L)
-                        val xpReward = ((if (session.isBoss) 85L else 35L) * if (run.isHiddenDungeon) 2L else 1L)
-
-                        val activeExpeditionQuest = GuildQuestCatalog.activeQuests(hero, _transient.value.dynamicQuests)
-                            .firstOrNull { it.category == QuestCategory.DUNGEON_EXPEDITION }
-                        val expeditionGold = activeExpeditionQuest?.rewardGold ?: 0L
-                        val expeditionAp = activeExpeditionQuest?.rewardAp ?: 0L
-                        val expeditionXp = activeExpeditionQuest?.rewardXp ?: 0L
-                        val expeditionKey = activeExpeditionQuest?.rewardKeySpheres ?: 0L
-
-                        totalGoldEarned = goldReward + expeditionGold
-                        totalApEarned = apReward + expeditionAp
-                        totalXpEarned = xpReward + expeditionXp
-
-                        val newXp = hero.xp + totalXpEarned
-                        val newLevel = computeLevelFromXp(hero.level, newXp)
-                        val gainedSlv = (newLevel - hero.level).coerceAtLeast(0L) + if (session.isBoss) 1L else 0L
-
-                        val updatedRooms = run.rooms + (session.roomId to run.rooms[session.roomId]!!.copy(cleared = true))
-                        _transient.update {
-                            it.copy(
-                                activeDungeon = run.copy(
-                                    rooms = updatedRooms,
-                                    runGoldEarned = run.runGoldEarned + goldReward.toInt(),
-                                    runApEarned = run.runApEarned + apReward.toInt(),
-                                    floorCompleted = run.floorCompleted || session.isBoss
-                                )
-                            )
-                        }
-
-                        val baseUnlocked = if (activeExpeditionQuest != null) {
-                            hero.unlockedNodeIds.filterNot { it == GuildQuestCatalog.activeToken(activeExpeditionQuest.id) } +
-                                GuildQuestCatalog.doneToken(activeExpeditionQuest.id)
-                        } else {
-                            hero.unlockedNodeIds
-                        }
-                        val newUnlocked = (baseUnlocked + listOfNotNull(
-                            roll.droppedClassSkill?.id,
-                            roll.droppedBeastSkill?.id,
-                            roll.grantedInsightTag
-                        )).distinct().take(120)
-
-                        val updates = mutableMapOf<String, Any>(
-                            "gold" to (hero.gold + totalGoldEarned),
-                            "ap" to (hero.ap + totalApEarned),
-                            "xp" to newXp,
-                            "level" to newLevel,
-                            "sphereLevels" to (hero.sphereLevels + gainedSlv),
-                            "potionsCount" to (newPotions + roll.extraElixirs).coerceAtMost(999L),
-                            "powerSpheres" to (hero.powerSpheres + 1L + roll.extraPowerSpheres).coerceAtMost(9999L),
-                            "manaSpheres" to (hero.manaSpheres + roll.extraManaSpheres).coerceAtMost(9999L),
-                            "abilitySpheres" to (hero.abilitySpheres + roll.extraAbilitySpheres + if (session.isBoss) 1L else 0L).coerceAtMost(9999L),
-                            "keySpheres" to (hero.keySpheres + expeditionKey + roll.extraKeySpheres + if (session.isBoss) 1L else 0L).coerceAtMost(999L),
-                            "unlockedNodeIds" to newUnlocked
-                        )
-                        if (roll.weaponTierUp && hero.weaponTier < 10L) {
-                            updates["weaponTier"] = hero.weaponTier + 1L
-                        }
-                        if (roll.charmTierUp && hero.charmTier < 10L) {
-                            updates["charmTier"] = hero.charmTier + 1L
-                        }
-                        if (session.isBoss) {
-                            updates["dungeonsCleared"] = hero.dungeonsCleared + 1L
-                        }
-
-                        repository.updateHeroFields(updates).onSuccess {
-                            val updatedHero = hero.copy(
-                                level = newLevel,
-                                dungeonsCleared = if (session.isBoss) hero.dungeonsCleared + 1L else hero.dungeonsCleared,
-                                unlockedNodeIds = newUnlocked
-                            )
-                            syncTownTierIfNeeded(updatedHero, villagersState.value)
-                        }
-                        applyBeastSkillDropToCreature(roll)
-                    } else {
-                        repository.updateHeroFields(mapOf("potionsCount" to newPotions))
+            launch {
+                repository.updateHeroFields(heroUpdates).onSuccess {
+                    syncTierHeroSnapshot?.let { snapshot ->
+                        syncTownTierIfNeeded(snapshot, villagersState.value)
                     }
                 }
-                is ActiveCombatSession.ArenaDuel -> {
-                    val rival = session.rival
-                    if (victory) {
-                        val roll = BattleLootCatalog.rollMonsterLoot(
-                            hero = hero,
-                            foeName = session.foeName,
-                            isBoss = false,
-                            isArena = true,
-                            creatures = creaturesState.value
-                        )
-                        lootRoll = roll
-                        val goldReward = rival.rewardGold.toLong() + roll.bonusGold
-                        val apReward = rival.rewardAp.toLong()
-                        val xpReward = 55L
-                        totalGoldEarned = goldReward
-                        totalApEarned = apReward
-                        totalXpEarned = xpReward
-
-                        val newXp = hero.xp + xpReward
-                        val newLevel = computeLevelFromXp(hero.level, newXp)
-                        val gainedSlv = (newLevel - hero.level).coerceAtLeast(0L)
-
-                        val newUnlocked = (hero.unlockedNodeIds + listOfNotNull(
-                            roll.droppedClassSkill?.id,
-                            roll.droppedBeastSkill?.id,
-                            roll.grantedInsightTag
-                        )).distinct().take(120)
-
-                        val updates = mutableMapOf<String, Any>(
-                            "gold" to (hero.gold + goldReward),
-                            "ap" to (hero.ap + apReward),
-                            "xp" to newXp,
-                            "level" to newLevel,
-                            "sphereLevels" to (hero.sphereLevels + gainedSlv),
-                            "arenaRating" to (hero.arenaRating + 35L),
-                            "arenaWins" to (hero.arenaWins + 1L),
-                            "powerSpheres" to (hero.powerSpheres + roll.extraPowerSpheres).coerceAtMost(9999L),
-                            "manaSpheres" to (hero.manaSpheres + 1L + roll.extraManaSpheres).coerceAtMost(9999L),
-                            "abilitySpheres" to (hero.abilitySpheres + roll.extraAbilitySpheres).coerceAtMost(9999L),
-                            "keySpheres" to (hero.keySpheres + roll.extraKeySpheres).coerceAtMost(999L),
-                            "potionsCount" to (newPotions + roll.extraElixirs).coerceAtMost(999L),
-                            "unlockedNodeIds" to newUnlocked
-                        )
-                        if (roll.weaponTierUp && hero.weaponTier < 10L) {
-                            updates["weaponTier"] = hero.weaponTier + 1L
-                        }
-                        if (roll.charmTierUp && hero.charmTier < 10L) {
-                            updates["charmTier"] = hero.charmTier + 1L
-                        }
-
-                        repository.updateHeroFields(updates).onSuccess {
-                            val updatedHero = hero.copy(
-                                level = newLevel,
-                                arenaWins = hero.arenaWins + 1L
-                            )
-                            syncTownTierIfNeeded(updatedHero, villagersState.value)
-                        }
-                        applyBeastSkillDropToCreature(roll)
-                    } else {
-                        repository.updateHeroFields(
-                            mapOf(
-                                "arenaRating" to (hero.arenaRating - 10L).coerceAtLeast(800L),
-                                "potionsCount" to newPotions
-                            )
-                        )
-                    }
-                }
-                is ActiveCombatSession.TownBrawl -> {
-                    val quest = (GuildQuestCatalog.quests + _transient.value.dynamicQuests).firstOrNull { it.id == session.questId }
-                    if (victory) {
-                        val roll = BattleLootCatalog.rollMonsterLoot(
-                            hero = hero,
-                            foeName = session.foeName,
-                            isBoss = false,
-                            isArena = false,
-                            creatures = creaturesState.value
-                        )
-                        lootRoll = roll
-                        val questGold = quest?.rewardGold ?: 65L
-                        val questAp = quest?.rewardAp ?: 20L
-                        val questXp = quest?.rewardXp ?: 35L
-                        totalGoldEarned = questGold + roll.bonusGold
-                        totalApEarned = questAp
-                        totalXpEarned = questXp
-
-                        val newXp = hero.xp + totalXpEarned
-                        val newLevel = computeLevelFromXp(hero.level, newXp)
-                        val gainedSlv = (newLevel - hero.level).coerceAtLeast(0L)
-
-                        val filteredTokens = hero.unlockedNodeIds.filterNot {
-                            quest != null && it == GuildQuestCatalog.activeToken(quest.id)
-                        }
-                        val newUnlocked = (filteredTokens + listOfNotNull(
-                            quest?.let { GuildQuestCatalog.doneToken(it.id) },
-                            roll.droppedClassSkill?.id,
-                            roll.droppedBeastSkill?.id,
-                            roll.grantedInsightTag
-                        )).distinct().take(120)
-
-                        val updates = mutableMapOf<String, Any>(
-                            "gold" to (hero.gold + totalGoldEarned),
-                            "ap" to (hero.ap + totalApEarned),
-                            "xp" to newXp,
-                            "level" to newLevel,
-                            "sphereLevels" to (hero.sphereLevels + gainedSlv),
-                            "powerSpheres" to (hero.powerSpheres + (quest?.rewardPowerSpheres ?: 0L) + roll.extraPowerSpheres).coerceAtMost(9999L),
-                            "manaSpheres" to (hero.manaSpheres + roll.extraManaSpheres).coerceAtMost(9999L),
-                            "abilitySpheres" to (hero.abilitySpheres + (quest?.rewardAbilitySpheres ?: 0L) + roll.extraAbilitySpheres).coerceAtMost(9999L),
-                            "keySpheres" to (hero.keySpheres + (quest?.rewardKeySpheres ?: 0L) + roll.extraKeySpheres).coerceAtMost(999L),
-                            "potionsCount" to (newPotions + roll.extraElixirs).coerceAtMost(999L),
-                            "unlockedNodeIds" to newUnlocked
-                        )
-                        if (roll.weaponTierUp && hero.weaponTier < 10L) {
-                            updates["weaponTier"] = hero.weaponTier + 1L
-                        }
-                        if (roll.charmTierUp && hero.charmTier < 10L) {
-                            updates["charmTier"] = hero.charmTier + 1L
-                        }
-
-                        repository.updateHeroFields(updates).onSuccess {
-                            val updatedHero = hero.copy(level = newLevel, unlockedNodeIds = newUnlocked)
-                            syncTownTierIfNeeded(updatedHero, villagersState.value)
-                        }
-                        applyBeastSkillDropToCreature(roll)
-                    } else {
-                        repository.updateHeroFields(mapOf("potionsCount" to newPotions))
-                    }
+                if (victory && capturedLoot != null) {
+                    applyBeastSkillDropToCreature(capturedLoot)
                 }
             }
 
-            val aiNarration = aiEngine.narrateActionCombatOutcome(
+            val finalNarration = aiEngine.narrateActionCombatOutcome(
                 hero = hero,
                 enemyName = session.foeName,
                 victory = victory,
                 remainingHp = remainingHp,
                 maxHp = maxHp,
-                companionName = activeCreature?.customName
-            ).getOrElse {
-                if (victory) {
-                    "${hero.heroName} triumphed over ${session.foeName} and restored peace."
-                } else {
-                    "${hero.heroName} broke away from ${session.foeName} to recover and regroup."
+                companionName = activeCreature?.customName,
+                onPartialNarration = { partial ->
+                    if (partial.isNotBlank()) {
+                        _transient.update { state ->
+                            val current = state.lastBattleSummary
+                            if (current != null && current.foeName == session.foeName && current.victory == victory) {
+                                state.copy(lastBattleSummary = current.copy(narration = partial))
+                            } else state
+                        }
+                    }
                 }
-            }
+            ).getOrElse { instantNarration }
 
-            val summary = if (victory && lootRoll != null) {
-                val insightDungeon = lootRoll.grantedInsightDungeon
-                val unlockedNow = insightDungeon != null &&
-                    lootRoll.grantedInsightNumber >= insightDungeon.requiredInsights
-                val displayItems = buildList {
-                    if (lootRoll.bonusGold > 0L) add("Monster Gold Pouch (+${lootRoll.bonusGold}G)")
-                    addAll(lootRoll.itemLabels)
-                }
-                BattleOutcomeSummary(
-                    foeName = session.foeName,
-                    victory = true,
-                    goldEarned = totalGoldEarned,
-                    apEarned = totalApEarned,
-                    xpEarned = totalXpEarned,
-                    droppedItems = displayItems,
-                    droppedClassSkillTitle = lootRoll.droppedClassSkill?.title,
-                    droppedClassSkillDesc = lootRoll.droppedClassSkill?.description,
-                    droppedBeastSkillTitle = lootRoll.droppedBeastSkill?.title,
-                    empoweredBeastName = lootRoll.empoweredCreatureName,
-                    discoveredInsightTitle = insightDungeon?.name,
-                    discoveredInsightProgress = insightDungeon?.let {
-                        "${lootRoll.grantedInsightNumber}/${it.requiredInsights} Insights"
-                    },
-                    unlockedHiddenDungeonNow = unlockedNow,
-                    narration = aiNarration
-                )
-            } else {
-                BattleOutcomeSummary(
-                    foeName = session.foeName,
-                    victory = victory,
-                    goldEarned = totalGoldEarned,
-                    apEarned = totalApEarned,
-                    xpEarned = totalXpEarned,
-                    narration = aiNarration
-                )
-            }
-
-            _transient.update {
-                it.copy(
-                    lastBattleSummary = summary,
-                    aiBusy = false,
-                    aiStatusMessage = null
-                )
+            _transient.update { state ->
+                val current = state.lastBattleSummary
+                if (current != null && current.foeName == session.foeName && current.victory == victory) {
+                    state.copy(
+                        lastBattleSummary = current.copy(
+                            narration = finalNarration,
+                            isAiNarrationPending = false
+                        )
+                    )
+                } else state
             }
 
             repository.addJournalEntry(
@@ -1640,7 +1707,7 @@ class RpgViewModel(
                     is ActiveCombatSession.DungeonBattle -> LogCategory.DUNGEON
                 },
                 title = "${if (victory) "Victory" else "Retreat"} vs ${session.foeName}",
-                narration = aiNarration
+                narration = finalNarration
             )
         }
     }

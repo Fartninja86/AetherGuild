@@ -78,6 +78,7 @@ fun MysteryDungeonScreen(
     hero: HeroProfile,
     dungeon: DungeonRunState?,
     aiBusy: Boolean,
+    flavorLoadingRoomIds: Set<String> = emptySet(),
     onEnterNewDungeon: () -> Unit,
     onEnterHiddenDungeon: (HiddenDungeonTemplate) -> Unit,
     onEnterQuestDungeon: (QuestDungeonTemplate) -> Unit,
@@ -447,7 +448,8 @@ fun MysteryDungeonScreen(
 
                         Text(currentRoom.roomDescription, style = MaterialTheme.typography.bodyMedium)
 
-                        if (aiBusy && currentRoom.aiClueText.isBlank()) {
+                        val isRoomFlavorLoading = flavorLoadingRoomIds.contains(currentRoom.id)
+                        if (isRoomFlavorLoading && currentRoom.aiClueText.isBlank()) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = AetherCyan)
                                 Text("AI Game Master inscribing room clue...", style = MaterialTheme.typography.bodySmall, color = AetherCyan)
