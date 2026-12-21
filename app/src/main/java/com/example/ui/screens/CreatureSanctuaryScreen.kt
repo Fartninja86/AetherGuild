@@ -45,6 +45,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.AetherCreature
+import com.example.model.BattleLootCatalog
 import com.example.model.CreatureElement
 import com.example.model.HeroProfile
 import com.example.ui.theme.AetherCyan
@@ -122,6 +123,34 @@ fun CreatureSanctuaryScreen(
                 Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text("Chime Sanctuary Grove (85G) — Summon Living Creature")
+            }
+        }
+
+        val learnedBeastSkills = BattleLootCatalog.unlockedBeastSkills(hero)
+        if (learnedBeastSkills.isNotEmpty()) {
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
+                    border = BorderStroke(1.dp, AmethystArcane)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "Battle-Acquired Beast Techniques",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = GuildGold
+                        )
+                        learnedBeastSkills.forEach { skill ->
+                            Text(
+                                text = "• ${skill.title}: ${skill.description}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = AetherCyan
+                            )
+                        }
+                    }
+                }
             }
         }
 

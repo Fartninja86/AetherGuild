@@ -66,6 +66,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -330,6 +331,8 @@ private fun AetherguildRoot(
             } else {
                 val activeCreature = creatures.firstOrNull { it.id == hero.activeCreatureId }
                     ?: creatures.firstOrNull()
+                var selectedTab by rememberSaveable { mutableStateOf(MainTab.TOWN) }
+                var characterHubTab by remember { mutableStateOf<CharacterHubTab?>(null) }
 
                 val activeCombat = transient.activeCombat
                 if (activeCombat != null) {
@@ -343,8 +346,6 @@ private fun AetherguildRoot(
                         }
                     )
                 } else {
-                    var selectedTab by remember { mutableStateOf(MainTab.TOWN) }
-                    var characterHubTab by remember { mutableStateOf<CharacterHubTab?>(null) }
                     val heroStats = remember(hero, activeCreature) {
                         SphereGridCatalog.computeStats(hero, activeCreature)
                     }
@@ -542,8 +543,10 @@ private fun AetherguildRoot(
                                                 hero = hero,
                                                 activeCreature = activeCreature,
                                                 onConvertAp = { viewModel.convertApToSphereLevel(hero) },
+                                                onSynthesizeSphere = { field -> viewModel.exchangeSphereLevelForCrystal(hero, field) },
                                                 onMoveToNode = { node -> viewModel.moveCursorToNode(hero, node) },
-                                                onUnlockActiveNode = { viewModel.unlockActiveNode(hero) }
+                                                onUnlockActiveNode = { viewModel.unlockActiveNode(hero) },
+                                                onUnlockSkillUpgrade = { upg -> viewModel.unlockSkillUpgrade(hero, upg) }
                                             )
 
                                             MainTab.DUNGEON -> MysteryDungeonScreen(
@@ -551,6 +554,8 @@ private fun AetherguildRoot(
                                                 dungeon = transient.activeDungeon,
                                                 aiBusy = transient.aiBusy,
                                                 onEnterNewDungeon = { viewModel.enterNewDungeon(hero) },
+                                                onEnterHiddenDungeon = { template -> viewModel.enterHiddenDungeon(hero, template) },
+                                                onReturnToHub = { viewModel.clearActiveDungeon() },
                                                 onMoveToRoom = { roomId -> viewModel.moveToDungeonRoom(roomId) },
                                                 onUpdatePuzzle = { roomId, puzzle ->
                                                     viewModel.updatePuzzleInteraction(hero, roomId, puzzle)
@@ -598,25 +603,71 @@ private fun AetherguildRoot(
                             )
                         }
 
-                        // AI Game Master Post-Combat Narration Modal
-                        transient.lastCombatNarration?.let { narration ->
+                        // Post-Combat Spoils, Skill Drops, Insights & AI Game Master Chronicle
+                        transient.lastBattleSummary?.let { summary ->
                             AlertDialog(
-                                onDismissRequest = { viewModel.clearLastCombatNarration() },
+                                onDismissRequest = { viewModel.clearLastBattleSummary() },
                                 containerColor = ObsidianSurface,
                                 shape = RoundedCornerShape(22.dp),
                                 icon = {
-                                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = GuildGold)
+                                    Icon(
+                                        Icons.Rounded.AutoAwesome,
+                                        contentDescription = null,
+                                        tint = if (summary.victory) GuildGold else EmberCoral
+                                    )
                                 },
                                 title = {
-                                    Text("AI Game Master Chronicle", color = GuildGold)
+                                    Text(
+                                        text = if (summary.victory) "Victory vs ${summary.foeName}!" else "Retreated from ${summary.foeName}",
+                                        color = if (summary.victory) GuildGold else EmberCoral
+                                    )
                                 },
                                 text = {
-                                    Text(narration, style = MaterialTheme.typography.bodyMedium)
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text(summary.narration, style = MaterialTheme.typography.bodyMedium)
+                                        if (summary.victory) {
+                                            Text(
+                                                text = "+${summary.goldEarned}G  •  +${summary.apEarned} AP  •  +${summary.xpEarned} XP",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = AetherCyan
+                                            )
+                                            if (summary.droppedItems.isNotEmpty()) {
+                                                Text(
+                                                    text = "Monster Spoils: ${summary.droppedItems.joinToString(", ")}",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = EmeraldSage
+                                                )
+                                            }
+                                            summary.droppedClassSkillTitle?.let { skillTitle ->
+                                                Text(
+                                                    text = "Class Skill Learned: $skillTitle — ${summary.droppedClassSkillDesc.orEmpty()}",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = GuildGold
+                                                )
+                                            }
+                                            summary.droppedBeastSkillTitle?.let { beastSkill ->
+                                                Text(
+                                                    text = "Beast Technique Learned: $beastSkill (${summary.empoweredBeastName ?: "Companion"} empowered!)",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = EmeraldSage
+                                                )
+                                            }
+                                            summary.discoveredInsightTitle?.let { dungeonName ->
+                                                val prefix = if (summary.unlockedHiddenDungeonNow) "SECRET SANCTUM UNLOCKED!" else "Hidden Dungeon Insight Found!"
+                                                Text(
+                                                    text = "$prefix $dungeonName (${summary.discoveredInsightProgress})",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = com.example.ui.theme.AmethystArcane
+                                                )
+                                            }
+                                        }
+                                    }
                                 },
                                 confirmButton = {
                                     Button(
-                                        onClick = { viewModel.clearLastCombatNarration() },
-                                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldSage, contentColor = ObsidianBg)
+                                        onClick = { viewModel.clearLastBattleSummary() },
+                                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldSage, contentColor = ObsidianBg),
+                                        modifier = Modifier.testTag("dismiss_battle_summary_button")
                                     ) {
                                         Text("Continue")
                                     }

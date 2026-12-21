@@ -76,7 +76,10 @@ data class DungeonRunState(
     val collectedClues: List<String> = emptyList(),
     val runGoldEarned: Int = 0,
     val runApEarned: Int = 0,
-    val floorCompleted: Boolean = false
+    val floorCompleted: Boolean = false,
+    val isHiddenDungeon: Boolean = false,
+    val hiddenDungeonId: String? = null,
+    val goldMultiplier: Float = 1f
 )
 
 object MysteryDungeonGenerator {
@@ -90,10 +93,35 @@ object MysteryDungeonGenerator {
 
     private val elementChoices = listOf("Ember", "Tide", "Gale", "Stone")
 
-    fun generateRun(floorNumber: Int, seed: Long = System.currentTimeMillis()): DungeonRunState {
+    fun generateHiddenRun(
+        template: HiddenDungeonTemplate,
+        heroLevel: Int,
+        seed: Long = System.currentTimeMillis()
+    ): DungeonRunState {
+        val floor = maxOf(template.minRecommendedLevel, heroLevel)
+        return generateRun(
+            floorNumber = floor,
+            seed = seed,
+            overrideTheme = template.name,
+            customFoeNames = template.exclusiveMonsters,
+            isHidden = true,
+            hiddenId = template.id,
+            goldMultiplier = template.bonusGoldMultiplier
+        )
+    }
+
+    fun generateRun(
+        floorNumber: Int,
+        seed: Long = System.currentTimeMillis(),
+        overrideTheme: String? = null,
+        customFoeNames: List<String>? = null,
+        isHidden: Boolean = false,
+        hiddenId: String? = null,
+        goldMultiplier: Float = 1f
+    ): DungeonRunState {
         val rng = Random(seed)
         val gridSize = 4
-        val theme = themes[rng.nextInt(themes.size)]
+        val theme = overrideTheme ?: themes[rng.nextInt(themes.size)]
 
         // Build a randomized spanning tree + 2 extra loops on a 4x4 grid so every run has a new layout
         fun idOf(r: Int, c: Int) = "r_${r}_${c}"
@@ -187,15 +215,26 @@ object MysteryDungeonGenerator {
                     roomDescription = "A glowing pedestal holds carved fragments left by earlier Guild explorers."
                 )
                 DungeonRoomType.SKIRMISH -> {
-                    val foeNames = listOf("Runebound Sentinel", "Hollow Stalker", "Prism Construct", "Ember Gargoyle")
+                    val foeNames = customFoeNames ?: listOf(
+                        "Runebound Sentinel",
+                        "Hollow Stalker",
+                        "Prism Construct",
+                        "Ember Gargoyle",
+                        "Astral Wraith",
+                        "Sylvan Chimera"
+                    )
                     DungeonRoom(
                         id = id, row = coord.first, col = coord.second, type = type,
                         connectedTo = adjacency[id]?.toList().orEmpty(),
                         enemyName = foeNames[rng.nextInt(foeNames.size)],
-                        enemyHp = scaleHp,
-                        enemyAtk = scaleAtk,
-                        enemyDef = 6 + floorNumber * 2,
-                        roomDescription = "A sanctum guardian awakens as your lantern cuts through the mist."
+                        enemyHp = if (isHidden) (scaleHp * 1.25f).toInt() else scaleHp,
+                        enemyAtk = if (isHidden) scaleAtk + 4 else scaleAtk,
+                        enemyDef = (if (isHidden) 8 else 6) + floorNumber * 2,
+                        roomDescription = if (isHidden) {
+                            "A secret sanctum guardian materializes from shimmering rift-light."
+                        } else {
+                            "A sanctum guardian awakens as your lantern cuts through the mist."
+                        }
                     )
                 }
                 DungeonRoomType.TREASURE -> DungeonRoom(
@@ -215,11 +254,15 @@ object MysteryDungeonGenerator {
                 DungeonRoomType.BOSS_STAIRS -> DungeonRoom(
                     id = id, row = coord.first, col = coord.second, type = type,
                     connectedTo = adjacency[id]?.toList().orEmpty(),
-                    enemyName = "Warden of Floor $floorNumber",
-                    enemyHp = scaleHp + 80,
-                    enemyAtk = scaleAtk + 5,
-                    enemyDef = 10 + floorNumber * 2,
-                    roomDescription = "The Apex Sanctum Gate towers ahead—defeat its Warden to claim Key Spheres and advance!"
+                    enemyName = if (isHidden) "Sovereign of $theme" else "Warden of Floor $floorNumber",
+                    enemyHp = if (isHidden) (scaleHp + 115) else (scaleHp + 80),
+                    enemyAtk = if (isHidden) (scaleAtk + 8) else (scaleAtk + 5),
+                    enemyDef = (if (isHidden) 13 else 10) + floorNumber * 2,
+                    roomDescription = if (isHidden) {
+                        "The hidden heart of $theme pulses with ancient treasure—vanquish its Sovereign!"
+                    } else {
+                        "The Apex Sanctum Gate towers ahead—defeat its Warden to claim Key Spheres and advance!"
+                    }
                 )
             }
             id to room
@@ -231,7 +274,10 @@ object MysteryDungeonGenerator {
             themeName = theme,
             gridSize = gridSize,
             currentRoomId = "r_0_0",
-            rooms = rooms
+            rooms = rooms,
+            isHiddenDungeon = isHidden,
+            hiddenDungeonId = hiddenId,
+            goldMultiplier = goldMultiplier
         )
     }
 

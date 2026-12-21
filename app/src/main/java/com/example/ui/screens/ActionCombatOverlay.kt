@@ -189,12 +189,19 @@ fun ActionCombatOverlay(
     fun performSphereSkill() {
         if (skillCooldownMs > 0L || battleEnded) return
         skillCooldownMs = 3400L
-        val skillName = heroStats.unlockedAbilities.lastOrNull() ?: heroClass.primaryAbility
+        val skillName = heroStats.highestSkillTitle
         val dist = hypot(enemyX - playerX, enemyY - playerY)
-        val power = ((heroStats.atk + heroStats.mag) * 1.15f - session.foeDef / 4f).toInt().coerceAtLeast(22)
+        val power = ((heroStats.atk + heroStats.mag) * heroStats.skillPowerMultiplier - session.foeDef / 4f)
+            .toInt()
+            .coerceAtLeast(22)
 
-        if (skillName.contains("Mending") || skillName.contains("Aegis")) {
-            val heal = (heroStats.maxHp * 0.25f).toInt().coerceAtLeast(20)
+        val effectiveHealPct = when {
+            heroStats.skillHealPercent > 0f -> heroStats.skillHealPercent
+            skillName.contains("Mending") || skillName.contains("Aegis") -> 0.25f
+            else -> 0f
+        }
+        if (effectiveHealPct > 0f) {
+            val heal = (heroStats.maxHp * effectiveHealPct).toInt().coerceAtLeast(20)
             heroHp = (heroHp + heal).coerceAtMost(heroStats.maxHp)
             spawnText("+$heal HP", playerX, playerY - 0.07f, EmeraldSage)
         }
@@ -219,9 +226,11 @@ fun ActionCombatOverlay(
     fun performCompanionAssist() {
         if (companionCooldownMs > 0L || battleEnded || activeCreature == null) return
         companionCooldownMs = 4500L
-        val dmg = ((activeCreature.baseAtk + activeCreature.bond / 3) * 1.4f).toInt().coerceAtLeast(18)
+        val resonanceMult = (if (heroStats.hasBeastResonanceBoost) 1.4f else 1f) + heroStats.beastAssistMultiplierBonus
+        val dmg = ((activeCreature.baseAtk + activeCreature.bond / 3) * 1.4f * resonanceMult).toInt().coerceAtLeast(18)
         enemyHp = (enemyHp - dmg).coerceAtLeast(0)
-        val heal = (heroStats.maxHp * 0.10f).toInt().coerceAtLeast(10)
+        val healPct = 0.10f + heroStats.beastAssistHealBonus
+        val heal = (heroStats.maxHp * healPct).toInt().coerceAtLeast(10)
         heroHp = (heroHp + heal).coerceAtMost(heroStats.maxHp)
         spawnText("${activeCreature.customName}: -$dmg!", enemyX, enemyY - 0.09f, EmeraldSage)
     }

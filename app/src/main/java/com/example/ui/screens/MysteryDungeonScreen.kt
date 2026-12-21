@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Pets
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Security
@@ -34,6 +35,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -49,12 +51,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.model.BattleLootCatalog
 import com.example.model.DungeonPuzzle
 import com.example.model.DungeonRoom
 import com.example.model.DungeonRoomType
 import com.example.model.DungeonRunState
 import com.example.model.GameWorldCatalog
 import com.example.model.HeroProfile
+import com.example.model.HiddenDungeonTemplate
 import com.example.model.PuzzleKind
 import com.example.ui.theme.AetherCyan
 import com.example.ui.theme.AmethystArcane
@@ -73,6 +77,8 @@ fun MysteryDungeonScreen(
     dungeon: DungeonRunState?,
     aiBusy: Boolean,
     onEnterNewDungeon: () -> Unit,
+    onEnterHiddenDungeon: (HiddenDungeonTemplate) -> Unit,
+    onReturnToHub: () -> Unit,
     onMoveToRoom: (String) -> Unit,
     onUpdatePuzzle: (String, DungeonPuzzle) -> Unit,
     onClaimTreasure: (String) -> Unit,
@@ -119,10 +125,11 @@ fun MysteryDungeonScreen(
                         text = if (dungeon == null) {
                             "Cleared Floors: ${hero.dungeonsCleared} • Layout & puzzles regenerate on every entry"
                         } else {
-                            "Floor ${dungeon.floorNumber} • Gold +${dungeon.runGoldEarned} • AP +${dungeon.runApEarned}"
+                            val tag = if (dungeon.isHiddenDungeon) "SECRET SANCTUM • " else ""
+                            "${tag}Floor ${dungeon.floorNumber} • Gold +${dungeon.runGoldEarned} • AP +${dungeon.runApEarned}"
                         },
                         style = MaterialTheme.typography.bodySmall,
-                        color = AetherCyan
+                        color = if (dungeon?.isHiddenDungeon == true) AmethystArcane else AetherCyan
                     )
                 }
             }
@@ -158,6 +165,84 @@ fun MysteryDungeonScreen(
                     }
                 }
             }
+
+            item {
+                Text(
+                    text = "Secret Sanctums (Unlocked via Battle Insights)",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = AmethystArcane
+                )
+            }
+
+            BattleLootCatalog.hiddenDungeons.forEach { hidden ->
+                item(key = hidden.id) {
+                    val collected = BattleLootCatalog.insightCountFor(hero, hidden)
+                    val isUnlocked = collected >= hidden.requiredInsights
+                    val progress = (collected.toFloat() / hidden.requiredInsights.coerceAtLeast(1)).coerceIn(0f, 1f)
+
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
+                        border = BorderStroke(1.dp, if (isUnlocked) AmethystArcane else ObsidianOutline)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(hidden.name, style = MaterialTheme.typography.titleSmall, color = GuildGold)
+                                    Text(hidden.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                if (isUnlocked) {
+                                    Text("DISCOVERED", style = MaterialTheme.typography.labelSmall, color = EmeraldSage)
+                                } else {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Icon(Icons.Rounded.Lock, contentDescription = "Hidden", tint = AmethystArcane, modifier = Modifier.size(15.dp))
+                                        Text("$collected/${hidden.requiredInsights}", style = MaterialTheme.typography.labelSmall, color = AmethystArcane)
+                                    }
+                                }
+                            }
+
+                            LinearProgressIndicator(
+                                progress = { progress },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(7.dp)
+                                    .clip(RoundedCornerShape(4.dp)),
+                                color = if (isUnlocked) EmeraldSage else AmethystArcane,
+                                trackColor = ObsidianSurfaceHigh
+                            )
+
+                            Text(
+                                text = "Exclusive Foes: ${hidden.exclusiveMonsters.joinToString(", ")} • ${hidden.rewardHighlight}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = AetherCyan
+                            )
+
+                            Button(
+                                onClick = { onEnterHiddenDungeon(hidden) },
+                                enabled = isUnlocked,
+                                colors = ButtonDefaults.buttonColors(containerColor = AmethystArcane, contentColor = ObsidianBg),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("enter_hidden_${hidden.id}")
+                            ) {
+                                Icon(if (isUnlocked) Icons.Rounded.Explore else Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    if (isUnlocked) "Enter Secret Sanctum (Lv.${hidden.minRecommendedLevel}+)"
+                                    else "Gather ${hidden.requiredInsights - collected} More Battle Insight(s)"
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         } else {
             val currentRoom = dungeon.rooms[dungeon.currentRoomId]!!
 
@@ -176,14 +261,22 @@ fun MysteryDungeonScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("Sanctum Map (Tap adjacent room)", style = MaterialTheme.typography.titleSmall, color = AetherCyan)
-                            OutlinedButton(
-                                onClick = onEnterNewDungeon,
-                                modifier = Modifier.testTag("regenerate_dungeon_button")
-                            ) {
-                                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("New Instance")
+                            Text("Sanctum Map", style = MaterialTheme.typography.titleSmall, color = AetherCyan)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                OutlinedButton(
+                                    onClick = onReturnToHub,
+                                    modifier = Modifier.testTag("dungeon_gate_hub_button")
+                                ) {
+                                    Text("Gate Hub", style = MaterialTheme.typography.labelSmall)
+                                }
+                                OutlinedButton(
+                                    onClick = onEnterNewDungeon,
+                                    modifier = Modifier.testTag("regenerate_dungeon_button")
+                                ) {
+                                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("New", style = MaterialTheme.typography.labelSmall)
+                                }
                             }
                         }
 

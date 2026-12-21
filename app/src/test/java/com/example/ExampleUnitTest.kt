@@ -1,16 +1,115 @@
 package com.example
 
-import org.junit.Assert.*
+import com.example.model.AetherCreature
+import com.example.model.BattleLootCatalog
+import com.example.model.HeroClass
+import com.example.model.HeroProfile
+import com.example.model.MysteryDungeonGenerator
+import com.example.model.SphereGridCatalog
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.random.Random
 
-/**
- * Example local unit test, which will execute on the development machine (host).
- *
- * See [testing documentation](http://d.android.com/tools/testing).
- */
 class ExampleUnitTest {
   @Test
   fun addition_isCorrect() {
     assertEquals(4, 2 + 2)
+  }
+
+  @Test
+  fun tier3AndParagonUpgradesRequireLevelPrecursorsEquipmentAndProfessions() {
+    val upgrade = SphereGridCatalog.skillUpgrades.first { it.id == "upg_breaker_titan" }
+    val lowHero = HeroProfile(
+      userId = "u1",
+      heroName = "Kael",
+      heroClass = HeroClass.AETHERBLADE.name,
+      level = 2L,
+      weaponTier = 1L,
+      blacksmithXp = 0L,
+      unlockedNodeIds = listOf("ab_start"),
+      powerSpheres = 5L,
+      abilitySpheres = 5L
+    )
+    val missing = SphereGridCatalog.missingRequirementsForUpgrade(lowHero, upgrade)
+    assertFalse(SphereGridCatalog.canUnlockUpgrade(lowHero, upgrade))
+    assertTrue(missing.any { it.contains("Lv.4") })
+    assertTrue(missing.any { it.contains("Weapon Tier 3") })
+    assertTrue(missing.any { it.contains("Blacksmithing Lv.2") })
+
+    val readyHero = lowHero.copy(
+      level = 5L,
+      weaponTier = 5L,
+      blacksmithXp = 80L,
+      unlockedNodeIds = listOf("ab_start", "ab_str_1", "ab_skill_1", "ab_str_2", "upg_breaker_titan")
+    )
+    val stats = SphereGridCatalog.computeStats(readyHero, null)
+    assertEquals("Titan Sundering (Tier III)", stats.highestSkillTitle)
+    assertTrue("Expected late-tier power multiplier > 1.6", stats.skillPowerMultiplier > 1.6f)
+  }
+
+  @Test
+  fun paragonNodeRequiresMasterworkGearAndProfessionMastery() {
+    val paragon = SphereGridCatalog.findNode("apex_forgemaster")!!
+    val baseHero = HeroProfile(
+      userId = "u2",
+      heroClass = HeroClass.AETHERBLADE.name,
+      level = 5L,
+      weaponTier = 3L,
+      blacksmithXp = 20L,
+      unlockedNodeIds = listOf("ab_start", "ab_skill_1"),
+      powerSpheres = 2L,
+      manaSpheres = 2L,
+      abilitySpheres = 3L
+    )
+    assertFalse(SphereGridCatalog.canUnlockNode(baseHero, paragon))
+
+    val masterHero = baseHero.copy(weaponTier = 4L, blacksmithXp = 80L)
+    assertTrue(SphereGridCatalog.canUnlockNode(masterHero, paragon))
+  }
+
+  @Test
+  fun monsterLootUnlocksHiddenDungeonAndScalesDroppedClassAndBeastSkills() {
+    val hidden = BattleLootCatalog.hiddenDungeons.first { it.id == "hidden_mirrors" }
+    val heroBefore = HeroProfile(
+      userId = "u3",
+      heroClass = HeroClass.CHRONOMANCER.name,
+      unlockedNodeIds = listOf("ch_start", "insight_mirrors_1")
+    )
+    assertFalse(BattleLootCatalog.isHiddenDungeonUnlocked(heroBefore, hidden))
+    assertEquals(1, BattleLootCatalog.insightCountFor(heroBefore, hidden))
+
+    val heroAfter = heroBefore.copy(
+      unlockedNodeIds = listOf(
+        "ch_start",
+        "insight_mirrors_1",
+        "insight_mirrors_2",
+        "drop_skill_ch_refract",
+        "beast_skill_prism_refract"
+      )
+    )
+    assertTrue(BattleLootCatalog.isHiddenDungeonUnlocked(heroAfter, hidden))
+
+    val hiddenRun = MysteryDungeonGenerator.generateHiddenRun(hidden, heroLevel = 3, seed = 42L)
+    assertTrue(hiddenRun.isHiddenDungeon)
+    assertEquals(hidden.name, hiddenRun.themeName)
+    assertTrue(hiddenRun.goldMultiplier > 1.2f)
+
+    val beast = AetherCreature(id = "c1", customName = "Lumi", element = "ASTRAL")
+    val stats = SphereGridCatalog.computeStats(heroAfter, beast)
+    assertTrue(stats.unlockedAbilities.contains("Prism Refraction"))
+    assertTrue(stats.beastAssistMultiplierBonus > 0f)
+    assertTrue(stats.beastAssistHealBonus > 0f)
+
+    val roll = BattleLootCatalog.rollMonsterLoot(
+      hero = heroBefore,
+      foeName = "Prism Construct",
+      isBoss = true,
+      isArena = false,
+      creatures = listOf(beast),
+      rng = Random(7)
+    )
+    assertTrue(roll.bonusGold > 0L)
   }
 }

@@ -9,6 +9,8 @@ import com.example.data.RpgDataSource
 import com.example.model.AdventureLogEntry
 import com.example.model.AetherCreature
 import com.example.model.ArenaRivalTemplate
+import com.example.model.BattleLootCatalog
+import com.example.model.BattleLootRollResult
 import com.example.model.CraftRecipe
 import com.example.model.DungeonPuzzle
 import com.example.model.DungeonRoom
@@ -17,6 +19,7 @@ import com.example.model.DungeonRunState
 import com.example.model.GameWorldCatalog
 import com.example.model.HeroClass
 import com.example.model.HeroProfile
+import com.example.model.HiddenDungeonTemplate
 import com.example.model.LogCategory
 import com.example.model.MasterShopEffect
 import com.example.model.MasterShopItem
@@ -24,6 +27,7 @@ import com.example.model.MysteryDungeonGenerator
 import com.example.model.ProfessionType
 import com.example.ui.screens.MasterMiniGameResult
 import com.example.model.PuzzleKind
+import com.example.model.SkillUpgradeOption
 import com.example.model.SphereGridCatalog
 import com.example.model.SphereNode
 import com.example.model.SphereNodeType
@@ -80,6 +84,23 @@ sealed interface ActiveCombatSession {
     ) : ActiveCombatSession
 }
 
+data class BattleOutcomeSummary(
+    val foeName: String,
+    val victory: Boolean,
+    val goldEarned: Long,
+    val apEarned: Long,
+    val xpEarned: Long,
+    val droppedItems: List<String> = emptyList(),
+    val droppedClassSkillTitle: String? = null,
+    val droppedClassSkillDesc: String? = null,
+    val droppedBeastSkillTitle: String? = null,
+    val empoweredBeastName: String? = null,
+    val discoveredInsightTitle: String? = null,
+    val discoveredInsightProgress: String? = null,
+    val unlockedHiddenDungeonNow: Boolean = false,
+    val narration: String = ""
+)
+
 data class RpgTransientState(
     val aiBusy: Boolean = false,
     val aiStatusMessage: String? = null,
@@ -87,7 +108,7 @@ data class RpgTransientState(
     val errorMessage: String? = null,
     val activeDungeon: DungeonRunState? = null,
     val activeCombat: ActiveCombatSession? = null,
-    val lastCombatNarration: String? = null,
+    val lastBattleSummary: BattleOutcomeSummary? = null,
     val lastMasterNarration: String? = null,
     val rivalIntros: Map<String, AiRivalIntro> = emptyMap()
 )
@@ -152,8 +173,8 @@ class RpgViewModel(
         _transient.update { it.copy(bannerMessage = null, errorMessage = null) }
     }
 
-    fun clearLastCombatNarration() {
-        _transient.update { it.copy(lastCombatNarration = null) }
+    fun clearLastBattleSummary() {
+        _transient.update { it.copy(lastBattleSummary = null) }
     }
 
     fun createHero(heroName: String, heroClass: HeroClass) {
@@ -218,26 +239,55 @@ class RpgViewModel(
         }
     }
 
-    fun moveCursorToNode(hero: HeroProfile, targetNode: SphereNode) {
-        val current = SphereGridCatalog.findNode(hero.activeNodeId) ?: return
-        if (targetNode.id == current.id) return
-        if (!current.neighbors.contains(targetNode.id)) {
-            _transient.update { it.copy(errorMessage = "Move along connected sphere paths first.") }
+    fun exchangeSphereLevelForCrystal(hero: HeroProfile, sphereField: String) {
+        val costSlv = if (sphereField == "keySpheres") 2L else 1L
+        val label = when (sphereField) {
+            "powerSpheres" -> "Power Sphere"
+            "manaSpheres" -> "Mana Sphere"
+            "abilitySpheres" -> "Ability Sphere"
+            "keySpheres" -> "Key Sphere"
+            else -> return
+        }
+        if (hero.sphereLevels < costSlv) {
+            _transient.update {
+                it.copy(errorMessage = "Need $costSlv Sphere Level(s) to distill 1 $label. Convert 30 AP or clear dungeons.")
+            }
             return
         }
-        // Moving into an unvisited node requires 1 Sphere Level; moving onto already-unlocked nodes is free!
-        val alreadyUnlocked = hero.unlockedNodeIds.contains(targetNode.id)
-        val newSlv = if (alreadyUnlocked) hero.sphereLevels else hero.sphereLevels - 1L
-        if (newSlv < 0L) {
-            _transient.update { it.copy(errorMessage = "No Sphere Levels remaining. Convert AP or clear dungeons!") }
-            return
+        val currentCount = when (sphereField) {
+            "powerSpheres" -> hero.powerSpheres
+            "manaSpheres" -> hero.manaSpheres
+            "abilitySpheres" -> hero.abilitySpheres
+            "keySpheres" -> hero.keySpheres
+            else -> 0L
         }
         viewModelScope.launch {
             repository.updateHeroFields(
                 mapOf(
-                    "activeNodeId" to targetNode.id,
-                    "sphereLevels" to newSlv
+                    "sphereLevels" to (hero.sphereLevels - costSlv),
+                    sphereField to (currentCount + 1L)
                 )
+            ).onSuccess {
+                _transient.update { it.copy(bannerMessage = "Distilled +1 $label for unlocking abilities!") }
+            }.onFailure { err ->
+                _transient.update { it.copy(errorMessage = err.localizedMessage) }
+            }
+        }
+    }
+
+    fun moveCursorToNode(hero: HeroProfile, targetNode: SphereNode) {
+        val current = SphereGridCatalog.findNode(hero.activeNodeId) ?: return
+        if (targetNode.id == current.id) return
+        val canMove = current.neighbors.contains(targetNode.id) ||
+            hero.unlockedNodeIds.contains(targetNode.id)
+        if (!canMove) {
+            _transient.update { it.copy(errorMessage = "Move along connected sphere paths or jump to any awakened node.") }
+            return
+        }
+        // Moving across the Sphere Grid is completely FREE—Spheres are only used to unlock abilities and upgrades.
+        viewModelScope.launch {
+            repository.updateHeroFields(
+                mapOf("activeNodeId" to targetNode.id)
             ).onFailure { err ->
                 _transient.update { it.copy(errorMessage = err.localizedMessage) }
             }
@@ -250,7 +300,12 @@ class RpgViewModel(
             _transient.update { it.copy(bannerMessage = "${node.title} is already awakened.") }
             return
         }
-        if (!SphereGridCatalog.canUnlockNode(hero, node)) {
+        val missingReqs = SphereGridCatalog.missingRequirementsForNode(hero, node)
+        if (missingReqs.isNotEmpty()) {
+            _transient.update { it.copy(errorMessage = "Requirements unmet: ${missingReqs.joinToString(", ")}") }
+            return
+        }
+        if (!SphereGridCatalog.hasSpheresForNode(hero, node)) {
             _transient.update { it.copy(errorMessage = "Requires ${SphereGridCatalog.sphereCostFor(node)}.") }
             return
         }
@@ -262,6 +317,11 @@ class RpgViewModel(
             SphereNodeType.STRENGTH, SphereNodeType.VITALITY -> updates["powerSpheres"] = hero.powerSpheres - 1L
             SphereNodeType.MAGIC, SphereNodeType.AGILITY -> updates["manaSpheres"] = hero.manaSpheres - 1L
             SphereNodeType.SKILL -> updates["abilitySpheres"] = hero.abilitySpheres - 1L
+            SphereNodeType.PARAGON -> {
+                updates["abilitySpheres"] = hero.abilitySpheres - 2L
+                updates["powerSpheres"] = hero.powerSpheres - 1L
+                updates["manaSpheres"] = hero.manaSpheres - 1L
+            }
             SphereNodeType.LOCK_LV1 -> updates["keySpheres"] = hero.keySpheres - 1L
             SphereNodeType.LOCK_LV2 -> updates["keySpheres"] = hero.keySpheres - 2L
             SphereNodeType.NEXUS -> {
@@ -275,6 +335,50 @@ class RpgViewModel(
             repository.updateHeroFields(updates).onSuccess {
                 val abilityNote = node.unlockedAbility?.let { " Unlocked skill: $it!" } ?: ""
                 _transient.update { it.copy(bannerMessage = "Awakened ${node.title}!$abilityNote") }
+            }.onFailure { err ->
+                _transient.update { it.copy(errorMessage = err.localizedMessage) }
+            }
+        }
+    }
+
+    fun unlockSkillUpgrade(hero: HeroProfile, upgrade: SkillUpgradeOption) {
+        if (hero.unlockedNodeIds.contains(upgrade.id)) {
+            _transient.update { it.copy(bannerMessage = "${upgrade.title} is already awakened.") }
+            return
+        }
+        val missingReqs = SphereGridCatalog.missingRequirementsForUpgrade(hero, upgrade)
+        if (missingReqs.isNotEmpty()) {
+            _transient.update { it.copy(errorMessage = "Requirements unmet: ${missingReqs.joinToString(", ")}") }
+            return
+        }
+        if (!SphereGridCatalog.hasSpheresForUpgrade(hero, upgrade)) {
+            _transient.update {
+                it.copy(errorMessage = "Requires ${SphereGridCatalog.upgradeSphereCostLabel(upgrade)}.")
+            }
+            return
+        }
+
+        val updates = mutableMapOf<String, Any>(
+            "unlockedNodeIds" to (hero.unlockedNodeIds + upgrade.id).distinct()
+        )
+        if (upgrade.powerSphereCost > 0) {
+            updates["powerSpheres"] = hero.powerSpheres - upgrade.powerSphereCost
+        }
+        if (upgrade.manaSphereCost > 0) {
+            updates["manaSpheres"] = hero.manaSpheres - upgrade.manaSphereCost
+        }
+        if (upgrade.abilitySphereCost > 0) {
+            updates["abilitySpheres"] = hero.abilitySpheres - upgrade.abilitySphereCost
+        }
+        if (upgrade.keySphereCost > 0) {
+            updates["keySpheres"] = hero.keySpheres - upgrade.keySphereCost
+        }
+
+        viewModelScope.launch {
+            repository.updateHeroFields(updates).onSuccess {
+                _transient.update {
+                    it.copy(bannerMessage = "Skill evolved to ${upgrade.title}!")
+                }
             }.onFailure { err ->
                 _transient.update { it.copy(errorMessage = err.localizedMessage) }
             }
@@ -605,6 +709,29 @@ class RpgViewModel(
         requestAiFlavorForRoom(run, run.rooms[run.currentRoomId]!!)
     }
 
+    fun enterHiddenDungeon(hero: HeroProfile, template: HiddenDungeonTemplate) {
+        if (!BattleLootCatalog.isHiddenDungeonUnlocked(hero, template)) {
+            val have = BattleLootCatalog.insightCountFor(hero, template)
+            _transient.update {
+                it.copy(errorMessage = "Need ${template.requiredInsights - have} more insight(s) from battle drops to unlock ${template.name}.")
+            }
+            return
+        }
+        val run = MysteryDungeonGenerator.generateHiddenRun(template, hero.level.toInt())
+        _transient.update {
+            it.copy(
+                activeDungeon = run,
+                errorMessage = null,
+                bannerMessage = "Entered Secret Sanctum: ${template.name}!"
+            )
+        }
+        requestAiFlavorForRoom(run, run.rooms[run.currentRoomId]!!)
+    }
+
+    fun clearActiveDungeon() {
+        _transient.update { it.copy(activeDungeon = null) }
+    }
+
     fun moveToDungeonRoom(roomId: String) {
         val run = _transient.value.activeDungeon ?: return
         val current = run.rooms[run.currentRoomId] ?: return
@@ -844,17 +971,36 @@ class RpgViewModel(
         potionsUsed: Int
     ) {
         val session = _transient.value.activeCombat ?: return
-        _transient.update { it.copy(activeCombat = null, aiBusy = true, aiStatusMessage = "AI Game Master narrating climax...") }
+        _transient.update { it.copy(activeCombat = null, aiBusy = true, aiStatusMessage = "Tallying battle spoils & AI chronicle...") }
 
         viewModelScope.launch {
             val newPotions = (hero.potionsCount - potionsUsed.toLong()).coerceAtLeast(0L)
+            var totalGoldEarned = 0L
+            var totalApEarned = 0L
+            var totalXpEarned = 0L
+            var lootRoll: BattleLootRollResult? = null
+
             when (session) {
                 is ActiveCombatSession.DungeonBattle -> {
                     val run = _transient.value.activeDungeon
                     if (victory && run != null) {
-                        val goldReward = if (session.isBoss) 140L else 50L
-                        val apReward = if (session.isBoss) 45L else 18L
-                        val xpReward = if (session.isBoss) 85L else 35L
+                        val baseGold = if (session.isBoss) 140L else 50L
+                        val roll = BattleLootCatalog.rollMonsterLoot(
+                            hero = hero,
+                            foeName = session.foeName,
+                            isBoss = session.isBoss,
+                            isArena = false,
+                            creatures = creaturesState.value
+                        )
+                        lootRoll = roll
+                        val goldReward = ((baseGold + roll.bonusGold) * run.goldMultiplier).toLong()
+                        val apReward = ((if (session.isBoss) 45L else 18L) * if (run.isHiddenDungeon) 2L else 1L)
+                        val xpReward = ((if (session.isBoss) 85L else 35L) * if (run.isHiddenDungeon) 2L else 1L)
+
+                        totalGoldEarned = goldReward
+                        totalApEarned = apReward
+                        totalXpEarned = xpReward
+
                         val newXp = hero.xp + xpReward
                         val newLevel = computeLevelFromXp(hero.level, newXp)
                         val gainedSlv = (newLevel - hero.level).coerceAtLeast(0L) + if (session.isBoss) 1L else 0L
@@ -871,20 +1017,35 @@ class RpgViewModel(
                             )
                         }
 
+                        val newUnlocked = (hero.unlockedNodeIds + listOfNotNull(
+                            roll.droppedClassSkill?.id,
+                            roll.droppedBeastSkill?.id,
+                            roll.grantedInsightTag
+                        )).distinct().take(120)
+
                         val updates = mutableMapOf<String, Any>(
                             "gold" to (hero.gold + goldReward),
                             "ap" to (hero.ap + apReward),
                             "xp" to newXp,
                             "level" to newLevel,
                             "sphereLevels" to (hero.sphereLevels + gainedSlv),
-                            "potionsCount" to newPotions,
-                            "powerSpheres" to (hero.powerSpheres + 1L)
+                            "potionsCount" to (newPotions + roll.extraElixirs).coerceAtMost(999L),
+                            "powerSpheres" to (hero.powerSpheres + 1L + roll.extraPowerSpheres).coerceAtMost(9999L),
+                            "manaSpheres" to (hero.manaSpheres + roll.extraManaSpheres).coerceAtMost(9999L),
+                            "abilitySpheres" to (hero.abilitySpheres + roll.extraAbilitySpheres + if (session.isBoss) 1L else 0L).coerceAtMost(9999L),
+                            "keySpheres" to (hero.keySpheres + roll.extraKeySpheres + if (session.isBoss) 1L else 0L).coerceAtMost(999L),
+                            "unlockedNodeIds" to newUnlocked
                         )
+                        if (roll.weaponTierUp && hero.weaponTier < 10L) {
+                            updates["weaponTier"] = hero.weaponTier + 1L
+                        }
+                        if (roll.charmTierUp && hero.charmTier < 10L) {
+                            updates["charmTier"] = hero.charmTier + 1L
+                        }
                         if (session.isBoss) {
                             updates["dungeonsCleared"] = hero.dungeonsCleared + 1L
-                            updates["keySpheres"] = hero.keySpheres + 1L
-                            updates["abilitySpheres"] = hero.abilitySpheres + 1L
                         }
+
                         repository.updateHeroFields(updates).onSuccess {
                             val updatedHero = hero.copy(
                                 level = newLevel,
@@ -892,6 +1053,7 @@ class RpgViewModel(
                             )
                             syncTownTierIfNeeded(updatedHero, villagersState.value)
                         }
+                        applyBeastSkillDropToCreature(roll)
                     } else {
                         repository.updateHeroFields(mapOf("potionsCount" to newPotions))
                     }
@@ -899,20 +1061,53 @@ class RpgViewModel(
                 is ActiveCombatSession.ArenaDuel -> {
                     val rival = session.rival
                     if (victory) {
-                        val newXp = hero.xp + 55L
+                        val roll = BattleLootCatalog.rollMonsterLoot(
+                            hero = hero,
+                            foeName = session.foeName,
+                            isBoss = false,
+                            isArena = true,
+                            creatures = creaturesState.value
+                        )
+                        lootRoll = roll
+                        val goldReward = rival.rewardGold.toLong() + roll.bonusGold
+                        val apReward = rival.rewardAp.toLong()
+                        val xpReward = 55L
+                        totalGoldEarned = goldReward
+                        totalApEarned = apReward
+                        totalXpEarned = xpReward
+
+                        val newXp = hero.xp + xpReward
                         val newLevel = computeLevelFromXp(hero.level, newXp)
                         val gainedSlv = (newLevel - hero.level).coerceAtLeast(0L)
-                        val updates = mapOf(
-                            "gold" to (hero.gold + rival.rewardGold.toLong()),
-                            "ap" to (hero.ap + rival.rewardAp.toLong()),
+
+                        val newUnlocked = (hero.unlockedNodeIds + listOfNotNull(
+                            roll.droppedClassSkill?.id,
+                            roll.droppedBeastSkill?.id,
+                            roll.grantedInsightTag
+                        )).distinct().take(120)
+
+                        val updates = mutableMapOf<String, Any>(
+                            "gold" to (hero.gold + goldReward),
+                            "ap" to (hero.ap + apReward),
                             "xp" to newXp,
                             "level" to newLevel,
                             "sphereLevels" to (hero.sphereLevels + gainedSlv),
                             "arenaRating" to (hero.arenaRating + 35L),
                             "arenaWins" to (hero.arenaWins + 1L),
-                            "manaSpheres" to (hero.manaSpheres + 1L),
-                            "potionsCount" to newPotions
+                            "powerSpheres" to (hero.powerSpheres + roll.extraPowerSpheres).coerceAtMost(9999L),
+                            "manaSpheres" to (hero.manaSpheres + 1L + roll.extraManaSpheres).coerceAtMost(9999L),
+                            "abilitySpheres" to (hero.abilitySpheres + roll.extraAbilitySpheres).coerceAtMost(9999L),
+                            "keySpheres" to (hero.keySpheres + roll.extraKeySpheres).coerceAtMost(999L),
+                            "potionsCount" to (newPotions + roll.extraElixirs).coerceAtMost(999L),
+                            "unlockedNodeIds" to newUnlocked
                         )
+                        if (roll.weaponTierUp && hero.weaponTier < 10L) {
+                            updates["weaponTier"] = hero.weaponTier + 1L
+                        }
+                        if (roll.charmTierUp && hero.charmTier < 10L) {
+                            updates["charmTier"] = hero.charmTier + 1L
+                        }
+
                         repository.updateHeroFields(updates).onSuccess {
                             val updatedHero = hero.copy(
                                 level = newLevel,
@@ -920,6 +1115,7 @@ class RpgViewModel(
                             )
                             syncTownTierIfNeeded(updatedHero, villagersState.value)
                         }
+                        applyBeastSkillDropToCreature(roll)
                     } else {
                         repository.updateHeroFields(
                             mapOf(
@@ -931,28 +1127,87 @@ class RpgViewModel(
                 }
             }
 
-            aiEngine.narrateActionCombatOutcome(
+            val aiNarration = aiEngine.narrateActionCombatOutcome(
                 hero = hero,
                 enemyName = session.foeName,
                 victory = victory,
                 remainingHp = remainingHp,
                 maxHp = maxHp,
                 companionName = activeCreature?.customName
-            ).fold(
-                onSuccess = { narration ->
-                    _transient.update { it.copy(lastCombatNarration = narration) }
-                    repository.addJournalEntry(
-                        category = if (session is ActiveCombatSession.ArenaDuel) LogCategory.ARENA else LogCategory.DUNGEON,
-                        title = "${if (victory) "Victory" else "Retreat"} vs ${session.foeName}",
-                        narration = narration
-                    )
-                },
-                onFailure = { err ->
-                    _transient.update { it.copy(errorMessage = "Combat narration error: ${err.localizedMessage}") }
+            ).getOrElse {
+                if (victory) {
+                    "${hero.heroName} triumphed over ${session.foeName} and gathered the fallen guardian's spoils."
+                } else {
+                    "${hero.heroName} broke away from ${session.foeName} to recover and regroup."
                 }
+            }
+
+            val summary = if (victory && lootRoll != null) {
+                val insightDungeon = lootRoll.grantedInsightDungeon
+                val unlockedNow = insightDungeon != null &&
+                    lootRoll.grantedInsightNumber >= insightDungeon.requiredInsights
+                val displayItems = buildList {
+                    if (lootRoll.bonusGold > 0L) add("Monster Gold Pouch (+${lootRoll.bonusGold}G)")
+                    addAll(lootRoll.itemLabels)
+                }
+                BattleOutcomeSummary(
+                    foeName = session.foeName,
+                    victory = true,
+                    goldEarned = totalGoldEarned,
+                    apEarned = totalApEarned,
+                    xpEarned = totalXpEarned,
+                    droppedItems = displayItems,
+                    droppedClassSkillTitle = lootRoll.droppedClassSkill?.title,
+                    droppedClassSkillDesc = lootRoll.droppedClassSkill?.description,
+                    droppedBeastSkillTitle = lootRoll.droppedBeastSkill?.title,
+                    empoweredBeastName = lootRoll.empoweredCreatureName,
+                    discoveredInsightTitle = insightDungeon?.name,
+                    discoveredInsightProgress = insightDungeon?.let {
+                        "${lootRoll.grantedInsightNumber}/${it.requiredInsights} Insights"
+                    },
+                    unlockedHiddenDungeonNow = unlockedNow,
+                    narration = aiNarration
+                )
+            } else {
+                BattleOutcomeSummary(
+                    foeName = session.foeName,
+                    victory = victory,
+                    goldEarned = totalGoldEarned,
+                    apEarned = totalApEarned,
+                    xpEarned = totalXpEarned,
+                    narration = aiNarration
+                )
+            }
+
+            _transient.update {
+                it.copy(
+                    lastBattleSummary = summary,
+                    aiBusy = false,
+                    aiStatusMessage = null
+                )
+            }
+
+            repository.addJournalEntry(
+                category = if (session is ActiveCombatSession.ArenaDuel) LogCategory.ARENA else LogCategory.DUNGEON,
+                title = "${if (victory) "Victory" else "Retreat"} vs ${session.foeName}",
+                narration = aiNarration
             )
-            _transient.update { it.copy(aiBusy = false, aiStatusMessage = null) }
         }
+    }
+
+    private suspend fun applyBeastSkillDropToCreature(roll: BattleLootRollResult) {
+        val skill = roll.droppedBeastSkill ?: return
+        val creatureId = roll.empoweredCreatureId ?: return
+        val creature = creaturesState.value.firstOrNull { it.id == creatureId } ?: return
+        repository.updateCreature(
+            creatureId = creature.id,
+            fields = mapOf(
+                "baseAtk" to (creature.baseAtk + skill.atkBoost).coerceAtMost(999L),
+                "baseDef" to (creature.baseDef + skill.defBoost).coerceAtMost(999L),
+                "baseSpd" to (creature.baseSpd + skill.spdBoost).coerceAtMost(999L),
+                "bond" to (creature.bond + 6L).coerceAtMost(100L)
+            )
+        )
     }
 
     // --- Creatures ---

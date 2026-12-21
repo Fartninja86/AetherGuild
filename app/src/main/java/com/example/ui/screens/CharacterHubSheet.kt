@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.model.AetherCreature
+import com.example.model.BattleLootCatalog
 import com.example.model.CraftRecipe
 import com.example.model.GameWorldCatalog
 import com.example.model.HeroProfile
@@ -268,11 +269,18 @@ fun CharacterHubDialog(
 
                         CharacterHubTab.SKILLS -> {
                             item {
-                                Text(
-                                    text = "Awakened Combat Skills",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = GuildGold
-                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        text = "Awakened Combat Skills",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = GuildGold
+                                    )
+                                    Text(
+                                        text = "Signature Burst: ${stats.highestSkillTitle} • Combat Skill Power x${String.format("%.2f", stats.skillPowerMultiplier)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = AetherCyan
+                                    )
+                                }
                             }
                             val unlockedSkillNodes = SphereGridCatalog.nodes.filter {
                                 hero.unlockedNodeIds.contains(it.id) && it.unlockedAbility != null
@@ -309,6 +317,91 @@ fun CharacterHubDialog(
                                 }
                             }
 
+                            val unlockedEvolutions = SphereGridCatalog.skillUpgrades.filter {
+                                hero.unlockedNodeIds.contains(it.id)
+                            }
+                            if (unlockedEvolutions.isNotEmpty()) {
+                                item {
+                                    Text(
+                                        text = "High-Tier Skill Evolutions",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = AmethystArcane,
+                                        modifier = Modifier.padding(top = 6.dp)
+                                    )
+                                }
+                                items(unlockedEvolutions, key = { it.id }) { upg ->
+                                    Card(
+                                        colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
+                                        border = BorderStroke(1.dp, AmethystArcane)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(14.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = AmethystArcane, modifier = Modifier.size(22.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(upg.title, style = MaterialTheme.typography.titleSmall, color = GuildGold)
+                                                Text(
+                                                    text = upg.description,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            val unlockedDrops = BattleLootCatalog.unlockedClassSkills(hero)
+                            val unlockedBeastDrops = BattleLootCatalog.unlockedBeastSkills(hero)
+                            if (unlockedDrops.isNotEmpty() || unlockedBeastDrops.isNotEmpty()) {
+                                item {
+                                    Text(
+                                        text = "Battle-Acquired Class & Beast Skills",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = AetherCyan,
+                                        modifier = Modifier.padding(top = 6.dp)
+                                    )
+                                }
+                                items(unlockedDrops, key = { it.id }) { drop ->
+                                    Card(
+                                        colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
+                                        border = BorderStroke(1.dp, AetherCyan)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(14.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = AetherCyan, modifier = Modifier.size(22.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text("${drop.title} (Class Loot)", style = MaterialTheme.typography.titleSmall, color = GuildGold)
+                                                Text(drop.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                        }
+                                    }
+                                }
+                                items(unlockedBeastDrops, key = { it.id }) { bSkill ->
+                                    Card(
+                                        colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
+                                        border = BorderStroke(1.dp, EmeraldSage)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(14.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(Icons.Rounded.Pets, contentDescription = null, tint = EmeraldSage, modifier = Modifier.size(22.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text("${bSkill.title} (Beast Skill)", style = MaterialTheme.typography.titleSmall, color = EmeraldSage)
+                                                Text(bSkill.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
                             val lockedSkillNodes = SphereGridCatalog.nodes.filter {
                                 !hero.unlockedNodeIds.contains(it.id) && it.unlockedAbility != null
                             }
@@ -335,6 +428,7 @@ fun CharacterHubDialog(
                                 }
                             }
                             items(lockedSkillNodes, key = { it.id }) { node ->
+                                val reqs = SphereGridCatalog.missingRequirementsForNode(hero, node)
                                 Card(
                                     colors = CardDefaults.cardColors(containerColor = ObsidianSurfaceHigh),
                                     border = BorderStroke(1.dp, ObsidianOutline)
@@ -348,6 +442,13 @@ fun CharacterHubDialog(
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text("${node.unlockedAbility} (${node.branch})", style = MaterialTheme.typography.titleSmall)
                                             Text(node.abilityDescription.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            if (reqs.isNotEmpty()) {
+                                                Text(
+                                                    text = "Needs: ${reqs.joinToString(" • ")}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = EmberCoral
+                                                )
+                                            }
                                         }
                                     }
                                 }
