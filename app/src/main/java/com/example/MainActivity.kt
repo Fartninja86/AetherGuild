@@ -88,12 +88,18 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.audio.AmbientMusicPlayer
 import com.example.audio.AmbientMusicZone
+import com.example.audio.SoundEffectKind
+import com.example.audio.SoundEffectsPlayer
 import com.example.data.AetherAiEngine
 import com.example.data.DevicePerformanceManager
+import com.example.data.EndgamePrefsStore
 import com.example.data.GraphicsModePreference
 import com.example.data.LocalGuestRpgRepository
 import com.example.data.RpgRepository
 import com.example.data.configureAppCheck
+import com.example.model.EndgameCatalog
+import com.example.model.FinisherAuraStyle
+import com.example.model.GearPerkId
 import com.example.model.HeroIdentityCatalog
 import com.example.model.SphereGridCatalog
 import com.example.model.UiState
@@ -234,6 +240,7 @@ private fun AetherguildRoot(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
+    val endgameStore = remember(currentUserId) { EndgamePrefsStore(context, currentUserId) }
 
     val viewModel: RpgViewModel = viewModel(
         key = currentUserId,
@@ -252,7 +259,8 @@ private fun AetherguildRoot(
                 RpgViewModel(
                     repository = repo,
                     aiEngine = AetherAiEngine(),
-                    currentUserId = currentUserId
+                    currentUserId = currentUserId,
+                    endgameStore = endgameStore
                 )
             }
         }
@@ -262,8 +270,10 @@ private fun AetherguildRoot(
     val perfState by perfManager.state.collectAsStateWithLifecycle()
     val musicPlayer = remember(context) { AmbientMusicPlayer(context) }
     val audioState by musicPlayer.state.collectAsStateWithLifecycle()
+    val sfxPlayer = remember(context) { SoundEffectsPlayer(context) }
+    val sfxMuted by sfxPlayer.sfxMuted.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner, musicPlayer) {
+    DisposableEffect(lifecycleOwner, musicPlayer, sfxPlayer) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_RESUME -> musicPlayer.setAppForeground(true)
@@ -275,6 +285,7 @@ private fun AetherguildRoot(
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             musicPlayer.release()
+            sfxPlayer.release()
         }
     }
 
@@ -296,6 +307,13 @@ private fun AetherguildRoot(
     val creatures by viewModel.creaturesState.collectAsStateWithLifecycle()
     val journal by viewModel.journalState.collectAsStateWithLifecycle()
     val transient by viewModel.transient.collectAsStateWithLifecycle()
+    val endgameState by viewModel.endgameState.collectAsStateWithLifecycle()
+
+    LaunchedEffect(transient.lastBattleSummary) {
+        if (transient.lastBattleSummary?.victory == true) {
+            sfxPlayer.play(SoundEffectKind.REWARD, audioState.masterMuted)
+        }
+    }
 
     var authErrorMessage by remember { mutableStateOf<String?>(null) }
     val triggerGoogleSignIn: () -> Unit = {
@@ -394,12 +412,30 @@ private fun AetherguildRoot(
                     musicPlayer.setZone(currentMusicZone)
                 }
 
+                val equippedPerk = remember(endgameState.equippedPerkId) {
+                    GearPerkId.fromId(endgameState.equippedPerkId)
+                }
+                val auraStyle = remember(endgameState.equippedAuraId) {
+                    FinisherAuraStyle.fromId(endgameState.equippedAuraId)
+                }
+                val guildRank = remember(hero, endgameState.claimedAchievementIds, endgameState.claimedStoryChapterIds) {
+                    EndgameCatalog.computeGuildRank(
+                        hero = hero,
+                        claimedAchievementsCount = endgameState.claimedAchievementIds.size,
+                        claimedStoriesCount = endgameState.claimedStoryChapterIds.size
+                    )
+                }
+
                 val activeCombat = transient.activeCombat
                 if (activeCombat != null) {
                     ActionCombatOverlay(
                         session = activeCombat,
                         hero = hero,
                         activeCreature = activeCreature,
+                        equippedPerk = equippedPerk,
+                        guildRank = guildRank,
+                        auraStyle = auraStyle,
+                        onPlaySfx = { kind -> sfxPlayer.play(kind, audioState.masterMuted) },
                         animationsEnabled = perfState.animationsEnabled,
                         lowGraphicsMode = perfState.lowGraphicsMode,
                         onCancelRetreat = { viewModel.cancelActiveCombat() },
@@ -408,8 +444,8 @@ private fun AetherguildRoot(
                         }
                     )
                 } else {
-                    val heroStats = remember(hero, activeCreature) {
-                        SphereGridCatalog.computeStats(hero, activeCreature)
+                    val heroStats = remember(hero, activeCreature, equippedPerk, guildRank) {
+                        SphereGridCatalog.computeStats(hero, activeCreature, equippedPerk, guildRank)
                     }
 
                     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -650,6 +686,7 @@ private fun AetherguildRoot(
                                                 lastMasterNarration = transient.lastMasterNarration,
                                                 dynamicQuests = transient.dynamicQuests,
                                                 dynamicEvents = transient.dynamicEvents,
+                                                endgameState = endgameState,
                                                 audioState = audioState,
                                                 onToggleZoneMute = { zone -> musicPlayer.toggleMuteForZoneOrMaster(zone) },
                                                 onActiveOverlayZoneChange = { inGuild, inMiniGame ->
@@ -659,6 +696,9 @@ private fun AetherguildRoot(
                                                 onAdvanceDayPhase = { viewModel.advanceDayPhase(hero) },
                                                 onTalkToVillager = { bp, mem, msg ->
                                                     viewModel.talkToVillager(hero, bp, mem, msg)
+                                                },
+                                                onClaimStoryChapter = { bp, mem, chapter ->
+                                                    viewModel.claimVillagerStoryChapter(hero, bp, mem, chapter)
                                                 },
                                                 onCompleteWatchMaster = { result ->
                                                     viewModel.completeWatchMaster(hero, result, activeCreature)
@@ -714,8 +754,10 @@ private fun AetherguildRoot(
                                                 aiBusy = transient.aiBusy,
                                                 flavorLoadingRoomIds = transient.flavorLoadingRoomIds,
                                                 isMusicMuted = !audioState.isZoneAudible(AmbientMusicZone.DUNGEON),
+                                                endgameState = endgameState,
                                                 onToggleMusicMute = { musicPlayer.toggleMuteForZoneOrMaster(AmbientMusicZone.DUNGEON) },
                                                 onEnterNewDungeon = { viewModel.enterNewDungeon(hero) },
+                                                onEnterEndlessSpire = { startFresh -> viewModel.enterEndlessSpire(hero, startFresh) },
                                                 onEnterHiddenDungeon = { template -> viewModel.enterHiddenDungeon(hero, template) },
                                                 onEnterQuestDungeon = { template -> viewModel.enterQuestUnlockedDungeon(hero, template) },
                                                 onReturnToHub = { viewModel.clearActiveDungeon() },
@@ -723,6 +765,7 @@ private fun AetherguildRoot(
                                                 onUpdatePuzzle = { roomId, puzzle ->
                                                     viewModel.updatePuzzleInteraction(hero, roomId, puzzle)
                                                 },
+                                                onPlayPuzzleSfx = { kind -> sfxPlayer.play(kind, audioState.masterMuted) },
                                                 onClaimTreasure = { roomId -> viewModel.claimDungeonTreasure(hero, roomId) },
                                                 onClearShrine = { roomId -> viewModel.clearClueShrine(roomId) },
                                                 onBondWildCreature = { roomId ->
@@ -743,9 +786,13 @@ private fun AetherguildRoot(
                                                 hero = hero,
                                                 creatures = creatures,
                                                 aiBusy = transient.aiBusy,
+                                                endgameState = endgameState,
                                                 onSetActiveCreature = { id -> viewModel.setActiveCreature(id) },
                                                 onBondWithCreature = { creature -> viewModel.bondWithCreature(hero, creature) },
-                                                onSummonCreature = { viewModel.summonSanctuaryCreature(hero) }
+                                                onSummonCreature = { viewModel.summonSanctuaryCreature(hero) },
+                                                onEvolveCreature = { creature -> viewModel.evolveCreature(hero, creature) },
+                                                onStartErrand = { creature, errand -> viewModel.startCreatureErrand(creature, errand) },
+                                                onClaimErrand = { errand -> viewModel.claimCreatureErrand(hero, errand) }
                                             )
                                         }
                                     }
@@ -757,12 +804,20 @@ private fun AetherguildRoot(
                             CharacterHubDialog(
                                 hero = hero,
                                 activeCreature = activeCreature,
+                                creatures = creatures,
                                 initialTab = initialHubTab,
+                                endgameState = endgameState,
                                 performanceState = perfState,
                                 onSetGraphicsPreference = { pref -> perfManager.setPreference(pref) },
                                 audioState = audioState,
+                                sfxMuted = sfxMuted,
                                 onToggleMasterMute = { musicPlayer.toggleMasterMute() },
                                 onToggleZoneMute = { zone -> musicPlayer.toggleZoneMute(zone) },
+                                onToggleSfxMute = { sfxPlayer.toggleSfxMute() },
+                                onSelectGearPerk = { perk -> viewModel.selectGearPerk(hero, perk) },
+                                onSelectFinisherAura = { aura -> viewModel.selectFinisherAura(aura) },
+                                onSelectHeroTitle = { title -> viewModel.selectHeroTitle(title) },
+                                onClaimAchievement = { ach -> viewModel.claimAchievement(hero, ach) },
                                 onUpdateAppearance = { race, gender, seedCode ->
                                     viewModel.updateHeroAppearance(hero, race, gender, seedCode)
                                 },

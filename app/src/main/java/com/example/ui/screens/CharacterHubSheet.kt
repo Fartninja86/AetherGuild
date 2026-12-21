@@ -62,16 +62,24 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Casino
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.Switch
 import com.example.audio.AmbientAudioState
 import com.example.audio.AmbientMusicZone
+import com.example.data.EndgameProgressionState
 import com.example.data.GraphicsModePreference
 import com.example.data.GraphicsPerformanceState
+import com.example.model.AchievementTemplate
 import com.example.model.AetherCreature
 import com.example.model.BattleLootCatalog
 import com.example.model.CraftRecipe
+import com.example.model.EndgameCatalog
+import com.example.model.FinisherAuraStyle
 import com.example.model.GameWorldCatalog
+import com.example.model.GearPerkId
 import com.example.model.HeroGender
 import com.example.model.HeroIdentityCatalog
 import com.example.model.HeroProfile
@@ -101,12 +109,20 @@ enum class CharacterHubTab(val label: String) {
 fun CharacterHubDialog(
     hero: HeroProfile,
     activeCreature: AetherCreature?,
+    creatures: List<AetherCreature> = emptyList(),
     initialTab: CharacterHubTab = CharacterHubTab.SHEET,
+    endgameState: EndgameProgressionState = EndgameProgressionState(),
     performanceState: GraphicsPerformanceState = GraphicsPerformanceState(),
     onSetGraphicsPreference: (GraphicsModePreference) -> Unit = {},
     audioState: AmbientAudioState = AmbientAudioState(),
+    sfxMuted: Boolean = false,
     onToggleMasterMute: () -> Unit = {},
     onToggleZoneMute: (AmbientMusicZone) -> Unit = {},
+    onToggleSfxMute: () -> Unit = {},
+    onSelectGearPerk: (GearPerkId?) -> Unit = {},
+    onSelectFinisherAura: (FinisherAuraStyle) -> Unit = {},
+    onSelectHeroTitle: (String?) -> Unit = {},
+    onClaimAchievement: (AchievementTemplate) -> Unit = {},
     onUpdateAppearance: (HeroRace, HeroGender, String) -> Unit = { _, _, _ -> },
     onDismiss: () -> Unit,
     onOpenSphereGrid: () -> Unit,
@@ -116,7 +132,17 @@ fun CharacterHubDialog(
 ) {
     BackHandler(onBack = onDismiss)
     var selectedTab by remember(initialTab) { mutableStateOf(initialTab) }
-    val stats = remember(hero, activeCreature) { SphereGridCatalog.computeStats(hero, activeCreature) }
+    val equippedPerk = remember(endgameState.equippedPerkId) { GearPerkId.fromId(endgameState.equippedPerkId) }
+    val guildRank = remember(hero, endgameState.claimedAchievementIds, endgameState.claimedStoryChapterIds) {
+        EndgameCatalog.computeGuildRank(
+            hero = hero,
+            claimedAchievementsCount = endgameState.claimedAchievementIds.size,
+            claimedStoriesCount = endgameState.claimedStoryChapterIds.size
+        )
+    }
+    val stats = remember(hero, activeCreature, equippedPerk, guildRank) {
+        SphereGridCatalog.computeStats(hero, activeCreature, equippedPerk, guildRank)
+    }
     val heroClass = hero.heroClassEnum()
     val dna = remember(hero.userId, hero.heroName, hero.heroClass, hero.unlockedNodeIds) {
         HeroIdentityCatalog.resolveDna(hero)
@@ -162,6 +188,7 @@ fun CharacterHubDialog(
                                     showBadges = true
                                 )
                                 Column {
+                                    val titlePrefix = endgameState.equippedTitle?.takeIf { it.isNotBlank() }?.let { "$it • " }.orEmpty()
                                     Text(
                                         text = "${hero.heroName} • Lv.${hero.level}",
                                         style = MaterialTheme.typography.titleLarge,
@@ -173,7 +200,7 @@ fun CharacterHubDialog(
                                         color = AetherCyan
                                     )
                                     Text(
-                                        text = "Finisher: ${dna.signatureFinisherTitle}",
+                                        text = "${titlePrefix}${guildRank.title} • Finisher: ${dna.signatureFinisherTitle}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = AmethystArcane
                                     )
@@ -443,6 +470,170 @@ fun CharacterHubDialog(
                                                     onCheckedChange = { onToggleZoneMute(zone) },
                                                     modifier = Modifier.testTag("audio_zone_${zone.name.lowercase()}")
                                                 )
+                                            }
+                                        }
+
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "Combat & Puzzle Sound Effects (SFX)",
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = if (!audioState.masterMuted && !sfxMuted) GuildGold else MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                                Text(
+                                                    text = "Strikes, skills, finishers, puzzle chimes & spoils cues",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            Switch(
+                                                checked = !sfxMuted,
+                                                enabled = !audioState.masterMuted,
+                                                onCheckedChange = { onToggleSfxMute() },
+                                                modifier = Modifier.testTag("audio_sfx_switch")
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Guild Standing, Hero Titles & Finisher Auras
+                            item {
+                                val unlockedTitles = remember(endgameState.claimedAchievementIds) {
+                                    EndgameCatalog.achievements
+                                        .filter { endgameState.claimedAchievementIds.contains(it.id) }
+                                        .map { it.rewardTitle }
+                                }
+                                val unlockedAuras = remember(endgameState.claimedAchievementIds) {
+                                    EndgameCatalog.unlockedAuras(endgameState.claimedAchievementIds)
+                                }
+                                Card(
+                                    colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
+                                    border = BorderStroke(1.dp, AmethystArcane)
+                                ) {
+                                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Icon(Icons.Rounded.Verified, contentDescription = null, tint = GuildGold, modifier = Modifier.size(20.dp))
+                                            Text("Guild Standing, Titles & Finisher Auras", style = MaterialTheme.typography.titleMedium, color = GuildGold)
+                                        }
+                                        Text(
+                                            text = "Standing: ${guildRank.title} • Spire Best: Floor ${endgameState.spireBestFloor}",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = AetherCyan
+                                        )
+                                        Text("Active Hero Title", style = MaterialTheme.typography.labelSmall, color = EmeraldSage)
+                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            FilterChip(
+                                                selected = endgameState.equippedTitle == null,
+                                                onClick = { onSelectHeroTitle(null) },
+                                                label = { Text("No Title") },
+                                                modifier = Modifier.testTag("title_chip_none")
+                                            )
+                                            unlockedTitles.forEach { title ->
+                                                FilterChip(
+                                                    selected = endgameState.equippedTitle == title,
+                                                    onClick = { onSelectHeroTitle(title) },
+                                                    label = { Text(title) },
+                                                    modifier = Modifier.testTag("title_chip_${title.lowercase().replace(" ", "_")}")
+                                                )
+                                            }
+                                        }
+                                        Text("Victory Finisher Aura", style = MaterialTheme.typography.labelSmall, color = AmethystArcane)
+                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            unlockedAuras.forEach { aura ->
+                                                FilterChip(
+                                                    selected = endgameState.equippedAuraId == aura.id,
+                                                    onClick = { onSelectFinisherAura(aura) },
+                                                    label = { Text(aura.displayName) },
+                                                    modifier = Modifier.testTag("aura_chip_${aura.id}")
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Achievements & Milestones
+                            item {
+                                Card(
+                                    colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
+                                    border = BorderStroke(1.dp, GuildGold)
+                                ) {
+                                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Icon(Icons.Rounded.EmojiEvents, contentDescription = null, tint = GuildGold, modifier = Modifier.size(20.dp))
+                                                Text("Milestones & Auras", style = MaterialTheme.typography.titleMedium, color = GuildGold)
+                                            }
+                                            Text(
+                                                text = "${endgameState.claimedAchievementIds.size}/${EndgameCatalog.achievements.size}",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = EmeraldSage
+                                            )
+                                        }
+                                        EndgameCatalog.achievements.forEach { ach ->
+                                            val claimed = endgameState.claimedAchievementIds.contains(ach.id)
+                                            val earned = EndgameCatalog.isAchievementEarned(
+                                                template = ach,
+                                                hero = hero,
+                                                creatures = creatures,
+                                                spireBestFloor = endgameState.spireBestFloor,
+                                                claimedStoryCount = endgameState.claimedStoryChapterIds.size
+                                            )
+                                            Surface(
+                                                color = ObsidianSurfaceHigh,
+                                                shape = RoundedCornerShape(12.dp),
+                                                border = BorderStroke(1.dp, if (claimed) EmeraldSage else if (earned) GuildGold else ObsidianOutline)
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier.padding(10.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Column(modifier = Modifier.weight(1f)) {
+                                                            Text(ach.title, style = MaterialTheme.typography.titleSmall, color = GuildGold)
+                                                            Text("${ach.categoryLabel} • ${ach.description}", style = MaterialTheme.typography.bodySmall)
+                                                        }
+                                                        Icon(
+                                                            imageVector = if (claimed) Icons.Rounded.CheckCircle else if (earned) Icons.Rounded.AutoAwesome else Icons.Rounded.Lock,
+                                                            contentDescription = null,
+                                                            tint = if (claimed) EmeraldSage else if (earned) GuildGold else ObsidianOutline
+                                                        )
+                                                    }
+                                                    val auraNote = ach.unlockedAuraId?.let { id ->
+                                                        " • Aura: ${FinisherAuraStyle.fromId(id).displayName}"
+                                                    }.orEmpty()
+                                                    Text(
+                                                        text = "Title: '${ach.rewardTitle}' • +${ach.rewardGold}G, +${ach.rewardAp} AP$auraNote",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = AetherCyan
+                                                    )
+                                                    if (!claimed) {
+                                                        Button(
+                                                            onClick = { onClaimAchievement(ach) },
+                                                            enabled = earned,
+                                                            colors = ButtonDefaults.buttonColors(containerColor = GuildGold, contentColor = ObsidianBg),
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .height(48.dp)
+                                                                .testTag("claim_ach_${ach.id}")
+                                                        ) {
+                                                            Text(if (earned) "Claim Milestone (+${ach.rewardGold}G, +${ach.rewardAp} AP)" else "Locked")
+                                                        }
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -782,6 +973,71 @@ fun CharacterHubDialog(
                                     testTag = "equip_upgrade_companion",
                                     onUpgrade = { onCraftRecipe(crestRecipe) }
                                 )
+                            }
+
+                            item {
+                                Text(
+                                    text = "Build Synergy Gear Perks (Equip 1 Active)",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = AmethystArcane,
+                                    modifier = Modifier.padding(top = 6.dp)
+                                )
+                            }
+
+                            items(GearPerkId.entries, key = { it.id }) { perk ->
+                                val unlocked = EndgameCatalog.isPerkUnlocked(
+                                    perk = perk,
+                                    hero = hero,
+                                    creatures = creatures,
+                                    spireBestFloor = endgameState.spireBestFloor
+                                )
+                                val isEquipped = equippedPerk == perk
+                                Card(
+                                    colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
+                                    border = BorderStroke(if (isEquipped) 2.dp else 1.dp, if (isEquipped) EmeraldSage else if (unlocked) AmethystArcane else ObsidianOutline)
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(perk.title, style = MaterialTheme.typography.titleSmall, color = GuildGold)
+                                                Text(perk.subtitle, style = MaterialTheme.typography.labelSmall, color = AetherCyan)
+                                            }
+                                            Icon(
+                                                imageVector = if (isEquipped) Icons.Rounded.CheckCircle else if (unlocked) Icons.Rounded.AutoAwesome else Icons.Rounded.Lock,
+                                                contentDescription = null,
+                                                tint = if (isEquipped) EmeraldSage else if (unlocked) AmethystArcane else ObsidianOutline
+                                            )
+                                        }
+                                        Text(perk.description, style = MaterialTheme.typography.bodySmall)
+                                        Button(
+                                            onClick = { onSelectGearPerk(if (isEquipped) null else perk) },
+                                            enabled = unlocked,
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = if (isEquipped) ObsidianSurfaceHigh else AmethystArcane,
+                                                contentColor = if (isEquipped) EmeraldSage else ObsidianBg
+                                            ),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(48.dp)
+                                                .testTag("equip_perk_${perk.id}")
+                                        ) {
+                                            Text(
+                                                when {
+                                                    !unlocked -> "Unlock: ${perk.unlockRequirementLabel}"
+                                                    isEquipped -> "Equipped (Tap to Unequip)"
+                                                    else -> "Equip Synergy Perk"
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

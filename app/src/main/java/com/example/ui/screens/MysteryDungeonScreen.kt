@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Pets
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Whatshot
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -54,7 +55,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.audio.SoundEffectKind
+import com.example.data.EndgameProgressionState
 import com.example.model.BattleLootCatalog
+import com.example.model.DungeonFloorModifier
 import com.example.model.DungeonPuzzle
 import com.example.model.DungeonRoom
 import com.example.model.DungeonRoomType
@@ -83,13 +87,16 @@ fun MysteryDungeonScreen(
     aiBusy: Boolean,
     flavorLoadingRoomIds: Set<String> = emptySet(),
     isMusicMuted: Boolean = false,
+    endgameState: EndgameProgressionState = EndgameProgressionState(),
     onToggleMusicMute: () -> Unit = {},
     onEnterNewDungeon: () -> Unit,
+    onEnterEndlessSpire: (startFresh: Boolean) -> Unit = {},
     onEnterHiddenDungeon: (HiddenDungeonTemplate) -> Unit,
     onEnterQuestDungeon: (QuestDungeonTemplate) -> Unit,
     onReturnToHub: () -> Unit,
     onMoveToRoom: (String) -> Unit,
     onUpdatePuzzle: (String, DungeonPuzzle) -> Unit,
+    onPlayPuzzleSfx: (SoundEffectKind) -> Unit = {},
     onClaimTreasure: (String) -> Unit,
     onClearShrine: (String) -> Unit,
     onBondWildCreature: (String) -> Unit,
@@ -150,13 +157,17 @@ fun MysteryDungeonScreen(
                     )
                     Text(
                         text = if (dungeon == null) {
-                            "Cleared Floors: ${hero.dungeonsCleared} • Layout & puzzles regenerate on every entry"
+                            "Cleared Floors: ${hero.dungeonsCleared} • Spire Best: Floor ${endgameState.spireBestFloor}"
                         } else {
-                            val tag = if (dungeon.isHiddenDungeon) "SECRET SANCTUM • " else ""
+                            val tag = when {
+                                dungeon.isEndlessSpire -> "ENDLESS SPIRE • "
+                                dungeon.isHiddenDungeon -> "SECRET SANCTUM • "
+                                else -> ""
+                            }
                             "${tag}Floor ${dungeon.floorNumber} • Gold +${dungeon.runGoldEarned} • AP +${dungeon.runApEarned}"
                         },
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (dungeon?.isHiddenDungeon == true) AmethystArcane else AetherCyan
+                        color = if (dungeon?.isEndlessSpire == true) EmberCoral else if (dungeon?.isHiddenDungeon == true) AmethystArcane else AetherCyan
                     )
                 }
             }
@@ -174,7 +185,7 @@ fun MysteryDungeonScreen(
                     ) {
                         Text("Procedural Mystery Expedition", style = MaterialTheme.typography.titleMedium, color = GuildGold)
                         Text(
-                            "Every expedition reshapes the sanctum's corridors, shrines, wild creature dens, and hand-designed puzzles while the AI Game Master weaves custom clues.",
+                            "Every expedition reshapes the sanctum's corridors, floor modifiers, wild creature dens, and hand-designed puzzles while the AI Game Master weaves custom clues.",
                             style = MaterialTheme.typography.bodyMedium
                         )
                         Button(
@@ -188,6 +199,72 @@ fun MysteryDungeonScreen(
                             Icon(Icons.Rounded.Explore, contentDescription = null)
                             Spacer(Modifier.width(8.dp))
                             Text("Enter New Dungeon Instance (Floor ${hero.dungeonsCleared + 1})")
+                        }
+                    }
+                }
+            }
+
+            item {
+                val hasActiveClimb = endgameState.spireCurrentFloor > 0 && endgameState.spireCarryHp > 0
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
+                    border = BorderStroke(1.5.dp, EmberCoral)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Icon(Icons.Rounded.Whatshot, contentDescription = null, tint = EmberCoral, modifier = Modifier.size(20.dp))
+                                Text("Endless Challenge Spire", style = MaterialTheme.typography.titleMedium, color = EmberCoral)
+                            }
+                            Text(
+                                text = "Best: Floor ${endgameState.spireBestFloor}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = GuildGold
+                            )
+                        }
+                        Text(
+                            text = if (hasActiveClimb) {
+                                "Ongoing climb at Floor ${endgameState.spireCurrentFloor} (Carried HP: ${endgameState.spireCarryHp}). Hero HP carries across floors until you fall!"
+                            } else {
+                                "Endless escalating floors with random floor modifiers & Phase II bosses. Carry your remaining HP between floors—defeat resets your run!"
+                            },
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Button(
+                            onClick = { onEnterEndlessSpire(false) },
+                            colors = ButtonDefaults.buttonColors(containerColor = EmberCoral, contentColor = ObsidianBg),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("enter_endless_spire_button")
+                        ) {
+                            Icon(Icons.Rounded.Whatshot, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                if (hasActiveClimb) {
+                                    "Continue Spire Climb (Floor ${endgameState.spireCurrentFloor + 1})"
+                                } else {
+                                    "Enter Endless Spire (Floor 1)"
+                                }
+                            )
+                        }
+                        if (hasActiveClimb) {
+                            OutlinedButton(
+                                onClick = { onEnterEndlessSpire(true) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("restart_endless_spire_button")
+                            ) {
+                                Text("Restart Spire from Floor 1 (Full HP)")
+                            }
                         }
                     }
                 }
@@ -375,12 +452,41 @@ fun MysteryDungeonScreen(
                                     Text("Gate Hub", style = MaterialTheme.typography.labelSmall)
                                 }
                                 OutlinedButton(
-                                    onClick = onEnterNewDungeon,
+                                    onClick = { if (dungeon.isEndlessSpire) onEnterEndlessSpire(true) else onEnterNewDungeon() },
                                     modifier = Modifier.testTag("regenerate_dungeon_button")
                                 ) {
                                     Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
                                     Spacer(Modifier.width(4.dp))
                                     Text("New", style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                        }
+
+                        if (dungeon.floorModifier != DungeonFloorModifier.NONE || dungeon.isEndlessSpire) {
+                            Surface(
+                                color = ObsidianSurfaceHigh,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, if (dungeon.isEndlessSpire) EmberCoral else AmethystArcane)
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = "Floor Modifier: ${dungeon.floorModifier.title}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (dungeon.isEndlessSpire) EmberCoral else GuildGold
+                                    )
+                                    Text(
+                                        text = dungeon.floorModifier.summary +
+                                            if (dungeon.isEndlessSpire && endgameState.spireCarryHp > 0) {
+                                                " • Spire Carried HP: ${endgameState.spireCarryHp}"
+                                            } else "",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = AetherCyan
+                                    )
                                 }
                             }
                         }
@@ -504,7 +610,11 @@ fun MysteryDungeonScreen(
                                 if (puzzle != null) {
                                     HandDesignedPuzzlePanel(
                                         puzzle = puzzle,
-                                        onUpdate = { updated -> onUpdatePuzzle(currentRoom.id, updated) }
+                                        onUpdate = { updated ->
+                                            val solvedNow = updated.checkSolved()
+                                            onPlayPuzzleSfx(if (solvedNow && !puzzle.solved) SoundEffectKind.PUZZLE_SOLVE else SoundEffectKind.PUZZLE_TAP)
+                                            onUpdatePuzzle(currentRoom.id, updated)
+                                        }
                                     )
                                 }
                             }
@@ -575,11 +685,29 @@ fun MysteryDungeonScreen(
                                     }
                                 } else if (currentRoom.type == DungeonRoomType.BOSS_STAIRS) {
                                     Button(
-                                        onClick = onEnterNewDungeon,
-                                        colors = ButtonDefaults.buttonColors(containerColor = GuildGold, contentColor = ObsidianBg),
-                                        modifier = Modifier.fillMaxWidth().testTag("descend_next_floor_button")
+                                        onClick = {
+                                            if (dungeon.isEndlessSpire) {
+                                                onEnterEndlessSpire(false)
+                                            } else {
+                                                onEnterNewDungeon()
+                                            }
+                                        },
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = if (dungeon.isEndlessSpire) EmberCoral else GuildGold,
+                                            contentColor = ObsidianBg
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(48.dp)
+                                            .testTag("descend_next_floor_button")
                                     ) {
-                                        Text("Descend to Floor ${dungeon.floorNumber + 1}")
+                                        Text(
+                                            if (dungeon.isEndlessSpire) {
+                                                "Descend to Spire Floor ${dungeon.spireFloor + 1} (Carry ${endgameState.spireCarryHp} HP)"
+                                            } else {
+                                                "Descend to Floor ${dungeon.floorNumber + 1}"
+                                            }
+                                        )
                                     }
                                 }
                             }

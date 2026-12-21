@@ -65,7 +65,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.example.audio.SoundEffectKind
 import com.example.model.AetherCreature
+import com.example.model.BossPhaseMechanic
+import com.example.model.DungeonFloorModifier
+import com.example.model.FinisherAuraStyle
+import com.example.model.GearPerkId
+import com.example.model.GuildRank
 import com.example.model.HeroClass
 import com.example.model.HeroIdentityCatalog
 import com.example.model.HeroProfile
@@ -118,6 +124,10 @@ fun ActionCombatOverlay(
     session: ActiveCombatSession,
     hero: HeroProfile,
     activeCreature: AetherCreature?,
+    equippedPerk: GearPerkId? = null,
+    guildRank: GuildRank = GuildRank.INITIATE,
+    auraStyle: FinisherAuraStyle = FinisherAuraStyle.HERO_DEFAULT,
+    onPlaySfx: (SoundEffectKind) -> Unit = {},
     animationsEnabled: Boolean = true,
     lowGraphicsMode: Boolean = false,
     onCancelRetreat: () -> Unit,
@@ -125,13 +135,27 @@ fun ActionCombatOverlay(
 ) {
     BackHandler(onBack = onCancelRetreat)
 
-    val heroStats = remember(hero, activeCreature) {
-        SphereGridCatalog.computeStats(hero, activeCreature)
+    val heroStats = remember(hero, activeCreature, equippedPerk, guildRank) {
+        SphereGridCatalog.computeStats(hero, activeCreature, equippedPerk, guildRank)
     }
     val heroClass = hero.heroClassEnum()
-    val heroDna = remember(hero.userId, hero.heroName, hero.heroClass, hero.unlockedNodeIds) {
+    val baseDna = remember(hero.userId, hero.heroName, hero.heroClass, hero.unlockedNodeIds) {
         HeroIdentityCatalog.resolveDna(hero)
     }
+    val heroDna = remember(baseDna, auraStyle) {
+        if (auraStyle.primaryColor != null && auraStyle.secondaryColor != null) {
+            baseDna.copy(
+                primaryAccent = auraStyle.primaryColor,
+                secondaryAccent = auraStyle.secondaryColor
+            )
+        } else baseDna
+    }
+
+    val dungeonSession = session as? ActiveCombatSession.DungeonBattle
+    val floorModifier = dungeonSession?.floorModifier ?: DungeonFloorModifier.NONE
+    val bossMechanic = dungeonSession?.bossMechanic ?: BossPhaseMechanic.NONE
+    val effectiveCooldownScale = (heroStats.cooldownScale * floorModifier.cooldownScale).coerceIn(0.50f, 1.0f)
+    val initialHp = dungeonSession?.initialHeroHp?.takeIf { it > 0 }?.coerceIn(1, heroStats.maxHp) ?: heroStats.maxHp
 
     var playerX by remember { mutableFloatStateOf(0.25f) }
     var playerY by remember { mutableFloatStateOf(0.55f) }
@@ -142,7 +166,7 @@ fun ActionCombatOverlay(
     var enemyX by remember { mutableFloatStateOf(0.75f) }
     var enemyY by remember { mutableFloatStateOf(0.45f) }
 
-    var heroHp by remember { mutableIntStateOf(heroStats.maxHp) }
+    var heroHp by remember { mutableIntStateOf(initialHp) }
     var enemyHp by remember { mutableIntStateOf(session.foeMaxHp) }
     var potionsLeft by remember { mutableIntStateOf(hero.potionsCount.toInt()) }
     var potionsUsed by remember { mutableIntStateOf(0) }
@@ -154,11 +178,24 @@ fun ActionCombatOverlay(
     var companionCooldownMs by remember { mutableLongStateOf(0L) }
     var slashEffectMs by remember { mutableLongStateOf(0L) }
 
-    // Fair telegraphed enemy attack state machine
+    // Gear Perk combat timers
+    var emberBurnMs by remember { mutableLongStateOf(0L) }
+    var burnTickAccumulatorMs by remember { mutableLongStateOf(0L) }
+    var regenAccumulatorMs by remember { mutableLongStateOf(0L) }
+
+    // Fair telegraphed enemy attack state machine + Boss Phase II Mechanics
     var enemyCooldownMs by remember { mutableLongStateOf(900L) }
     var enemyWindupMs by remember { mutableLongStateOf(0L) }
     var telegraphX by remember { mutableFloatStateOf(0.75f) }
     var telegraphY by remember { mutableFloatStateOf(0.45f) }
+    var phaseTwoTriggered by remember { mutableStateOf(false) }
+    var bossShieldHp by remember { mutableIntStateOf(0) }
+    var totemActive by remember { mutableStateOf(false) }
+    var totemHp by remember { mutableIntStateOf(0) }
+    var totemX by remember { mutableFloatStateOf(0.50f) }
+    var totemY by remember { mutableFloatStateOf(0.28f) }
+    var totemHealTimerMs by remember { mutableLongStateOf(2400L) }
+    var radialNovaTimerMs by remember { mutableLongStateOf(2800L) }
 
     var projectiles by remember { mutableStateOf(listOf<Projectile>()) }
     var floatingTexts by remember { mutableStateOf(listOf<FloatingHitText>()) }
@@ -177,14 +214,63 @@ fun ActionCombatOverlay(
         }
     }
 
-    fun spawnText(msg: String, x: Float, y: Float, color: Color) {
-        floatingTexts = (floatingTexts + FloatingHitText(msg, x, y, color, 0.85f)).takeLast(8)
+    fun spawnText(text: String, x: Float, y: Float, color: Color) {
+        val maxTexts = if (lowGraphicsMode) 4 else 10
+        floatingTexts = (floatingTexts + FloatingHitText(text, x, y, color, 0.72f)).takeLast(maxTexts)
+    }
+
+    fun applyHeroDamageToFoe(rawDamage: Int, isSkillOrBeast: Boolean, color: Color, labelPrefix: String = "-") {
+        var finalDamage = (rawDamage * floorModifier.playerDamageMultiplier).roundToInt().coerceAtLeast(6)
+        if (bossShieldHp > 0) {
+            if (isSkillOrBeast) {
+                val shieldBurst = (finalDamage * 2.2f).roundToInt().coerceAtLeast(18)
+                bossShieldHp = (bossShieldHp - shieldBurst).coerceAtLeast(0)
+                spawnText("WARD -$shieldBurst", enemyX, enemyY - 0.11f, AetherCyan)
+                if (bossShieldHp == 0) {
+                    val stagger = (finalDamage * 0.65f).roundToInt().coerceAtLeast(15)
+                    enemyHp = (enemyHp - stagger).coerceAtLeast(0)
+                    enemyCooldownMs = 1900L
+                    enemyWindupMs = 0L
+                    spawnText("SHIELD SHATTER! -$stagger", enemyX, enemyY - 0.14f, GuildGold)
+                }
+            } else {
+                val reduced = (finalDamage * 0.45f).roundToInt().coerceAtLeast(4)
+                bossShieldHp = (bossShieldHp - reduced / 2).coerceAtLeast(0)
+                enemyHp = (enemyHp - reduced).coerceAtLeast(0)
+                spawnText("WARDED -$reduced", enemyX, enemyY - 0.06f, AetherCyan)
+            }
+        } else {
+            enemyHp = (enemyHp - finalDamage).coerceAtLeast(0)
+            spawnText("$labelPrefix$finalDamage", enemyX, enemyY - 0.06f, color)
+        }
+        if (heroStats.lifestealOnHitPct > 0f && heroHp > 0) {
+            val heal = (heroStats.maxHp * heroStats.lifestealOnHitPct).roundToInt().coerceAtLeast(2)
+            heroHp = (heroHp + heal).coerceAtMost(heroStats.maxHp)
+        }
+        if (heroStats.emberBurnDamageBonus > 0) {
+            emberBurnMs = 4000L
+        }
+    }
+
+    fun hitTotemIfNear(x: Float, y: Float, dmg: Int): Boolean {
+        if (!totemActive || totemHp <= 0) return false
+        if (hypot(totemX - x, totemY - y) <= 0.24f) {
+            totemHp = (totemHp - dmg).coerceAtLeast(0)
+            spawnText("TOTEM -$dmg", totemX, totemY - 0.06f, GuildGold)
+            if (totemHp == 0) {
+                totemActive = false
+                spawnText("OBELISK DESTROYED!", totemX, totemY - 0.10f, EmeraldSage)
+            }
+            return true
+        }
+        return false
     }
 
     fun performBasicAttack() {
         if (attackCooldownMs > 0L || battleEnded) return
         attackCooldownMs = 360L
         slashEffectMs = 180L
+        onPlaySfx(SoundEffectKind.HIT)
         val isRanged = heroClass == HeroClass.CHRONOMANCER || heroClass == HeroClass.VERDANT_WARDEN
         val rawDmg = if (isRanged) (heroStats.mag * 1.15f + heroStats.atk * 0.35f).toInt() else heroStats.atk
         val angle = atan2(enemyY - playerY, enemyX - playerX)
@@ -201,11 +287,13 @@ fun ActionCombatOverlay(
                 color = heroDna.primaryAccent
             )
         } else {
+            val dmg = (rawDmg - session.foeDef / 3).coerceAtLeast(10)
+            if (hitTotemIfNear(playerX, playerY, dmg)) {
+                return
+            }
             val dist = hypot(enemyX - playerX, enemyY - playerY)
             if (dist <= 0.24f) {
-                val dmg = (rawDmg - session.foeDef / 3).coerceAtLeast(10)
-                enemyHp = (enemyHp - dmg).coerceAtLeast(0)
-                spawnText("-$dmg", enemyX, enemyY - 0.06f, GuildGold)
+                applyHeroDamageToFoe(dmg, isSkillOrBeast = false, color = GuildGold)
             } else {
                 spawnText("Whiff!", playerX, playerY - 0.06f, Color.LightGray)
             }
@@ -214,19 +302,29 @@ fun ActionCombatOverlay(
 
     fun performDodgeDash() {
         if (dashCooldownMs > 0L || battleEnded) return
-        dashCooldownMs = 1100L
+        dashCooldownMs = (1100L * effectiveCooldownScale).toLong().coerceAtLeast(450L)
         invulnMs = 420L
+        onPlaySfx(SoundEffectKind.DASH)
         val dx = if (moveDirX != 0f || moveDirY != 0f) moveDirX else cos(facingAngle)
         val dy = if (moveDirX != 0f || moveDirY != 0f) moveDirY else sin(facingAngle)
         val len = hypot(dx, dy).coerceAtLeast(0.01f)
         playerX = (playerX + (dx / len) * 0.17f).coerceIn(0.08f, 0.92f)
         playerY = (playerY + (dy / len) * 0.17f).coerceIn(0.10f, 0.90f)
         spawnText("DASH!", playerX, playerY - 0.07f, AetherCyan)
+
+        if (heroStats.dashShockwaveMultiplier > 0f) {
+            val shockDmg = ((heroStats.atk + heroStats.mag) * 0.55f * heroStats.dashShockwaveMultiplier).roundToInt().coerceAtLeast(12)
+            hitTotemIfNear(playerX, playerY, shockDmg)
+            if (hypot(enemyX - playerX, enemyY - playerY) <= 0.28f) {
+                applyHeroDamageToFoe(shockDmg, isSkillOrBeast = false, color = AetherCyan, labelPrefix = "ZAP -")
+            }
+        }
     }
 
     fun performSphereSkill() {
         if (skillCooldownMs > 0L || battleEnded) return
-        skillCooldownMs = 3400L
+        skillCooldownMs = (3400L * effectiveCooldownScale).toLong().coerceAtLeast(1350L)
+        onPlaySfx(SoundEffectKind.SKILL)
         val skillName = heroStats.highestSkillTitle
         val dist = hypot(enemyX - playerX, enemyY - playerY)
         val power = ((heroStats.atk + heroStats.mag) * heroStats.skillPowerMultiplier - session.foeDef / 4f)
@@ -243,9 +341,9 @@ fun ActionCombatOverlay(
             heroHp = (heroHp + heal).coerceAtMost(heroStats.maxHp)
             spawnText("+$heal HP", playerX, playerY - 0.07f, EmeraldSage)
         }
-        if (dist <= 0.38f || heroClass == HeroClass.CHRONOMANCER) {
-            enemyHp = (enemyHp - power).coerceAtLeast(0)
-            spawnText("$skillName -$power!", enemyX, enemyY - 0.08f, AmethystArcane)
+        hitTotemIfNear(playerX, playerY, power)
+        if (dist <= 0.42f || heroClass == HeroClass.CHRONOMANCER) {
+            applyHeroDamageToFoe(power, isSkillOrBeast = true, color = AmethystArcane, labelPrefix = "$skillName -")
         } else {
             val angle = atan2(enemyY - playerY, enemyX - playerX)
             projectiles = projectiles + Projectile(
@@ -263,20 +361,21 @@ fun ActionCombatOverlay(
 
     fun performCompanionAssist() {
         if (companionCooldownMs > 0L || battleEnded || activeCreature == null) return
-        companionCooldownMs = 4500L
+        companionCooldownMs = (4500L * effectiveCooldownScale).toLong().coerceAtLeast(1800L)
+        onPlaySfx(SoundEffectKind.BEAST)
         val resonanceMult = (if (heroStats.hasBeastResonanceBoost) 1.4f else 1f) + heroStats.beastAssistMultiplierBonus
         val dmg = ((activeCreature.baseAtk + activeCreature.bond / 3) * 1.4f * resonanceMult).toInt().coerceAtLeast(18)
-        enemyHp = (enemyHp - dmg).coerceAtLeast(0)
+        applyHeroDamageToFoe(dmg, isSkillOrBeast = true, color = EmeraldSage, labelPrefix = "${activeCreature.customName} -")
         val healPct = 0.10f + heroStats.beastAssistHealBonus
         val heal = (heroStats.maxHp * healPct).toInt().coerceAtLeast(10)
         heroHp = (heroHp + heal).coerceAtMost(heroStats.maxHp)
-        spawnText("${activeCreature.customName}: -$dmg!", enemyX, enemyY - 0.09f, EmeraldSage)
     }
 
     fun usePotion() {
         if (potionsLeft <= 0 || heroHp >= heroStats.maxHp || battleEnded) return
         potionsLeft--
         potionsUsed++
+        onPlaySfx(SoundEffectKind.ELIXIR)
         val heal = (heroStats.maxHp * 0.45f).toInt().coerceAtLeast(35)
         heroHp = (heroHp + heal).coerceAtMost(heroStats.maxHp)
         spawnText("+$heal Elixir", playerX, playerY - 0.07f, EmeraldSage)
@@ -297,6 +396,81 @@ fun ActionCombatOverlay(
             skillCooldownMs = (skillCooldownMs - dtMs).coerceAtLeast(0L)
             companionCooldownMs = (companionCooldownMs - dtMs).coerceAtLeast(0L)
             slashEffectMs = (slashEffectMs - dtMs).coerceAtLeast(0L)
+
+            // Gear Perk: Periodic HP Regen & Ember Burn DoT
+            if (heroStats.periodicRegenPct > 0f && heroHp > 0 && heroHp < heroStats.maxHp) {
+                regenAccumulatorMs += dtMs
+                if (regenAccumulatorMs >= 4000L) {
+                    regenAccumulatorMs = 0L
+                    val heal = (heroStats.maxHp * heroStats.periodicRegenPct).roundToInt().coerceAtLeast(4)
+                    heroHp = (heroHp + heal).coerceAtMost(heroStats.maxHp)
+                    spawnText("+$heal Ward", playerX, playerY - 0.06f, EmeraldSage)
+                }
+            }
+            if (emberBurnMs > 0L && heroStats.emberBurnDamageBonus > 0 && enemyHp > 0) {
+                emberBurnMs = (emberBurnMs - dtMs).coerceAtLeast(0L)
+                burnTickAccumulatorMs += dtMs
+                if (burnTickAccumulatorMs >= 1000L) {
+                    burnTickAccumulatorMs = 0L
+                    enemyHp = (enemyHp - heroStats.emberBurnDamageBonus).coerceAtLeast(0)
+                    spawnText("-${heroStats.emberBurnDamageBonus} Burn", enemyX, enemyY - 0.10f, EmberCoral)
+                }
+            }
+
+            // Boss Phase II activation threshold
+            if (bossMechanic != BossPhaseMechanic.NONE && !phaseTwoTriggered && enemyHp in 1..(session.foeMaxHp * 0.58f).roundToInt()) {
+                phaseTwoTriggered = true
+                spawnText("PHASE II: ${bossMechanic.label}!", enemyX, enemyY - 0.14f, AmethystArcane)
+                when (bossMechanic) {
+                    BossPhaseMechanic.ELEMENTAL_BARRIER -> {
+                        bossShieldHp = (session.foeMaxHp * 0.26f).roundToInt().coerceAtLeast(35)
+                    }
+                    BossPhaseMechanic.SUMMON_TOTEM -> {
+                        totemActive = true
+                        totemHp = (session.foeMaxHp * 0.24f).roundToInt().coerceAtLeast(30)
+                        totemX = if (enemyX > 0.5f) 0.28f else 0.72f
+                        totemY = 0.26f
+                        totemHealTimerMs = 2400L
+                    }
+                    BossPhaseMechanic.RADIAL_SHOCKWAVE -> {
+                        radialNovaTimerMs = 1400L
+                    }
+                    BossPhaseMechanic.NONE -> {}
+                }
+            }
+
+            // Boss Phase II ongoing behavior
+            if (phaseTwoTriggered && enemyHp > 0) {
+                if (bossMechanic == BossPhaseMechanic.SUMMON_TOTEM && totemActive) {
+                    totemHealTimerMs -= dtMs
+                    if (totemHealTimerMs <= 0L) {
+                        totemHealTimerMs = 2500L
+                        val mend = (session.foeMaxHp * 0.04f).roundToInt().coerceAtLeast(8)
+                        enemyHp = (enemyHp + mend).coerceAtMost(session.foeMaxHp)
+                        spawnText("+$mend Obelisk", enemyX, enemyY - 0.10f, EmeraldSage)
+                    }
+                } else if (bossMechanic == BossPhaseMechanic.RADIAL_SHOCKWAVE) {
+                    radialNovaTimerMs -= dtMs
+                    if (radialNovaTimerMs <= 0L) {
+                        radialNovaTimerMs = 3100L
+                        val boltCount = if (lowGraphicsMode) 4 else 6
+                        val novaBolts = (0 until boltCount).map { idx ->
+                            val ang = (idx * (2.0 * PI / boltCount)).toFloat()
+                            Projectile(
+                                xNorm = enemyX,
+                                yNorm = enemyY,
+                                vx = cos(ang) * 0.52f,
+                                vy = sin(ang) * 0.52f,
+                                fromPlayer = false,
+                                damage = (session.foeAtk * 0.75f).roundToInt().coerceAtLeast(6),
+                                color = AmethystArcane
+                            )
+                        }
+                        projectiles = projectiles + novaBolts
+                        spawnText("NOVA!", enemyX, enemyY - 0.10f, AmethystArcane)
+                    }
+                }
+            }
 
             // Hero movement
             val heroMoveSpeed = 0.28f + heroStats.spd * 0.004f
@@ -325,7 +499,7 @@ fun ActionCombatOverlay(
                 val dx = playerX - enemyX
                 val dy = playerY - enemyY
                 val dist = hypot(dx, dy).coerceAtLeast(0.001f)
-                val foeSpeedNorm = session.foeSpeed / 700f
+                val foeSpeedNorm = (session.foeSpeed * floorModifier.foeSpeedMultiplier) / 700f
                 if (dist > 0.13f) {
                     enemyX = (enemyX + (dx / dist) * foeSpeedNorm * dtSec).coerceIn(0.08f, 0.92f)
                     enemyY = (enemyY + (dy / dist) * foeSpeedNorm * dtSec).coerceIn(0.10f, 0.90f)
@@ -337,15 +511,24 @@ fun ActionCombatOverlay(
                 }
             }
 
-            // Projectiles
+            // Projectiles (player & boss Phase II bolts)
             val survivingProjectiles = mutableListOf<Projectile>()
             projectiles.forEach { proj ->
                 val nx = proj.xNorm + proj.vx * dtSec
                 val ny = proj.yNorm + proj.vy * dtSec
                 if (nx in 0.02f..0.98f && ny in 0.02f..0.98f) {
-                    if (proj.fromPlayer && hypot(nx - enemyX, ny - enemyY) <= 0.09f) {
-                        enemyHp = (enemyHp - proj.damage).coerceAtLeast(0)
-                        spawnText("-${proj.damage}", enemyX, enemyY - 0.06f, proj.color)
+                    if (proj.fromPlayer && totemActive && hypot(nx - totemX, ny - totemY) <= 0.09f) {
+                        hitTotemIfNear(totemX, totemY, proj.damage)
+                    } else if (proj.fromPlayer && hypot(nx - enemyX, ny - enemyY) <= 0.09f) {
+                        applyHeroDamageToFoe(proj.damage, isSkillOrBeast = proj.color == AmethystArcane, color = proj.color)
+                    } else if (!proj.fromPlayer && hypot(nx - playerX, ny - playerY) <= 0.08f) {
+                        if (invulnMs <= 0L) {
+                            val dmg = (proj.damage - heroStats.def / 4).coerceAtLeast(5)
+                            heroHp = (heroHp - dmg).coerceAtLeast(0)
+                            spawnText("-$dmg", playerX, playerY - 0.06f, EmberCoral)
+                        } else {
+                            spawnText("GRAZE!", playerX, playerY - 0.06f, AetherCyan)
+                        }
                     } else {
                         survivingProjectiles.add(proj.copy(xNorm = nx, yNorm = ny))
                     }
@@ -360,7 +543,9 @@ fun ActionCombatOverlay(
 
             if (enemyHp <= 0 || heroHp <= 0) {
                 battleEnded = true
-                finisherPhase = if (enemyHp <= 0) FinisherPhase.VICTORY_CINEMATIC else FinisherPhase.DEFEAT_CINEMATIC
+                val won = enemyHp <= 0
+                onPlaySfx(if (won) SoundEffectKind.FINISHER else SoundEffectKind.DEFEAT)
+                finisherPhase = if (won) FinisherPhase.VICTORY_CINEMATIC else FinisherPhase.DEFEAT_CINEMATIC
             }
         }
     }
@@ -482,6 +667,35 @@ fun ActionCombatOverlay(
                                 )
                             }
                         }
+
+                        if (floorModifier != DungeonFloorModifier.NONE || phaseTwoTriggered || equippedPerk != null) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                if (floorModifier != DungeonFloorModifier.NONE) {
+                                    Text(
+                                        text = "Mod: ${floorModifier.title}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = AetherCyan
+                                    )
+                                }
+                                if (equippedPerk != null) {
+                                    Text(
+                                        text = "• ${equippedPerk.title}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = GuildGold
+                                    )
+                                }
+                                if (phaseTwoTriggered) {
+                                    Text(
+                                        text = "• PHASE II: ${bossMechanic.label}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = AmethystArcane
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -591,6 +805,28 @@ fun ActionCombatOverlay(
                             }
                         }
 
+                        // Boss Phase II Summoned Mending Obelisk
+                        if (totemActive && totemHp > 0 && finisherPhase == FinisherPhase.NONE) {
+                            val totCenter = Offset(totemX * size.width, totemY * size.height)
+                            drawCircle(
+                                color = EmeraldSage.copy(alpha = 0.25f),
+                                radius = 28.dp.toPx(),
+                                center = totCenter
+                            )
+                            drawCircle(
+                                color = EmeraldSage,
+                                radius = 14.dp.toPx(),
+                                center = totCenter,
+                                style = Stroke(width = 4f)
+                            )
+                            drawLine(
+                                color = GuildGold.copy(alpha = 0.45f),
+                                start = totCenter,
+                                end = Offset(enemyX * size.width, enemyY * size.height),
+                                strokeWidth = 4f
+                            )
+                        }
+
                         // Enemy token (shatters into light shards during Victory Finisher!)
                         if (finisherPhase == FinisherPhase.VICTORY_CINEMATIC && finisherProgress > 0.32f) {
                             val shatterP = ((finisherProgress - 0.32f) / 0.68f).coerceIn(0f, 1f)
@@ -607,6 +843,19 @@ fun ActionCombatOverlay(
                                 )
                             }
                         } else {
+                            if (bossShieldHp > 0) {
+                                drawCircle(
+                                    color = AetherCyan.copy(alpha = 0.30f),
+                                    radius = 33.dp.toPx(),
+                                    center = eCenter
+                                )
+                                drawCircle(
+                                    color = AetherCyan,
+                                    radius = 33.dp.toPx(),
+                                    center = eCenter,
+                                    style = Stroke(width = 4f)
+                                )
+                            }
                             drawCircle(color = EmberCoral, radius = 22.dp.toPx(), center = eCenter)
                             drawCircle(color = ObsidianBg, radius = 14.dp.toPx(), center = eCenter, style = Stroke(width = 3f))
                         }

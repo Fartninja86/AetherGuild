@@ -35,6 +35,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -42,9 +43,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import com.example.data.EndgameProgressionState
+import com.example.model.EndgameCatalog
 import com.example.model.GuildQuestCatalog
 import com.example.model.GuildQuestTemplate
 import com.example.model.HeroProfile
@@ -64,6 +68,7 @@ fun GuildHallDialog(
     hero: HeroProfile,
     dynamicQuests: List<GuildQuestTemplate>,
     aiBusy: Boolean,
+    endgameState: EndgameProgressionState = EndgameProgressionState(),
     isMusicMuted: Boolean = false,
     onToggleMusicMute: () -> Unit = {},
     onDismiss: () -> Unit,
@@ -75,6 +80,17 @@ fun GuildHallDialog(
 
     val isMember = GuildQuestCatalog.isGuildMember(hero)
     val completedCount = GuildQuestCatalog.completedQuestCount(hero)
+    val guildScore = EndgameCatalog.guildRankScore(
+        hero = hero,
+        claimedAchievementsCount = endgameState.claimedAchievementIds.size,
+        claimedStoriesCount = endgameState.claimedStoryChapterIds.size
+    )
+    val guildRank = EndgameCatalog.computeGuildRank(
+        hero = hero,
+        claimedAchievementsCount = endgameState.claimedAchievementIds.size,
+        claimedStoriesCount = endgameState.claimedStoryChapterIds.size
+    )
+    val nextRank = guildRank.next()
     val beginnerQuest = GuildQuestCatalog.quests.first { it.category == QuestCategory.BEGINNER_TRIAL }
     val beginnerActive = GuildQuestCatalog.isQuestActive(hero, beginnerQuest.id)
     val beginnerDone = GuildQuestCatalog.isQuestCompleted(hero, beginnerQuest.id)
@@ -134,6 +150,56 @@ fun GuildHallDialog(
                         }
                         IconButton(onClick = onDismiss, modifier = Modifier.testTag("close_guild_dialog")) {
                             Icon(Icons.Rounded.Close, contentDescription = "Close Guild Hall")
+                        }
+                    }
+                }
+
+                // Guild Rank Standing & Passive Stat Bonus Card
+                Surface(
+                    color = ObsidianSurfaceHigh,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, AmethystArcane)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Rank: ${guildRank.title}", style = MaterialTheme.typography.titleSmall, color = GuildGold)
+                            Text("Valor Score $guildScore", style = MaterialTheme.typography.labelSmall, color = AetherCyan)
+                        }
+                        Text(
+                            text = if (guildRank.hpBonus > 0) {
+                                "Passive Standing: +${guildRank.hpBonus} HP, +${guildRank.atkBonus} ATK, +${guildRank.magBonus} MAG, +${guildRank.defBonus} DEF, +${guildRank.spdBonus} SPD"
+                            } else {
+                                "Complete quests, dungeons, duels, stories & milestones to rise to Silver Crest (+18 HP, +3 ATK/MAG)."
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = EmeraldSage
+                        )
+                        if (nextRank != null) {
+                            val progress = ((guildScore - guildRank.minScore).toFloat() /
+                                (nextRank.minScore - guildRank.minScore).coerceAtLeast(1)).coerceIn(0f, 1f)
+                            LinearProgressIndicator(
+                                progress = { progress },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(6.dp)
+                                    .clip(RoundedCornerShape(3.dp)),
+                                color = AmethystArcane,
+                                trackColor = ObsidianBg
+                            )
+                            Text(
+                                text = "Next Rank: ${nextRank.title} (${guildScore}/${nextRank.minScore} Valor Score)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = AmethystArcane
+                            )
+                        } else {
+                            Text("Highest Guild Standing Achieved!", style = MaterialTheme.typography.labelSmall, color = GuildGold)
                         }
                     }
                 }

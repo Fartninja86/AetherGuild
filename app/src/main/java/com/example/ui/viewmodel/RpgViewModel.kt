@@ -3,20 +3,29 @@ package com.example.ui.viewmodel
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.ActiveBeastErrand
 import com.example.data.AetherAiEngine
 import com.example.data.AiRivalIntro
+import com.example.data.EndgamePrefsStore
+import com.example.data.EndgameProgressionState
 import com.example.data.RpgDataSource
+import com.example.model.AchievementTemplate
 import com.example.model.AdventureLogEntry
 import com.example.model.AetherCreature
 import com.example.model.ArenaRivalTemplate
 import com.example.model.BattleLootCatalog
 import com.example.model.BattleLootRollResult
+import com.example.model.BossPhaseMechanic
 import com.example.model.CraftRecipe
+import com.example.model.DungeonFloorModifier
 import com.example.model.DungeonPuzzle
 import com.example.model.DungeonRoom
 import com.example.model.DungeonRoomType
 import com.example.model.DungeonRunState
+import com.example.model.EndgameCatalog
+import com.example.model.FinisherAuraStyle
 import com.example.model.GameWorldCatalog
+import com.example.model.GearPerkId
 import com.example.model.GuildQuestCatalog
 import com.example.model.GuildQuestTemplate
 import com.example.model.HeroClass
@@ -32,10 +41,10 @@ import com.example.model.MasterShopEffect
 import com.example.model.MasterShopItem
 import com.example.model.MysteryDungeonGenerator
 import com.example.model.ProfessionType
-import com.example.ui.screens.MasterMiniGameResult
 import com.example.model.PuzzleKind
 import com.example.model.QuestCategory
 import com.example.model.QuestDungeonTemplate
+import com.example.model.SanctuaryErrandTemplate
 import com.example.model.SkillUpgradeOption
 import com.example.model.SphereGridCatalog
 import com.example.model.SphereNode
@@ -44,6 +53,8 @@ import com.example.model.TownEventTemplate
 import com.example.model.UiState
 import com.example.model.VillagerBlueprint
 import com.example.model.VillagerMemory
+import com.example.model.VillagerStoryChapter
+import com.example.ui.screens.MasterMiniGameResult
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -77,7 +88,11 @@ sealed interface ActiveCombatSession {
         override val foeDef: Int,
         override val foeSpeed: Float,
         override val foeAttackIntervalMs: Long,
-        override val tacticsHint: String
+        override val tacticsHint: String,
+        val floorModifier: DungeonFloorModifier = DungeonFloorModifier.NONE,
+        val bossMechanic: BossPhaseMechanic = BossPhaseMechanic.NONE,
+        val initialHeroHp: Int? = null,
+        val isEndlessSpire: Boolean = false
     ) : ActiveCombatSession
 
     data class ArenaDuel(
@@ -142,8 +157,12 @@ data class RpgTransientState(
 class RpgViewModel(
     private val repository: RpgDataSource,
     private val aiEngine: AetherAiEngine,
-    private val currentUserId: String
+    private val currentUserId: String,
+    private val endgameStore: EndgamePrefsStore? = null
 ) : ViewModel() {
+
+    val endgameState: StateFlow<EndgameProgressionState> =
+        endgameStore?.state ?: MutableStateFlow(EndgameProgressionState()).asStateFlow()
 
     val heroState: StateFlow<UiState<HeroProfile?>> = repository.observeHeroProfile(currentUserId)
         .map<HeroProfile?, UiState<HeroProfile?>> { UiState.Success(it) }
@@ -776,11 +795,37 @@ class RpgViewModel(
         ProfessionType.BEAST_TAMING -> "tamingXp"
     }
 
-    // --- Mystery Dungeon ---
+    // --- Mystery Dungeon & Endless Challenge Spire ---
     fun enterNewDungeon(hero: HeroProfile) {
         val nextFloor = (hero.dungeonsCleared.toInt() + 1).coerceAtLeast(1)
         val run = MysteryDungeonGenerator.generateRun(nextFloor)
-        _transient.update { it.copy(activeDungeon = run, errorMessage = null, bannerMessage = "Entered ${run.themeName} (Floor $nextFloor)!") }
+        _transient.update {
+            it.copy(
+                activeDungeon = run,
+                errorMessage = null,
+                bannerMessage = "Entered ${run.themeName} (Floor $nextFloor) • Mod: ${run.floorModifier.title}!"
+            )
+        }
+        requestAiFlavorForRoom(run, run.rooms[run.currentRoomId]!!)
+    }
+
+    fun enterEndlessSpire(hero: HeroProfile, startFresh: Boolean = false) {
+        if (startFresh) {
+            endgameStore?.resetActiveSpireClimb()
+        }
+        val currentSpireFloor = if (startFresh) 0 else endgameState.value.spireCurrentFloor
+        val nextFloor = (currentSpireFloor + 1).coerceAtLeast(1)
+        if (currentSpireFloor == 0) {
+            endgameStore?.updateSpireProgress(currentFloor = 1, carryHp = 0)
+        }
+        val run = MysteryDungeonGenerator.generateEndlessSpireRun(nextFloor, hero.level.toInt())
+        _transient.update {
+            it.copy(
+                activeDungeon = run,
+                errorMessage = null,
+                bannerMessage = "Endless Spire Floor $nextFloor • Mod: ${run.floorModifier.title} (No free heal between floors!)"
+            )
+        }
         requestAiFlavorForRoom(run, run.rooms[run.currentRoomId]!!)
     }
 
@@ -1327,7 +1372,15 @@ class RpgViewModel(
     }
 
     fun startDungeonCombat(room: DungeonRoom) {
+        val run = _transient.value.activeDungeon
         val isBoss = room.type == DungeonRoomType.BOSS_STAIRS
+        val carryHp = if (run?.isEndlessSpire == true) endgameState.value.spireCarryHp.takeIf { it > 0 } else null
+        val bossMechanic = if (isBoss) room.bossMechanic else BossPhaseMechanic.NONE
+        val hint = if (bossMechanic != BossPhaseMechanic.NONE) {
+            "${bossMechanic.telegraphHint} ${room.aiClueText}".trim()
+        } else {
+            room.aiClueText.ifBlank { "Watch for the glowing red ring and dash clear before impact!" }
+        }
         _transient.update {
             it.copy(
                 activeCombat = ActiveCombatSession.DungeonBattle(
@@ -1340,7 +1393,11 @@ class RpgViewModel(
                     foeDef = room.enemyDef,
                     foeSpeed = if (isBoss) 148f else 128f,
                     foeAttackIntervalMs = if (isBoss) 1300L else 1550L,
-                    tacticsHint = room.aiClueText.ifBlank { "Watch for the glowing red ring and dash clear before impact!" }
+                    tacticsHint = hint,
+                    floorModifier = run?.floorModifier ?: DungeonFloorModifier.NONE,
+                    bossMechanic = bossMechanic,
+                    initialHeroHp = carryHp,
+                    isEndlessSpire = run?.isEndlessSpire == true
                 )
             )
         }
@@ -1420,8 +1477,9 @@ class RpgViewModel(
                     )
                     lootRoll = roll
                     val goldReward = ((baseGold + roll.bonusGold) * run.goldMultiplier).toLong()
-                    val apReward = ((if (session.isBoss) 45L else 18L) * if (run.isHiddenDungeon) 2L else 1L)
-                    val xpReward = ((if (session.isBoss) 85L else 35L) * if (run.isHiddenDungeon) 2L else 1L)
+                    val spireBonus = if (run.isEndlessSpire) run.spireFloor * 10L else 0L
+                    val apReward = ((if (session.isBoss) 45L else 18L) * if (run.isHiddenDungeon) 2L else 1L) + spireBonus
+                    val xpReward = ((if (session.isBoss) 85L else 35L) * if (run.isHiddenDungeon) 2L else 1L) + spireBonus
 
                     val activeExpeditionQuest = GuildQuestCatalog.activeQuests(hero, _transient.value.dynamicQuests)
                         .firstOrNull { it.category == QuestCategory.DUNGEON_EXPEDITION }
@@ -1449,6 +1507,14 @@ class RpgViewModel(
                         )
                     }
 
+                    if (run.isEndlessSpire) {
+                        endgameStore?.updateSpireProgress(
+                            currentFloor = run.spireFloor,
+                            carryHp = remainingHp.coerceAtLeast(1)
+                        )
+                    }
+
+                    val bonusConvergenceKey = if (run.floorModifier.extraBossSphere && session.isBoss) 1L else 0L
                     val baseUnlocked = if (activeExpeditionQuest != null) {
                         hero.unlockedNodeIds.filterNot { it == GuildQuestCatalog.activeToken(activeExpeditionQuest.id) } +
                             GuildQuestCatalog.doneToken(activeExpeditionQuest.id)
@@ -1471,7 +1537,7 @@ class RpgViewModel(
                         "powerSpheres" to (hero.powerSpheres + 1L + roll.extraPowerSpheres).coerceAtMost(9999L),
                         "manaSpheres" to (hero.manaSpheres + roll.extraManaSpheres).coerceAtMost(9999L),
                         "abilitySpheres" to (hero.abilitySpheres + roll.extraAbilitySpheres + if (session.isBoss) 1L else 0L).coerceAtMost(9999L),
-                        "keySpheres" to (hero.keySpheres + expeditionKey + roll.extraKeySpheres + if (session.isBoss) 1L else 0L).coerceAtMost(999L),
+                        "keySpheres" to (hero.keySpheres + expeditionKey + roll.extraKeySpheres + bonusConvergenceKey + if (session.isBoss) 1L else 0L).coerceAtMost(999L),
                         "unlockedNodeIds" to newUnlocked
                     )
                     if (roll.weaponTierUp && hero.weaponTier < 10L) {
@@ -1489,6 +1555,8 @@ class RpgViewModel(
                         dungeonsCleared = if (session.isBoss) hero.dungeonsCleared + 1L else hero.dungeonsCleared,
                         unlockedNodeIds = newUnlocked
                     )
+                } else if (!victory && run?.isEndlessSpire == true) {
+                    endgameStore?.resetActiveSpireClimb()
                 }
             }
             is ActiveCombatSession.ArenaDuel -> {
@@ -1819,6 +1887,252 @@ class RpgViewModel(
                 }
             )
             _transient.update { it.copy(aiBusy = false, aiStatusMessage = null) }
+        }
+    }
+
+    // --- Beast Evolution & Sanctuary Errands ---
+    fun evolveCreature(hero: HeroProfile, creature: AetherCreature) {
+        val nextTier = EndgameCatalog.beastTierFor(creature).next()
+        if (nextTier == null) {
+            _transient.update { it.copy(bannerMessage = "${creature.customName} is already at Mythic Apex!") }
+            return
+        }
+        if (creature.bond < nextTier.requiredBond) {
+            _transient.update {
+                it.copy(errorMessage = "${creature.customName} needs ${nextTier.requiredBond}% Bond to evolve to ${nextTier.label}.")
+            }
+            return
+        }
+        if (hero.gold < nextTier.goldCost) {
+            _transient.update {
+                it.copy(errorMessage = "Evolution ritual requires ${nextTier.goldCost}G.")
+            }
+            return
+        }
+        val evolvedEpithet = EndgameCatalog.buildEvolvedEpithet(creature.epithet, nextTier)
+        val evolvedLore = (creature.lore + " Ascended to ${nextTier.label} alongside ${hero.heroName}.").take(590)
+        val newLevel = (creature.level + 2L).coerceAtMost(99L)
+
+        viewModelScope.launch {
+            repository.updateHeroFields(
+                mapOf(
+                    "gold" to (hero.gold - nextTier.goldCost),
+                    "tamingXp" to (hero.tamingXp + 30L)
+                )
+            )
+            repository.updateCreature(
+                creature.id,
+                mapOf(
+                    "epithet" to evolvedEpithet,
+                    "lore" to evolvedLore,
+                    "level" to newLevel,
+                    "baseAtk" to (creature.baseAtk + nextTier.atkGain).coerceAtMost(999L),
+                    "baseDef" to (creature.baseDef + nextTier.defGain).coerceAtMost(999L),
+                    "baseSpd" to (creature.baseSpd + nextTier.spdGain).coerceAtMost(999L)
+                )
+            ).onSuccess {
+                repository.addJournalEntry(
+                    LogCategory.CREATURE,
+                    "Evolved: ${creature.customName}",
+                    "${creature.customName} ascended to ${nextTier.label} (+${nextTier.atkGain} ATK, +${nextTier.defGain} DEF, +${nextTier.spdGain} SPD)!"
+                )
+                _transient.update {
+                    it.copy(bannerMessage = "${creature.customName} evolved into ${nextTier.label}!")
+                }
+            }.onFailure { err ->
+                _transient.update { it.copy(errorMessage = err.localizedMessage ?: "Evolution failed.") }
+            }
+        }
+    }
+
+    fun startCreatureErrand(creature: AetherCreature, errand: SanctuaryErrandTemplate) {
+        if (endgameState.value.activeErrands.containsKey(creature.id)) {
+            _transient.update { it.copy(bannerMessage = "${creature.customName} is already on an errand.") }
+            return
+        }
+        val now = System.currentTimeMillis()
+        val active = ActiveBeastErrand(
+            creatureId = creature.id,
+            creatureName = creature.customName,
+            errandId = errand.id,
+            startedAtMs = now,
+            completesAtMs = now + errand.durationSec * 1000L
+        )
+        endgameStore?.startErrand(active)
+        _transient.update {
+            it.copy(bannerMessage = "Dispatched ${creature.customName} on '${errand.title}' (${errand.durationSec}s)!")
+        }
+    }
+
+    fun claimCreatureErrand(hero: HeroProfile, errand: ActiveBeastErrand) {
+        if (!errand.isReady()) {
+            _transient.update { it.copy(errorMessage = "${errand.creatureName} returns in ${errand.remainingSec()}s.") }
+            return
+        }
+        val template = EndgameCatalog.sanctuaryErrands.firstOrNull { it.id == errand.errandId } ?: return
+        endgameStore?.removeErrand(errand.creatureId)
+
+        var insightTag: String? = null
+        var insightDungeonName: String? = null
+        if (template.grantsInsight) {
+            val incomplete = BattleLootCatalog.hiddenDungeons.firstOrNull {
+                !BattleLootCatalog.isHiddenDungeonUnlocked(hero, it)
+            }
+            if (incomplete != null) {
+                val nextIdx = (1..incomplete.requiredInsights).firstOrNull { idx ->
+                    !hero.unlockedNodeIds.contains("${incomplete.insightPrefix}$idx")
+                }
+                if (nextIdx != null) {
+                    insightTag = "${incomplete.insightPrefix}$nextIdx"
+                    insightDungeonName = incomplete.name
+                }
+            }
+        }
+
+        val updatedTokens = if (insightTag != null) {
+            (hero.unlockedNodeIds + insightTag).distinct().take(120)
+        } else hero.unlockedNodeIds
+
+        val updates = mutableMapOf<String, Any>(
+            "gold" to (hero.gold + template.rewardGold),
+            "ap" to (hero.ap + template.rewardAp),
+            "tamingXp" to (hero.tamingXp + 18L),
+            "potionsCount" to (hero.potionsCount + template.rewardElixirs).coerceAtMost(999L),
+            "powerSpheres" to (hero.powerSpheres + template.rewardPowerSpheres).coerceAtMost(9999L),
+            "manaSpheres" to (hero.manaSpheres + template.rewardManaSpheres).coerceAtMost(9999L),
+            "abilitySpheres" to (hero.abilitySpheres + template.rewardAbilitySpheres).coerceAtMost(9999L)
+        )
+        if (insightTag != null) {
+            updates["unlockedNodeIds"] = updatedTokens
+        }
+
+        viewModelScope.launch {
+            repository.updateHeroFields(updates).onSuccess {
+                val extra = insightDungeonName?.let { " & Insight for $it" }.orEmpty()
+                repository.addJournalEntry(
+                    LogCategory.CREATURE,
+                    "Errand Complete: ${errand.creatureName}",
+                    "${errand.creatureName} returned from ${template.title} with +${template.rewardGold}G, +${template.rewardAp} AP$extra!"
+                )
+                _transient.update {
+                    it.copy(bannerMessage = "${errand.creatureName} returned: +${template.rewardGold}G, +${template.rewardAp} AP$extra!")
+                }
+            }
+        }
+    }
+
+    // --- Gear Perks, Auras, Titles, Achievements & 3-Stage Villager Stories ---
+    fun selectGearPerk(hero: HeroProfile, perk: GearPerkId?) {
+        if (perk != null && !EndgameCatalog.isPerkUnlocked(
+                perk = perk,
+                hero = hero,
+                creatures = creaturesState.value,
+                spireBestFloor = endgameState.value.spireBestFloor
+            )
+        ) {
+            _transient.update { it.copy(errorMessage = "Unlock requirement: ${perk.unlockRequirementLabel}") }
+            return
+        }
+        endgameStore?.setEquippedPerk(perk?.id)
+        _transient.update {
+            it.copy(bannerMessage = perk?.let { p -> "Equipped Gear Perk: ${p.title}" } ?: "Unequipped Gear Perk")
+        }
+    }
+
+    fun selectFinisherAura(aura: FinisherAuraStyle) {
+        endgameStore?.setEquippedAura(aura.id)
+        _transient.update { it.copy(bannerMessage = "Finisher Aura set to ${aura.displayName}!") }
+    }
+
+    fun selectHeroTitle(title: String?) {
+        endgameStore?.setEquippedTitle(title)
+        _transient.update {
+            it.copy(bannerMessage = title?.let { t -> "Active Title: $t" } ?: "Cleared Hero Title")
+        }
+    }
+
+    fun claimAchievement(hero: HeroProfile, template: AchievementTemplate) {
+        val current = endgameState.value
+        if (current.claimedAchievementIds.contains(template.id)) return
+        val earned = EndgameCatalog.isAchievementEarned(
+            template = template,
+            hero = hero,
+            creatures = creaturesState.value,
+            spireBestFloor = current.spireBestFloor,
+            claimedStoryCount = current.claimedStoryChapterIds.size
+        )
+        if (!earned) {
+            _transient.update { it.copy(errorMessage = "Requirement not met: ${template.description}") }
+            return
+        }
+        endgameStore?.markAchievementClaimed(template.id, template.rewardTitle)
+        viewModelScope.launch {
+            repository.updateHeroFields(
+                mapOf(
+                    "gold" to (hero.gold + template.rewardGold),
+                    "ap" to (hero.ap + template.rewardAp),
+                    "keySpheres" to (hero.keySpheres + template.rewardKeySpheres).coerceAtMost(999L),
+                    "abilitySpheres" to (hero.abilitySpheres + template.rewardAbilitySpheres).coerceAtMost(9999L)
+                )
+            ).onSuccess {
+                repository.addJournalEntry(
+                    LogCategory.TOWN,
+                    "Milestone Claimed: ${template.title}",
+                    "Unlocked title '${template.rewardTitle}', +${template.rewardGold}G, +${template.rewardAp} AP!"
+                )
+                _transient.update {
+                    it.copy(bannerMessage = "Milestone Claimed: '${template.rewardTitle}' (+${template.rewardGold}G, +${template.rewardAp} AP)!")
+                }
+            }
+        }
+    }
+
+    fun claimVillagerStoryChapter(
+        hero: HeroProfile,
+        blueprint: VillagerBlueprint,
+        existingMemory: VillagerMemory?,
+        chapter: VillagerStoryChapter
+    ) {
+        if (endgameState.value.claimedStoryChapterIds.contains(chapter.id)) return
+        val currentAffinity = existingMemory?.affinity ?: 10L
+        if (currentAffinity < chapter.requiredAffinity) {
+            _transient.update {
+                it.copy(errorMessage = "Reach ${chapter.requiredAffinity} Affinity with ${blueprint.name} first (currently $currentAffinity).")
+            }
+            return
+        }
+        endgameStore?.markStoryChapterClaimed(chapter.id)
+
+        val updates = mapOf(
+            "gold" to (hero.gold + chapter.rewardGold),
+            "ap" to (hero.ap + chapter.rewardAp),
+            "powerSpheres" to (hero.powerSpheres + chapter.rewardPowerSpheres).coerceAtMost(9999L),
+            "manaSpheres" to (hero.manaSpheres + chapter.rewardManaSpheres).coerceAtMost(9999L),
+            "abilitySpheres" to (hero.abilitySpheres + chapter.rewardAbilitySpheres).coerceAtMost(9999L),
+            "keySpheres" to (hero.keySpheres + chapter.rewardKeySpheres).coerceAtMost(999L),
+            "tamingXp" to (hero.tamingXp + chapter.rewardTamingXp)
+        )
+        viewModelScope.launch {
+            repository.updateHeroFields(updates)
+            val updatedNotes = (existingMemory?.memoryNotes.orEmpty() + "${chapter.title}: ${chapter.storyBeat}".take(120)).takeLast(20)
+            repository.upsertVillagerMemory(
+                villagerId = blueprint.id,
+                villagerName = blueprint.name,
+                role = blueprint.role,
+                affinity = (currentAffinity + 4L).coerceAtMost(100L),
+                lastChoiceSummary = "Completed ${chapter.title}",
+                memoryNotes = updatedNotes,
+                lastDialogue = chapter.storyBeat,
+                exists = existingMemory != null
+            )
+            repository.addJournalEntry(
+                LogCategory.TOWN,
+                "${blueprint.name} — ${chapter.title}",
+                chapter.storyBeat
+            )
+            _transient.update {
+                it.copy(bannerMessage = "Completed ${chapter.title} with ${blueprint.name}: +${chapter.rewardGold}G, +${chapter.rewardAp} AP!")
+            }
         }
     }
 

@@ -63,7 +63,8 @@ data class DungeonRoom(
     val enemyHp: Int = 0,
     val enemyAtk: Int = 0,
     val enemyDef: Int = 0,
-    val wildSpeciesId: String? = null
+    val wildSpeciesId: String? = null,
+    val bossMechanic: BossPhaseMechanic = BossPhaseMechanic.NONE
 )
 
 data class DungeonRunState(
@@ -79,7 +80,10 @@ data class DungeonRunState(
     val floorCompleted: Boolean = false,
     val isHiddenDungeon: Boolean = false,
     val hiddenDungeonId: String? = null,
-    val goldMultiplier: Float = 1f
+    val goldMultiplier: Float = 1f,
+    val floorModifier: DungeonFloorModifier = DungeonFloorModifier.NONE,
+    val isEndlessSpire: Boolean = false,
+    val spireFloor: Int = 0
 )
 
 object MysteryDungeonGenerator {
@@ -127,6 +131,30 @@ object MysteryDungeonGenerator {
         )
     }
 
+    fun generateEndlessSpireRun(
+        spireFloor: Int,
+        heroLevel: Int,
+        seed: Long = System.currentTimeMillis()
+    ): DungeonRunState {
+        val scaledFloor = maxOf(spireFloor + 1, heroLevel + spireFloor - 1)
+        return generateRun(
+            floorNumber = scaledFloor,
+            seed = seed,
+            overrideTheme = "Obsidian Endless Spire",
+            customFoeNames = listOf(
+                "Spire Chronos Guard",
+                "Astral Voidstalker",
+                "Apex Rune-Titan",
+                "Sovereign Prism Drake"
+            ),
+            isHidden = false,
+            hiddenId = null,
+            goldMultiplier = 1.25f + spireFloor * 0.12f,
+            isEndlessSpire = true,
+            spireFloor = spireFloor
+        )
+    }
+
     fun generateRun(
         floorNumber: Int,
         seed: Long = System.currentTimeMillis(),
@@ -134,11 +162,17 @@ object MysteryDungeonGenerator {
         customFoeNames: List<String>? = null,
         isHidden: Boolean = false,
         hiddenId: String? = null,
-        goldMultiplier: Float = 1f
+        goldMultiplier: Float = 1f,
+        isEndlessSpire: Boolean = false,
+        spireFloor: Int = 0
     ): DungeonRunState {
         val rng = Random(seed)
         val gridSize = 4
         val theme = overrideTheme ?: themes[rng.nextInt(themes.size)]
+        val activeModifiers = DungeonFloorModifier.entries.filter { it != DungeonFloorModifier.NONE }
+        val floorModifier = activeModifiers[rng.nextInt(activeModifiers.size)]
+        val bossMechanics = BossPhaseMechanic.entries.filter { it != BossPhaseMechanic.NONE }
+        val chosenBossMechanic = bossMechanics[rng.nextInt(bossMechanics.size)]
 
         // Build a randomized spanning tree + 2 extra loops on a 4x4 grid so every run has a new layout
         fun idOf(r: Int, c: Int) = "r_${r}_${c}"
@@ -271,11 +305,18 @@ object MysteryDungeonGenerator {
                 DungeonRoomType.BOSS_STAIRS -> DungeonRoom(
                     id = id, row = coord.first, col = coord.second, type = type,
                     connectedTo = adjacency[id]?.toList().orEmpty(),
-                    enemyName = if (isHidden) "Sovereign of $theme" else "Warden of Floor $floorNumber",
-                    enemyHp = if (isHidden) (scaleHp + 115) else (scaleHp + 80),
-                    enemyAtk = if (isHidden) (scaleAtk + 8) else (scaleAtk + 5),
-                    enemyDef = (if (isHidden) 13 else 10) + floorNumber * 2,
-                    roomDescription = if (isHidden) {
+                    enemyName = when {
+                        isEndlessSpire -> "Apex Archon of Spire Floor $spireFloor"
+                        isHidden -> "Sovereign of $theme"
+                        else -> "Warden of Floor $floorNumber"
+                    },
+                    enemyHp = if (isHidden || isEndlessSpire) (scaleHp + 115 + spireFloor * 18) else (scaleHp + 80),
+                    enemyAtk = if (isHidden || isEndlessSpire) (scaleAtk + 7 + spireFloor * 2) else (scaleAtk + 5),
+                    enemyDef = (if (isHidden || isEndlessSpire) 12 else 10) + floorNumber * 2,
+                    bossMechanic = chosenBossMechanic,
+                    roomDescription = if (isEndlessSpire) {
+                        "Spire Floor $spireFloor surges with ${floorModifier.title}. Vanquish the Apex Archon to ascend!"
+                    } else if (isHidden) {
                         "The hidden heart of $theme pulses with ancient treasure—vanquish its Sovereign!"
                     } else {
                         "The Apex Sanctum Gate towers ahead—defeat its Warden to claim Key Spheres and advance!"
@@ -294,7 +335,10 @@ object MysteryDungeonGenerator {
             rooms = rooms,
             isHiddenDungeon = isHidden,
             hiddenDungeonId = hiddenId,
-            goldMultiplier = goldMultiplier
+            goldMultiplier = goldMultiplier + floorModifier.goldMultiplierBonus,
+            floorModifier = floorModifier,
+            isEndlessSpire = isEndlessSpire,
+            spireFloor = spireFloor
         )
     }
 

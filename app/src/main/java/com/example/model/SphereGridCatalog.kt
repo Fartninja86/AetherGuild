@@ -73,7 +73,12 @@ data class ComputedHeroStats(
     val skillHealPercent: Float,
     val hasBeastResonanceBoost: Boolean,
     val beastAssistMultiplierBonus: Float = 0f,
-    val beastAssistHealBonus: Float = 0f
+    val beastAssistHealBonus: Float = 0f,
+    val cooldownScale: Float = 1f,
+    val lifestealOnHitPct: Float = 0f,
+    val periodicRegenPct: Float = 0f,
+    val dashShockwaveMultiplier: Float = 0f,
+    val emberBurnDamageBonus: Int = 0
 )
 
 object SphereGridCatalog {
@@ -761,7 +766,12 @@ object SphereGridCatalog {
 
     fun upgradesForNode(nodeId: String): List<SkillUpgradeOption> = upgradesByParent[nodeId].orEmpty()
 
-    fun computeStats(profile: HeroProfile, activeCreature: AetherCreature?): ComputedHeroStats {
+    fun computeStats(
+        profile: HeroProfile,
+        activeCreature: AetherCreature?,
+        equippedPerk: GearPerkId? = null,
+        guildRank: GuildRank = GuildRank.INITIATE
+    ): ComputedHeroStats {
         val heroClass = profile.heroClassEnum()
         val race = HeroRace.fromTokens(profile.unlockedNodeIds, "${profile.userId}:${profile.heroName}:${profile.heroClass}")
         var hp = heroClass.baseHp + race.hpBonus + (profile.level.toInt() - 1) * 14
@@ -877,6 +887,36 @@ object SphereGridCatalog {
             spd += (creature.baseSpd / 6).toInt()
         }
 
+        // Guild Rank passive crest bonuses
+        hp += guildRank.hpBonus
+        atk += guildRank.atkBonus
+        mag += guildRank.magBonus
+        def += guildRank.defBonus
+        spd += guildRank.spdBonus
+
+        // Equipped Gear Perk bonuses & combat passive modifiers
+        var cooldownScale = 1f
+        var lifestealPct = 0f
+        var periodicRegenPct = 0f
+        var dashShockwaveMult = 0f
+        var emberBurnBonus = 0
+        equippedPerk?.let { perk ->
+            hp += perk.hpBonus
+            atk += perk.atkBonus
+            mag += perk.magBonus
+            def += perk.defBonus
+            spd += perk.spdBonus
+            cooldownScale = perk.cooldownScale
+            lifestealPct = perk.lifestealOnHitPct
+            periodicRegenPct = perk.periodicRegenPct
+            dashShockwaveMult = perk.dashShockwaveMultiplier
+            emberBurnBonus = perk.emberBurnDamageBonus
+            if (perk.beastBoostBonus > 0f) {
+                beastMultBonus += perk.beastBoostBonus
+                beastHealBonus += 0.08f
+            }
+        }
+
         return ComputedHeroStats(
             maxHp = hp,
             atk = atk,
@@ -889,7 +929,12 @@ object SphereGridCatalog {
             skillHealPercent = maxHealPct,
             hasBeastResonanceBoost = profile.unlockedNodeIds.contains("apex_tamer"),
             beastAssistMultiplierBonus = beastMultBonus,
-            beastAssistHealBonus = beastHealBonus
+            beastAssistHealBonus = beastHealBonus,
+            cooldownScale = cooldownScale,
+            lifestealOnHitPct = lifestealPct,
+            periodicRegenPct = periodicRegenPct,
+            dashShockwaveMultiplier = dashShockwaveMult,
+            emberBurnDamageBonus = emberBurnBonus
         )
     }
 

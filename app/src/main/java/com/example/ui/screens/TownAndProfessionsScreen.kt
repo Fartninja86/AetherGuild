@@ -89,9 +89,11 @@ import androidx.compose.foundation.layout.widthIn
 import com.example.R
 import com.example.audio.AmbientAudioState
 import com.example.audio.AmbientMusicZone
+import com.example.data.EndgameProgressionState
 import com.example.model.AdventureLogEntry
 import com.example.model.AetherCreature
 import com.example.model.CraftRecipe
+import com.example.model.EndgameCatalog
 import com.example.model.GameWorldCatalog
 import com.example.model.GuildQuestCatalog
 import com.example.model.GuildQuestTemplate
@@ -105,6 +107,7 @@ import com.example.model.TownDayPhase
 import com.example.model.TownEventTemplate
 import com.example.model.VillagerBlueprint
 import com.example.model.VillagerMemory
+import com.example.model.VillagerStoryChapter
 import com.example.ui.theme.AetherCyan
 import com.example.ui.theme.AmethystArcane
 import com.example.ui.theme.EmberCoral
@@ -132,11 +135,13 @@ fun TownAndProfessionsScreen(
     lastMasterNarration: String?,
     dynamicQuests: List<GuildQuestTemplate>,
     dynamicEvents: List<TownEventTemplate>,
+    endgameState: EndgameProgressionState = EndgameProgressionState(),
     audioState: AmbientAudioState = AmbientAudioState(),
     onToggleZoneMute: (AmbientMusicZone) -> Unit = {},
     onActiveOverlayZoneChange: (inGuildHall: Boolean, inMiniGame: Boolean) -> Unit = { _, _ -> },
     onAdvanceDayPhase: () -> Unit,
     onTalkToVillager: (VillagerBlueprint, VillagerMemory?, String) -> Unit,
+    onClaimStoryChapter: (VillagerBlueprint, VillagerMemory?, VillagerStoryChapter) -> Unit = { _, _, _ -> },
     onCompleteWatchMaster: (MasterMiniGameResult) -> Unit,
     onBuyFromMaster: (MasterShopItem, String) -> Unit,
     onTrainWithTrainer: (ProfessionType) -> Unit,
@@ -165,6 +170,11 @@ fun TownAndProfessionsScreen(
     val isGuildMember = GuildQuestCatalog.isGuildMember(hero)
     val activeQuests = GuildQuestCatalog.activeQuests(hero, dynamicQuests)
     val completedQuestsCount = GuildQuestCatalog.completedQuestCount(hero)
+    val guildRank = EndgameCatalog.computeGuildRank(
+        hero = hero,
+        claimedAchievementsCount = endgameState.claimedAchievementIds.size,
+        claimedStoriesCount = endgameState.claimedStoryChapterIds.size
+    )
     val beginnerQuest = GuildQuestCatalog.quests.first { it.category == QuestCategory.BEGINNER_TRIAL }
 
     fun launchQuest(quest: GuildQuestTemplate) {
@@ -310,7 +320,7 @@ fun TownAndProfessionsScreen(
                         Spacer(Modifier.width(8.dp))
                         Text(
                             if (isGuildMember) {
-                                "Visit Adventurer's Guild (${activeQuests.size} Active • $completedQuestsCount Done)"
+                                "Guild: ${guildRank.title} (${activeQuests.size} Active • $completedQuestsCount Done)"
                             } else {
                                 "Go to Adventurer's Guild (Sign Up for Beginner Quest)"
                             }
@@ -417,6 +427,28 @@ fun TownAndProfessionsScreen(
                                         )
                                     }
                                 }
+                            }
+
+                            val stories = EndgameCatalog.storiesForVillager(blueprint.id)
+                            val claimedStories = stories.count { endgameState.claimedStoryChapterIds.contains(it.id) }
+                            val readyStory = stories.firstOrNull {
+                                !endgameState.claimedStoryChapterIds.contains(it.id) && affinity >= it.requiredAffinity
+                            }
+                            if (stories.isNotEmpty()) {
+                                Text(
+                                    text = if (readyStory != null) {
+                                        "Story Arc $claimedStories/${stories.size} • Ready: ${readyStory.title}!"
+                                    } else {
+                                        val next = stories.firstOrNull { !endgameState.claimedStoryChapterIds.contains(it.id) }
+                                        if (next != null) {
+                                            "Story Arc $claimedStories/${stories.size} • Next Act unlocks at ${next.requiredAffinity} Affinity"
+                                        } else {
+                                            "Story Arc Complete (${stories.size}/${stories.size} Acts)"
+                                        }
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (readyStory != null) EmeraldSage else AmethystArcane
+                                )
                             }
 
                             Text(
@@ -1021,11 +1053,13 @@ fun TownAndProfessionsScreen(
             routine = blueprint.routineFor(dayPhase, effectiveTier),
             isSellingNow = blueprint.isSellingIn(dayPhase),
             aiBusy = aiBusy,
+            claimedStoryIds = endgameState.claimedStoryChapterIds,
             onDismiss = { activeVillagerDialog = null },
             onOpenShop = {
                 activeVillagerDialog = null
                 activeMasterShop = blueprint
             },
+            onClaimStoryChapter = { chapter -> onClaimStoryChapter(blueprint, memory, chapter) },
             onSend = { msg -> onTalkToVillager(blueprint, memory, msg) }
         )
     }
@@ -1061,6 +1095,7 @@ fun TownAndProfessionsScreen(
             hero = hero,
             dynamicQuests = dynamicQuests,
             aiBusy = aiBusy,
+            endgameState = endgameState,
             isMusicMuted = !audioState.isZoneAudible(AmbientMusicZone.GUILD),
             onToggleMusicMute = { onToggleZoneMute(AmbientMusicZone.GUILD) },
             onDismiss = { showGuildHall = false },
@@ -1225,12 +1260,16 @@ private fun VillagerChatDialog(
     routine: String,
     isSellingNow: Boolean,
     aiBusy: Boolean,
+    claimedStoryIds: Set<String> = emptySet(),
     onDismiss: () -> Unit,
     onOpenShop: () -> Unit,
+    onClaimStoryChapter: (VillagerStoryChapter) -> Unit = {},
     onSend: (String) -> Unit
 ) {
     BackHandler(onBack = onDismiss)
     var input by remember { mutableStateOf("") }
+    val affinity = memory?.affinity ?: 10L
+    val stories = EndgameCatalog.storiesForVillager(blueprint.id)
 
     Dialog(onDismissRequest = onDismiss) {
         Card(
@@ -1251,7 +1290,7 @@ private fun VillagerChatDialog(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(blueprint.name, style = MaterialTheme.typography.titleLarge, color = GuildGold)
-                        Text(routine, style = MaterialTheme.typography.bodySmall, color = AetherCyan)
+                        Text("$routine • Affinity $affinity", style = MaterialTheme.typography.bodySmall, color = AetherCyan)
                     }
                     IconButton(onClick = onDismiss) {
                         Icon(Icons.Rounded.Close, contentDescription = "Close dialog")
@@ -1263,6 +1302,7 @@ private fun VillagerChatDialog(
                         onClick = onOpenShop,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .height(48.dp)
                             .testTag("dialog_open_master_shop")
                     ) {
                         Icon(Icons.Rounded.Storefront, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -1281,6 +1321,73 @@ private fun VillagerChatDialog(
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.padding(12.dp)
                     )
+                }
+
+                if (stories.isNotEmpty()) {
+                    Surface(
+                        color = ObsidianBg,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, AmethystArcane.copy(alpha = 0.7f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("Personal Story Arc (3 Acts)", style = MaterialTheme.typography.titleSmall, color = AmethystArcane)
+                            stories.forEach { chapter ->
+                                val claimed = claimedStoryIds.contains(chapter.id)
+                                val unlocked = affinity >= chapter.requiredAffinity
+                                Surface(
+                                    color = ObsidianSurfaceHigh,
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, if (claimed) EmeraldSage else if (unlocked) GuildGold else ObsidianOutline)
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(chapter.title, style = MaterialTheme.typography.labelLarge, color = GuildGold, modifier = Modifier.weight(1f))
+                                            Icon(
+                                                imageVector = if (claimed) Icons.Rounded.CheckCircle else if (unlocked) Icons.Rounded.AutoAwesome else Icons.Rounded.Lock,
+                                                contentDescription = null,
+                                                tint = if (claimed) EmeraldSage else if (unlocked) GuildGold else ObsidianOutline,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                        if (claimed || unlocked) {
+                                            Text(chapter.storyBeat, style = MaterialTheme.typography.bodySmall)
+                                        } else {
+                                            Text(
+                                                text = "Raise Affinity to ${chapter.requiredAffinity} with ${blueprint.name} to unlock Act ${chapter.actNumber}.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        if (!claimed && unlocked) {
+                                            Button(
+                                                onClick = { onClaimStoryChapter(chapter) },
+                                                colors = ButtonDefaults.buttonColors(containerColor = EmeraldSage, contentColor = ObsidianBg),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(48.dp)
+                                                    .testTag("claim_story_${chapter.id}")
+                                            ) {
+                                                Text("Complete Act ${chapter.actNumber} (+${chapter.rewardGold}G, +${chapter.rewardAp} AP)")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
 
                 AnimatedVisibility(visible = memory?.memoryNotes?.isNotEmpty() == true) {

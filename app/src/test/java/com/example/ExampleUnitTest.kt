@@ -293,4 +293,118 @@ class ExampleUnitTest {
     val masterMutedState = state.copy(masterMuted = true)
     assertFalse(masterMutedState.isZoneAudible(com.example.audio.AmbientMusicZone.TOWN))
   }
+
+  @Test
+  fun gearPerksGuildRankAndBeastEvolutionScaleCombatStats() {
+    val baseHero = HeroProfile(
+      userId = "u7",
+      heroName = "Sera",
+      heroClass = HeroClass.AETHERBLADE.name,
+      level = 4L,
+      weaponTier = 3L,
+      charmTier = 2L,
+      dungeonsCleared = 2L,
+      arenaWins = 2L,
+      gold = 500L,
+      unlockedNodeIds = listOf(
+        "ab_start",
+        GuildQuestCatalog.TOKEN_GUILD_MEMBER,
+        GuildQuestCatalog.doneToken("q_beginner_initiate"),
+        GuildQuestCatalog.doneToken("q_town_match_apothecary"),
+        GuildQuestCatalog.doneToken("q_town_hidden_plaza")
+      )
+    )
+    val creature = AetherCreature(
+      id = "c_evo",
+      customName = "Ignis",
+      epithet = "Flame Cub of the Eternal Ridge of Oakhaven",
+      element = "EMBER",
+      bond = 60L,
+      baseAtk = 14L,
+      baseDef = 10L,
+      baseSpd = 12L
+    )
+
+    assertEquals(com.example.model.BeastEvolutionTier.BASELINE, com.example.model.EndgameCatalog.beastTierFor(creature))
+    assertTrue(com.example.model.EndgameCatalog.canEvolveCreature(baseHero, creature))
+
+    val evolvedEpithet = com.example.model.EndgameCatalog.buildEvolvedEpithet(
+      creature.epithet,
+      com.example.model.BeastEvolutionTier.ASCENDED
+    )
+    assertTrue("Evolved epithet must respect Firestore length limits", evolvedEpithet.length <= 58)
+    assertTrue(evolvedEpithet.contains("[Ascended]"))
+
+    val evolvedCreature = creature.copy(epithet = evolvedEpithet, bond = 100L)
+    assertEquals(com.example.model.BeastEvolutionTier.ASCENDED, com.example.model.EndgameCatalog.beastTierFor(evolvedCreature))
+    assertTrue(com.example.model.EndgameCatalog.isPerkUnlocked(
+      com.example.model.GearPerkId.CRIMSON_FANG,
+      baseHero,
+      listOf(evolvedCreature),
+      spireBestFloor = 1
+    ))
+
+    val rank = com.example.model.EndgameCatalog.computeGuildRank(
+      hero = baseHero,
+      claimedAchievementsCount = 2,
+      claimedStoriesCount = 2
+    )
+    assertTrue(rank.ordinal >= com.example.model.GuildRank.VANGUARD.ordinal)
+
+    val baselineStats = SphereGridCatalog.computeStats(baseHero, evolvedCreature)
+    val perkStats = SphereGridCatalog.computeStats(
+      profile = baseHero,
+      activeCreature = evolvedCreature,
+      equippedPerk = com.example.model.GearPerkId.CHRONO_GALVANIZER,
+      guildRank = rank
+    )
+    assertTrue(perkStats.maxHp > baselineStats.maxHp)
+    assertTrue(perkStats.spd > baselineStats.spd)
+    assertEquals(0.75f, perkStats.cooldownScale, 0.001f)
+  }
+
+  @Test
+  fun endlessSpireFloorModifiersBossMechanicsAchievementsAndSfxWork() {
+    val spire1 = MysteryDungeonGenerator.generateEndlessSpireRun(spireFloor = 1, heroLevel = 3, seed = 10L)
+    val spire5 = MysteryDungeonGenerator.generateEndlessSpireRun(spireFloor = 5, heroLevel = 3, seed = 10L)
+    assertTrue(spire1.isEndlessSpire)
+    assertEquals(5, spire5.spireFloor)
+    assertTrue(spire5.goldMultiplier > spire1.goldMultiplier)
+
+    val boss1 = spire1.rooms.values.first { it.type == com.example.model.DungeonRoomType.BOSS_STAIRS }
+    val boss5 = spire5.rooms.values.first { it.type == com.example.model.DungeonRoomType.BOSS_STAIRS }
+    assertTrue(boss5.enemyHp > boss1.enemyHp)
+    assertNotEquals(com.example.model.BossPhaseMechanic.NONE, boss1.bossMechanic)
+    assertNotEquals(com.example.model.DungeonFloorModifier.NONE, spire1.floorModifier)
+
+    // Achievements & Finisher Auras
+    val hero = HeroProfile(userId = "u8", dungeonsCleared = 1L, arenaWins = 2L, weaponTier = 3L)
+    val firstDungeonAch = com.example.model.EndgameCatalog.achievements.first { it.id == "ach_first_dungeon" }
+    assertTrue(
+      com.example.model.EndgameCatalog.isAchievementEarned(
+        template = firstDungeonAch,
+        hero = hero,
+        creatures = emptyList(),
+        spireBestFloor = 3,
+        claimedStoryCount = 0
+      )
+    )
+    val auras = com.example.model.EndgameCatalog.unlockedAuras(setOf("ach_first_dungeon", "ach_spire_3"))
+    assertTrue(auras.contains(com.example.model.FinisherAuraStyle.FROST_CYAN))
+    assertTrue(auras.contains(com.example.model.FinisherAuraStyle.VOID_AMETHYST))
+
+    // Villager 3-Stage Story Arcs
+    val bramStories = com.example.model.EndgameCatalog.storiesForVillager("bram")
+    assertEquals(3, bramStories.size)
+    assertEquals(listOf(1, 2, 3), bramStories.map { it.actNumber })
+
+    // Sound Effects PCM synthesis
+    com.example.audio.SoundEffectKind.entries.forEach { kind ->
+      val pcm = com.example.audio.SoundEffectsSynth.synthesizePcm(kind)
+      assertTrue("SFX $kind buffer should not be empty", pcm.isNotEmpty())
+      val peak = pcm.maxOf { kotlin.math.abs(it.toInt()) }
+      assertTrue("SFX $kind should be audible (peak > 400)", peak > 400)
+      assertTrue("SFX $kind should not hard-clip", peak < 32760)
+    }
+  }
 }
