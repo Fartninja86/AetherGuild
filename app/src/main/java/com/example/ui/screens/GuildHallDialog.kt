@@ -15,6 +15,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AssignmentTurnedIn
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bed
@@ -62,6 +64,8 @@ fun GuildHallDialog(
     hero: HeroProfile,
     dynamicQuests: List<GuildQuestTemplate>,
     aiBusy: Boolean,
+    isMusicMuted: Boolean = false,
+    onToggleMusicMute: () -> Unit = {},
     onDismiss: () -> Unit,
     onRefreshAiQuests: () -> Unit,
     onAcceptQuest: (GuildQuestTemplate) -> Unit,
@@ -120,8 +124,17 @@ fun GuildHallDialog(
                             )
                         }
                     }
-                    IconButton(onClick = onDismiss, modifier = Modifier.testTag("close_guild_dialog")) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Close Guild Hall")
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        IconButton(onClick = onToggleMusicMute, modifier = Modifier.testTag("guild_music_mute_button")) {
+                            Icon(
+                                imageVector = if (isMusicMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+                                contentDescription = if (isMusicMuted) "Unmute Guild music" else "Mute Guild music",
+                                tint = if (isMusicMuted) MaterialTheme.colorScheme.onSurfaceVariant else AetherCyan
+                            )
+                        }
+                        IconButton(onClick = onDismiss, modifier = Modifier.testTag("close_guild_dialog")) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Close Guild Hall")
+                        }
                     }
                 }
 

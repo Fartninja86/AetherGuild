@@ -44,7 +44,7 @@ data class DungeonPuzzle(
     fun solutionSummaryForAi(): String = when (kind) {
         PuzzleKind.RUNE_SUM -> "Target sum is $targetSum using plates ${plateValues.joinToString(", ")}."
         PuzzleKind.ELEMENT_PILLARS -> "Pillar sequence is ${targetElements.joinToString(" -> ")}."
-        PuzzleKind.CIPHER_LOCK -> "Code digits sum to ${targetCode.sum()}, hints: ${logicHints.joinToString("; ")}"
+        PuzzleKind.CIPHER_LOCK -> "Set the 3 dials to satisfy all three equations: ${logicHints.joinToString("; ")}"
     }
 }
 
@@ -335,11 +335,14 @@ object MysteryDungeonGenerator {
             else -> {
                 val a = rng.nextInt(1, 7)
                 val b = rng.nextInt(1, 7)
-                val c = rng.nextInt(1, 7)
+                var c = rng.nextInt(1, 7)
+                if (a == 1 && b == 1 && c == 1) {
+                    c = 2
+                }
                 DungeonPuzzle(
                     kind = PuzzleKind.CIPHER_LOCK,
                     title = "Aether Cipher Dial",
-                    rulesPrompt = "Deduce the 3-digit seal code (digits 1–6) from the engraved clues.",
+                    rulesPrompt = "Set the 3 dials (digits 1–6) so all three seal equations match.",
                     targetCode = listOf(a, b, c),
                     currentCode = listOf(1, 1, 1),
                     logicHints = listOf(

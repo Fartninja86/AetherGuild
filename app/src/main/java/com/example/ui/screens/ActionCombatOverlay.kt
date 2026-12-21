@@ -167,6 +167,7 @@ fun ActionCombatOverlay(
     // Victory Finisher & Defeat Sequence state
     var finisherPhase by remember { mutableStateOf(FinisherPhase.NONE) }
     var finisherProgress by remember { mutableFloatStateOf(0f) }
+    var finisherReadyToContinue by remember { mutableStateOf(false) }
     var finisherCompletedDispatched by remember { mutableStateOf(false) }
 
     fun dispatchCombatResult(victory: Boolean) {
@@ -364,24 +365,34 @@ fun ActionCombatOverlay(
         }
     }
 
-    // Victory Finisher / Defeat Cinematic timeline (adapts to Lite Mode animation toggle)
+    // Victory Finisher / Defeat Cinematic timeline (never skipped by lingering combat taps; works cleanly in Lite Mode too)
     LaunchedEffect(finisherPhase) {
         if (finisherPhase == FinisherPhase.NONE) return@LaunchedEffect
         val isVictory = finisherPhase == FinisherPhase.VICTORY_CINEMATIC
+        finisherReadyToContinue = false
+
         if (!animationsEnabled) {
-            finisherProgress = 0.85f
-            delay(900L)
+            // Lite Mode: 2 clean low-overhead freeze frames so finisher still displays clearly without heavy GPU animation
+            finisherProgress = 0.25f
+            delay(450L)
+            finisherProgress = 0.78f
+            delay(750L)
+            finisherProgress = 1f
+            finisherReadyToContinue = true
+            delay(2600L)
             dispatchCombatResult(isVictory)
             return@LaunchedEffect
         }
 
-        val totalMs = if (isVictory) 2200L else 1900L
+        val totalMs = if (isVictory) 2100L else 1850L
         val startNanos = withFrameNanos { it }
         while (!finisherCompletedDispatched) {
             val now = withFrameNanos { it }
             val elapsedMs = (now - startNanos) / 1_000_000L
             finisherProgress = (elapsedMs.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
             if (elapsedMs >= totalMs) {
+                finisherReadyToContinue = true
+                delay(2600L)
                 dispatchCombatResult(isVictory)
                 break
             }
@@ -544,21 +555,54 @@ fun ActionCombatOverlay(
                             )
                         }
 
-                        val eCenter = Offset(enemyX * size.width, enemyY * size.height)
-                        val pCenter = Offset(playerX * size.width, playerY * size.height)
+                        val lungeP = if (finisherPhase == FinisherPhase.VICTORY_CINEMATIC) {
+                            (finisherProgress / 0.28f).coerceIn(0f, 1f)
+                        } else 0f
+                        val enemyLungeP = if (finisherPhase == FinisherPhase.DEFEAT_CINEMATIC) {
+                            (finisherProgress / 0.30f).coerceIn(0f, 1f)
+                        } else 0f
+
+                        val drawPlayerX = playerX + (enemyX - 0.14f - playerX) * lungeP
+                        val drawPlayerY = playerY + (enemyY - playerY) * lungeP
+                        val drawEnemyX = enemyX + (playerX + 0.14f - enemyX) * enemyLungeP
+                        val drawEnemyY = enemyY + (playerY - enemyY) * enemyLungeP
+
+                        val eCenter = Offset(drawEnemyX * size.width, drawEnemyY * size.height)
+                        val pCenter = Offset(drawPlayerX * size.width, drawPlayerY * size.height)
+
+                        // Finisher dramatic dark backdrop inside arena only
+                        if (finisherPhase != FinisherPhase.NONE) {
+                            drawRect(
+                                color = if (finisherPhase == FinisherPhase.VICTORY_CINEMATIC) {
+                                    Color(0xFF090D18).copy(alpha = 0.45f)
+                                } else {
+                                    Color(0xFF2B0609).copy(alpha = 0.52f)
+                                }
+                            )
+                            // Energy tether / surge trail between hero and target
+                            if (finisherPhase == FinisherPhase.VICTORY_CINEMATIC) {
+                                drawLine(
+                                    color = heroDna.primaryAccent.copy(alpha = 0.72f),
+                                    start = Offset(playerX * size.width, playerY * size.height),
+                                    end = pCenter,
+                                    strokeWidth = 10f,
+                                    cap = StrokeCap.Round
+                                )
+                            }
+                        }
 
                         // Enemy token (shatters into light shards during Victory Finisher!)
-                        if (finisherPhase == FinisherPhase.VICTORY_CINEMATIC && finisherProgress > 0.30f) {
-                            val shatterP = ((finisherProgress - 0.30f) / 0.70f).coerceIn(0f, 1f)
+                        if (finisherPhase == FinisherPhase.VICTORY_CINEMATIC && finisherProgress > 0.32f) {
+                            val shatterP = ((finisherProgress - 0.32f) / 0.68f).coerceIn(0f, 1f)
                             val shardCount = if (lowGraphicsMode) 4 else 8
                             for (i in 0 until shardCount) {
                                 val ang = (i * (2.0 * PI / shardCount)).toFloat() + shatterP * 1.4f
-                                val dist = shatterP * minOf(size.width, size.height) * 0.28f
+                                val dist = shatterP * minOf(size.width, size.height) * 0.30f
                                 val sx = eCenter.x + cos(ang) * dist
                                 val sy = eCenter.y + sin(ang) * dist
                                 drawCircle(
-                                    color = heroDna.primaryAccent.copy(alpha = (1f - shatterP).coerceIn(0f, 1f)),
-                                    radius = (11.dp.toPx() * (1f - shatterP * 0.6f)).coerceAtLeast(2f),
+                                    color = heroDna.primaryAccent.copy(alpha = (1f - shatterP * 0.75f).coerceIn(0.15f, 1f)),
+                                    radius = (13.dp.toPx() * (1f - shatterP * 0.5f)).coerceAtLeast(3f),
                                     center = Offset(sx, sy)
                                 )
                             }
@@ -567,14 +611,23 @@ fun ActionCombatOverlay(
                             drawCircle(color = ObsidianBg, radius = 14.dp.toPx(), center = eCenter, style = Stroke(width = 3f))
                         }
 
-                        // Hero token (colored with unique character accent + cracks on Defeat)
+                        // Hero token (glows bright during Victory Finisher, cracks on Defeat)
                         val heroColor = when {
-                            finisherPhase == FinisherPhase.DEFEAT_CINEMATIC -> EmberCoral.copy(alpha = 0.65f)
+                            finisherPhase == FinisherPhase.DEFEAT_CINEMATIC -> EmberCoral.copy(alpha = 0.75f)
+                            finisherPhase == FinisherPhase.VICTORY_CINEMATIC -> GuildGold
                             invulnMs > 0L -> AetherCyan
                             else -> heroDna.primaryAccent
                         }
-                        drawCircle(color = heroColor, radius = 20.dp.toPx(), center = pCenter)
-                        drawCircle(color = ObsidianBg, radius = 12.dp.toPx(), center = pCenter, style = Stroke(width = 3f))
+                        if (finisherPhase == FinisherPhase.VICTORY_CINEMATIC) {
+                            drawCircle(
+                                color = heroDna.primaryAccent.copy(alpha = 0.45f),
+                                radius = 34.dp.toPx(),
+                                center = pCenter,
+                                style = Stroke(width = 5f)
+                            )
+                        }
+                        drawCircle(color = heroColor, radius = 22.dp.toPx(), center = pCenter)
+                        drawCircle(color = ObsidianBg, radius = 13.dp.toPx(), center = pCenter, style = Stroke(width = 3f))
 
                         // Class-specific Final Attack Animation on the Arena Canvas
                         if (finisherPhase == FinisherPhase.VICTORY_CINEMATIC) {
@@ -824,93 +877,117 @@ fun ActionCombatOverlay(
                 }
             }
 
-            // Full-Battle Victory Finisher & Defeat Cut-In Overlay (Dungeon, Arena, and Town Battles)
+            // Full-Battle Victory Finisher & Defeat Cut-In Banners (Top & Bottom strips leave center arena animation 100% visible!)
             if (finisherPhase != FinisherPhase.NONE) {
                 val isVictory = finisherPhase == FinisherPhase.VICTORY_CINEMATIC
                 val bannerScale = if (animationsEnabled) {
-                    (0.84f + (finisherProgress.coerceAtMost(0.35f) / 0.35f) * 0.16f)
+                    (0.88f + (finisherProgress.coerceAtMost(0.30f) / 0.30f) * 0.12f)
                 } else 1f
                 val bannerAlpha = if (animationsEnabled) {
-                    (finisherProgress * 4f).coerceIn(0f, 1f)
+                    (finisherProgress * 4.5f).coerceIn(0f, 1f)
                 } else 1f
 
+                // Top Cut-In Banner (over header bar)
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(
-                            if (isVictory) ObsidianBg.copy(alpha = 0.62f)
-                            else Color(0xFF280507).copy(alpha = 0.72f)
-                        )
-                        .clickable {
-                            dispatchCombatResult(isVictory)
-                        }
-                        .testTag(if (isVictory) "battle_victory_finisher_overlay" else "battle_defeat_sequence_overlay"),
-                    contentAlignment = Alignment.Center
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .testTag(if (isVictory) "battle_victory_finisher_overlay" else "battle_defeat_sequence_overlay")
                 ) {
                     Surface(
-                        color = ObsidianSurface,
-                        shape = RoundedCornerShape(24.dp),
+                        color = ObsidianSurface.copy(alpha = 0.96f),
+                        shape = RoundedCornerShape(20.dp),
                         border = BorderStroke(
-                            width = 2.5.dp,
+                            width = 2.dp,
                             color = if (isVictory) heroDna.primaryAccent else EmberCoral
                         ),
                         modifier = Modifier
-                            .padding(horizontal = 24.dp)
-                            .widthIn(max = 440.dp)
+                            .align(Alignment.TopCenter)
+                            .widthIn(max = 460.dp)
                             .fillMaxWidth()
                             .scale(bannerScale)
                             .alpha(bannerAlpha)
                     ) {
-                        Column(
-                            modifier = Modifier.padding(22.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = if (isVictory) "VICTORY FINISHER!" else "FALLEN IN BATTLE",
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = if (isVictory) GuildGold else EmberCoral
-                            )
-
                             HeroPortraitAvatarFromDna(
                                 dna = heroDna,
-                                size = 108.dp,
+                                size = 64.dp,
                                 lowGraphicsMode = lowGraphicsMode,
-                                showBadges = true,
+                                showBadges = false,
                                 modifier = Modifier.alpha(if (isVictory) 1f else 0.72f)
                             )
-
-                            Text(
-                                text = "${hero.heroName} • ${heroDna.gender.displayName} ${heroDna.race.displayName} ${heroClass.displayName}",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = if (isVictory) AetherCyan else MaterialTheme.colorScheme.onSurface,
-                                textAlign = TextAlign.Center
-                            )
-
-                            Surface(
-                                color = if (isVictory) heroDna.primaryAccent.copy(alpha = 0.16f) else EmberCoral.copy(alpha = 0.15f),
-                                shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(1.dp, if (isVictory) heroDna.primaryAccent else EmberCoral)
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
+                                Text(
+                                    text = if (isVictory) "VICTORY FINISHER!" else "FALLEN IN BATTLE",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isVictory) GuildGold else EmberCoral
+                                )
+                                Text(
+                                    text = "${hero.heroName} • ${heroDna.gender.displayName} ${heroDna.race.displayName} ${heroClass.displayName}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (isVictory) AetherCyan else MaterialTheme.colorScheme.onSurface
+                                )
                                 Text(
                                     text = if (isVictory) {
                                         "Final Art: ${heroDna.signatureFinisherTitle} shatters ${session.foeName}!"
                                     } else {
-                                        "${session.foeName} overwhelmed your guard — tactical retreat engaged."
+                                        "${session.foeName} broke your guard — retreating to safety!"
                                     },
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = if (isVictory) GuildGold else EmberCoral,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (isVictory) GuildGold else EmberCoral
                                 )
                             }
+                        }
+                    }
 
+                    // Bottom Action Strip (appears over controls once the strike lands; prevents accidental skips from battle taps)
+                    Surface(
+                        color = ObsidianSurface.copy(alpha = 0.96f),
+                        shape = RoundedCornerShape(18.dp),
+                        border = BorderStroke(1.5.dp, if (isVictory) EmeraldSage else EmberCoral),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .widthIn(max = 440.dp)
+                            .fillMaxWidth()
+                            .alpha(bannerAlpha)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Text(
-                                text = if (animationsEnabled) "Tap anywhere to continue" else "Lite Mode (animations disabled) • Tap to continue",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                text = if (finisherReadyToContinue) {
+                                    if (isVictory) "${session.foeName} vanquished!" else "Tactical retreat complete."
+                                } else {
+                                    if (isVictory) "Executing ${heroDna.signatureFinisherTitle}..." else "Shield shattered..."
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (isVictory) EmeraldSage else EmberCoral,
+                                modifier = Modifier.weight(1f)
                             )
+                            Spacer(Modifier.width(8.dp))
+                            Button(
+                                onClick = { dispatchCombatResult(isVictory) },
+                                enabled = finisherReadyToContinue,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (isVictory) GuildGold else EmberCoral,
+                                    contentColor = ObsidianBg
+                                ),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("battle_finisher_continue_button")
+                            ) {
+                                Text(if (finisherReadyToContinue) "Continue" else "...")
+                            }
                         }
                     }
                 }

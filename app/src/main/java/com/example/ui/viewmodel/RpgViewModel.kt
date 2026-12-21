@@ -1212,7 +1212,11 @@ class RpgViewModel(
                     runGoldEarned = run.runGoldEarned + bonusGold,
                     runApEarned = run.runApEarned + bonusAp
                 ),
-                bannerMessage = if (solvedNow && !room.cleared) "Puzzle Solved! +55 Gold, +20 AP & +1 Mana Sphere!" else null
+                bannerMessage = if (solvedNow && !room.cleared) {
+                    "Puzzle Solved! +55 Gold, +20 AP & +1 Mana Sphere!"
+                } else {
+                    it.bannerMessage
+                }
             )
         }
         if (solvedNow && !room.cleared) {

@@ -221,4 +221,76 @@ class ExampleUnitTest {
     )
     assertFalse(flagshipDevice.isLiteHardware)
   }
+
+  @Test
+  fun runicMechanismPuzzlesAreAlwaysSolvableAndNeverPreSolved() {
+    for (seed in 1L..50L) {
+      val run = MysteryDungeonGenerator.generateRun(floorNumber = 2, seed = seed)
+      val puzzles = run.rooms.values.mapNotNull { it.puzzle }
+      assertTrue(puzzles.isNotEmpty())
+      for (puzzle in puzzles) {
+        assertFalse("Puzzle ${puzzle.kind} on seed $seed started pre-solved", puzzle.checkSolved())
+        when (puzzle.kind) {
+          com.example.model.PuzzleKind.CIPHER_LOCK -> {
+            assertEquals(3, puzzle.targetCode.size)
+            assertEquals(3, puzzle.currentCode.size)
+            assertFalse(puzzle.solutionSummaryForAi().contains("Code digits sum to"))
+            val solvedPuzzle = puzzle.copy(currentCode = puzzle.targetCode)
+            assertTrue(solvedPuzzle.checkSolved())
+          }
+          com.example.model.PuzzleKind.ELEMENT_PILLARS -> {
+            val solvedPuzzle = puzzle.copy(currentElements = puzzle.targetElements)
+            assertTrue(solvedPuzzle.checkSolved())
+          }
+          com.example.model.PuzzleKind.RUNE_SUM -> {
+            assertTrue(puzzle.targetSum > 0)
+            // Verify there exists at least one non-empty subset summing to targetSum
+            val n = puzzle.plateValues.size
+            var foundSubset = false
+            for (mask in 1 until (1 shl n)) {
+              var s = 0
+              for (i in 0 until n) {
+                if ((mask and (1 shl i)) != 0) s += puzzle.plateValues[i]
+              }
+              if (s == puzzle.targetSum) {
+                foundSubset = true
+                val selection = List(n) { idx -> (mask and (1 shl idx)) != 0 }
+                assertTrue(puzzle.copy(selectedPlates = selection).checkSolved())
+                break
+              }
+            }
+            assertTrue("RUNE_SUM on seed $seed had no valid subset", foundSubset)
+          }
+        }
+      }
+    }
+  }
+
+  @Test
+  fun ambientMusicSynthGeneratesDistinctNonSilentLoopsAndHonorsMuteState() {
+    val pcmByZone = com.example.audio.AmbientMusicZone.entries.associateWith { zone ->
+      com.example.audio.AmbientSynthEngine.generateLoopPcm(zone, durationSec = 1.0f)
+    }
+    pcmByZone.forEach { (zone, pcm) ->
+      assertEquals(com.example.audio.AmbientSynthEngine.SAMPLE_RATE, pcm.size)
+      val peak = pcm.maxOf { kotlin.math.abs(it.toInt()) }
+      assertTrue("Zone $zone waveform should be audible (peak > 500)", peak > 500)
+      assertTrue("Zone $zone waveform should not hard-clip", peak < 32760)
+    }
+    assertFalse(pcmByZone[com.example.audio.AmbientMusicZone.TOWN]!!.contentEquals(pcmByZone[com.example.audio.AmbientMusicZone.DUNGEON]!!))
+    assertFalse(pcmByZone[com.example.audio.AmbientMusicZone.GUILD]!!.contentEquals(pcmByZone[com.example.audio.AmbientMusicZone.MINI_GAME]!!))
+
+    val state = com.example.audio.AmbientAudioState(
+      masterMuted = false,
+      mutedZones = setOf(com.example.audio.AmbientMusicZone.MINI_GAME),
+      currentZone = com.example.audio.AmbientMusicZone.MINI_GAME
+    )
+    assertFalse(state.isCurrentZoneAudible)
+    assertTrue(state.isZoneAudible(com.example.audio.AmbientMusicZone.TOWN))
+    assertTrue(state.isZoneAudible(com.example.audio.AmbientMusicZone.GUILD))
+    assertTrue(state.isZoneAudible(com.example.audio.AmbientMusicZone.DUNGEON))
+
+    val masterMutedState = state.copy(masterMuted = true)
+    assertFalse(masterMutedState.isZoneAudible(com.example.audio.AmbientMusicZone.TOWN))
+  }
 }

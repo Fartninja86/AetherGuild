@@ -59,8 +59,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material3.Switch
+import com.example.audio.AmbientAudioState
+import com.example.audio.AmbientMusicZone
 import com.example.data.GraphicsModePreference
 import com.example.data.GraphicsPerformanceState
 import com.example.model.AetherCreature
@@ -99,6 +104,9 @@ fun CharacterHubDialog(
     initialTab: CharacterHubTab = CharacterHubTab.SHEET,
     performanceState: GraphicsPerformanceState = GraphicsPerformanceState(),
     onSetGraphicsPreference: (GraphicsModePreference) -> Unit = {},
+    audioState: AmbientAudioState = AmbientAudioState(),
+    onToggleMasterMute: () -> Unit = {},
+    onToggleZoneMute: (AmbientMusicZone) -> Unit = {},
     onUpdateAppearance: (HeroRace, HeroGender, String) -> Unit = { _, _, _ -> },
     onDismiss: () -> Unit,
     onOpenSphereGrid: () -> Unit,
@@ -368,6 +376,75 @@ fun CharacterHubDialog(
                                             style = MaterialTheme.typography.labelSmall,
                                             color = if (performanceState.lowGraphicsMode) EmeraldSage else AetherCyan
                                         )
+                                    }
+                                }
+                            }
+
+                            item {
+                                Card(
+                                    colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
+                                    border = BorderStroke(1.dp, ObsidianOutline)
+                                ) {
+                                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (audioState.masterMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+                                                    contentDescription = null,
+                                                    tint = if (audioState.masterMuted) MaterialTheme.colorScheme.onSurfaceVariant else GuildGold,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                                Column {
+                                                    Text("Ambient Music & Zone Audio", style = MaterialTheme.typography.titleMedium, color = GuildGold)
+                                                    Text(
+                                                        text = if (audioState.masterMuted) "All ambient music muted" else "Custom synth soundtrack per zone",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                            }
+                                            Switch(
+                                                checked = !audioState.masterMuted,
+                                                onCheckedChange = { onToggleMasterMute() },
+                                                modifier = Modifier.testTag("audio_master_switch")
+                                            )
+                                        }
+
+                                        AmbientMusicZone.entries.forEach { zone ->
+                                            val zoneUnmuted = !audioState.mutedZones.contains(zone)
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = zone.label,
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        color = if (!audioState.masterMuted && zoneUnmuted) AetherCyan else MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                    Text(
+                                                        text = zone.subtitle,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                                Switch(
+                                                    checked = zoneUnmuted,
+                                                    enabled = !audioState.masterMuted,
+                                                    onCheckedChange = { onToggleZoneMute(zone) },
+                                                    modifier = Modifier.testTag("audio_zone_${zone.name.lowercase()}")
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }

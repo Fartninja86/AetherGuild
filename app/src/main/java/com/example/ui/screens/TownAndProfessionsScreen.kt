@@ -69,6 +69,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -86,6 +87,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.layout.widthIn
 import com.example.R
+import com.example.audio.AmbientAudioState
+import com.example.audio.AmbientMusicZone
 import com.example.model.AdventureLogEntry
 import com.example.model.AetherCreature
 import com.example.model.CraftRecipe
@@ -129,6 +132,9 @@ fun TownAndProfessionsScreen(
     lastMasterNarration: String?,
     dynamicQuests: List<GuildQuestTemplate>,
     dynamicEvents: List<TownEventTemplate>,
+    audioState: AmbientAudioState = AmbientAudioState(),
+    onToggleZoneMute: (AmbientMusicZone) -> Unit = {},
+    onActiveOverlayZoneChange: (inGuildHall: Boolean, inMiniGame: Boolean) -> Unit = { _, _ -> },
     onAdvanceDayPhase: () -> Unit,
     onTalkToVillager: (VillagerBlueprint, VillagerMemory?, String) -> Unit,
     onCompleteWatchMaster: (MasterMiniGameResult) -> Unit,
@@ -150,6 +156,11 @@ fun TownAndProfessionsScreen(
     var activeWatchMaster by remember { mutableStateOf<ProfessionType?>(null) }
     var showGuildHall by remember { mutableStateOf(false) }
     var activeMiniGameQuest by remember { mutableStateOf<GuildQuestTemplate?>(null) }
+
+    val inMiniGameNow = activeWatchMaster != null || activeMiniGameQuest != null
+    LaunchedEffect(showGuildHall, inMiniGameNow) {
+        onActiveOverlayZoneChange(showGuildHall, inMiniGameNow)
+    }
 
     val isGuildMember = GuildQuestCatalog.isGuildMember(hero)
     val activeQuests = GuildQuestCatalog.activeQuests(hero, dynamicQuests)
@@ -1035,6 +1046,8 @@ fun TownAndProfessionsScreen(
         MasterMiniGameDialog(
             profession = profession,
             heroLevel = hero.level.toInt(),
+            isMusicMuted = !audioState.isZoneAudible(AmbientMusicZone.MINI_GAME),
+            onToggleMusicMute = { onToggleZoneMute(AmbientMusicZone.MINI_GAME) },
             onDismiss = { activeWatchMaster = null },
             onComplete = { result ->
                 activeWatchMaster = null
@@ -1048,6 +1061,8 @@ fun TownAndProfessionsScreen(
             hero = hero,
             dynamicQuests = dynamicQuests,
             aiBusy = aiBusy,
+            isMusicMuted = !audioState.isZoneAudible(AmbientMusicZone.GUILD),
+            onToggleMusicMute = { onToggleZoneMute(AmbientMusicZone.GUILD) },
             onDismiss = { showGuildHall = false },
             onRefreshAiQuests = onRefreshAiQuests,
             onAcceptQuest = { quest ->
@@ -1066,6 +1081,8 @@ fun TownAndProfessionsScreen(
                 MatchingItemsMiniGameDialog(
                     quest = quest,
                     heroLevel = hero.level.toInt(),
+                    isMusicMuted = !audioState.isZoneAudible(AmbientMusicZone.MINI_GAME),
+                    onToggleMusicMute = { onToggleZoneMute(AmbientMusicZone.MINI_GAME) },
                     onDismiss = { activeMiniGameQuest = null },
                     onCompleteQuest = { bonusGold, bonusAp ->
                         activeMiniGameQuest = null
@@ -1077,6 +1094,8 @@ fun TownAndProfessionsScreen(
                 HiddenObjectsMiniGameDialog(
                     quest = quest,
                     heroLevel = hero.level.toInt(),
+                    isMusicMuted = !audioState.isZoneAudible(AmbientMusicZone.MINI_GAME),
+                    onToggleMusicMute = { onToggleZoneMute(AmbientMusicZone.MINI_GAME) },
                     onDismiss = { activeMiniGameQuest = null },
                     onCompleteQuest = { bonusGold, bonusAp ->
                         activeMiniGameQuest = null

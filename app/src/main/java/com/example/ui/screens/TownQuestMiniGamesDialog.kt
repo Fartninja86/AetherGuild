@@ -32,6 +32,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Backpack
 import androidx.compose.material.icons.rounded.Book
@@ -109,6 +111,8 @@ private data class MatchCardModel(
 fun MatchingItemsMiniGameDialog(
     quest: GuildQuestTemplate,
     heroLevel: Int = 1,
+    isMusicMuted: Boolean = false,
+    onToggleMusicMute: () -> Unit = {},
     onDismiss: () -> Unit,
     onCompleteQuest: (bonusGold: Long, bonusAp: Long) -> Unit
 ) {
@@ -198,8 +202,17 @@ fun MatchingItemsMiniGameDialog(
                             color = AetherCyan
                         )
                     }
-                    IconButton(onClick = onDismiss, modifier = Modifier.testTag("close_match_minigame")) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Close mini-game")
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        IconButton(onClick = onToggleMusicMute, modifier = Modifier.testTag("match_minigame_mute_button")) {
+                            Icon(
+                                imageVector = if (isMusicMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+                                contentDescription = if (isMusicMuted) "Unmute mini-game music" else "Mute mini-game music",
+                                tint = if (isMusicMuted) MaterialTheme.colorScheme.onSurfaceVariant else AetherCyan
+                            )
+                        }
+                        IconButton(onClick = onDismiss, modifier = Modifier.testTag("close_match_minigame")) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Close mini-game")
+                        }
                     }
                 }
 
@@ -344,6 +357,8 @@ private data class HiddenTargetItem(
 fun HiddenObjectsMiniGameDialog(
     quest: GuildQuestTemplate,
     heroLevel: Int = 1,
+    isMusicMuted: Boolean = false,
+    onToggleMusicMute: () -> Unit = {},
     onDismiss: () -> Unit,
     onCompleteQuest: (bonusGold: Long, bonusAp: Long) -> Unit
 ) {
@@ -413,8 +428,17 @@ fun HiddenObjectsMiniGameDialog(
                             color = AetherCyan
                         )
                     }
-                    IconButton(onClick = onDismiss, modifier = Modifier.testTag("close_hidden_minigame")) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Close search")
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        IconButton(onClick = onToggleMusicMute, modifier = Modifier.testTag("hidden_minigame_mute_button")) {
+                            Icon(
+                                imageVector = if (isMusicMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+                                contentDescription = if (isMusicMuted) "Unmute mini-game music" else "Mute mini-game music",
+                                tint = if (isMusicMuted) MaterialTheme.colorScheme.onSurfaceVariant else AetherCyan
+                            )
+                        }
+                        IconButton(onClick = onDismiss, modifier = Modifier.testTag("close_hidden_minigame")) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Close search")
+                        }
                     }
                 }
 

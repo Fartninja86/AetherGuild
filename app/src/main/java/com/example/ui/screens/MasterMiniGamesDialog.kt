@@ -25,6 +25,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
@@ -91,6 +93,8 @@ data class MasterMiniGameResult(
 fun MasterMiniGameDialog(
     profession: ProfessionType,
     heroLevel: Int = 1,
+    isMusicMuted: Boolean = false,
+    onToggleMusicMute: () -> Unit = {},
     onDismiss: () -> Unit,
     onComplete: (MasterMiniGameResult) -> Unit
 ) {
@@ -136,8 +140,17 @@ fun MasterMiniGameDialog(
                             color = AetherCyan
                         )
                     }
-                    IconButton(onClick = onDismiss, modifier = Modifier.testTag("close_master_minigame")) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Close mini-game")
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        IconButton(onClick = onToggleMusicMute, modifier = Modifier.testTag("master_minigame_mute_button")) {
+                            Icon(
+                                imageVector = if (isMusicMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+                                contentDescription = if (isMusicMuted) "Unmute mini-game music" else "Mute mini-game music",
+                                tint = if (isMusicMuted) MaterialTheme.colorScheme.onSurfaceVariant else AetherCyan
+                            )
+                        }
+                        IconButton(onClick = onDismiss, modifier = Modifier.testTag("close_master_minigame")) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Close mini-game")
+                        }
                     }
                 }
 

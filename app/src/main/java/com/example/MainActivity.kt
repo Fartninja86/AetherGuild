@@ -80,7 +80,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Speed
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.audio.AmbientMusicPlayer
+import com.example.audio.AmbientMusicZone
 import com.example.data.AetherAiEngine
 import com.example.data.DevicePerformanceManager
 import com.example.data.GraphicsModePreference
@@ -253,6 +260,24 @@ private fun AetherguildRoot(
 
     val perfManager = remember(context) { DevicePerformanceManager(context) }
     val perfState by perfManager.state.collectAsStateWithLifecycle()
+    val musicPlayer = remember(context) { AmbientMusicPlayer(context) }
+    val audioState by musicPlayer.state.collectAsStateWithLifecycle()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, musicPlayer) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> musicPlayer.setAppForeground(true)
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> musicPlayer.setAppForeground(false)
+                else -> {}
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            musicPlayer.release()
+        }
+    }
+
     val aiPerfAdvisor = remember { AetherAiEngine() }
     LaunchedEffect(perfState.preference, perfState.aiEvaluated) {
         if (perfState.preference == GraphicsModePreference.AUTO && !perfState.aiEvaluated) {
@@ -356,6 +381,18 @@ private fun AetherguildRoot(
                     ?: creatures.firstOrNull()
                 var selectedTab by rememberSaveable { mutableStateOf(MainTab.TOWN) }
                 var characterHubTab by remember { mutableStateOf<CharacterHubTab?>(null) }
+                var inGuildHallOverlay by remember { mutableStateOf(false) }
+                var inMiniGameOverlay by remember { mutableStateOf(false) }
+
+                val currentMusicZone = when {
+                    selectedTab == MainTab.TOWN && inMiniGameOverlay -> AmbientMusicZone.MINI_GAME
+                    selectedTab == MainTab.TOWN && inGuildHallOverlay -> AmbientMusicZone.GUILD
+                    selectedTab == MainTab.DUNGEON -> AmbientMusicZone.DUNGEON
+                    else -> AmbientMusicZone.TOWN
+                }
+                LaunchedEffect(currentMusicZone) {
+                    musicPlayer.setZone(currentMusicZone)
+                }
 
                 val activeCombat = transient.activeCombat
                 if (activeCombat != null) {
@@ -575,6 +612,29 @@ private fun AetherguildRoot(
                                                     ),
                                                     modifier = Modifier.testTag("hud_toggle_lite_mode")
                                                 )
+                                                val zoneAudible = audioState.isZoneAudible(currentMusicZone)
+                                                AssistChip(
+                                                    onClick = { musicPlayer.toggleMuteForZoneOrMaster(currentMusicZone) },
+                                                    label = {
+                                                        Text(
+                                                            text = if (zoneAudible) "Music" else "Muted",
+                                                            style = MaterialTheme.typography.labelSmall
+                                                        )
+                                                    },
+                                                    leadingIcon = {
+                                                        Icon(
+                                                            imageVector = if (zoneAudible) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff,
+                                                            contentDescription = if (zoneAudible) "Mute ambient music" else "Unmute ambient music",
+                                                            modifier = Modifier.size(15.dp),
+                                                            tint = if (zoneAudible) GuildGold else MaterialTheme.colorScheme.onSurfaceVariant
+                                                        )
+                                                    },
+                                                    colors = AssistChipDefaults.assistChipColors(
+                                                        containerColor = ObsidianBg,
+                                                        labelColor = if (zoneAudible) GuildGold else MaterialTheme.colorScheme.onSurfaceVariant
+                                                    ),
+                                                    modifier = Modifier.testTag("hud_toggle_music_mute")
+                                                )
                                             }
                                         }
                                     }
@@ -590,6 +650,12 @@ private fun AetherguildRoot(
                                                 lastMasterNarration = transient.lastMasterNarration,
                                                 dynamicQuests = transient.dynamicQuests,
                                                 dynamicEvents = transient.dynamicEvents,
+                                                audioState = audioState,
+                                                onToggleZoneMute = { zone -> musicPlayer.toggleMuteForZoneOrMaster(zone) },
+                                                onActiveOverlayZoneChange = { inGuild, inMiniGame ->
+                                                    inGuildHallOverlay = inGuild
+                                                    inMiniGameOverlay = inMiniGame
+                                                },
                                                 onAdvanceDayPhase = { viewModel.advanceDayPhase(hero) },
                                                 onTalkToVillager = { bp, mem, msg ->
                                                     viewModel.talkToVillager(hero, bp, mem, msg)
@@ -647,6 +713,8 @@ private fun AetherguildRoot(
                                                 dungeon = transient.activeDungeon,
                                                 aiBusy = transient.aiBusy,
                                                 flavorLoadingRoomIds = transient.flavorLoadingRoomIds,
+                                                isMusicMuted = !audioState.isZoneAudible(AmbientMusicZone.DUNGEON),
+                                                onToggleMusicMute = { musicPlayer.toggleMuteForZoneOrMaster(AmbientMusicZone.DUNGEON) },
                                                 onEnterNewDungeon = { viewModel.enterNewDungeon(hero) },
                                                 onEnterHiddenDungeon = { template -> viewModel.enterHiddenDungeon(hero, template) },
                                                 onEnterQuestDungeon = { template -> viewModel.enterQuestUnlockedDungeon(hero, template) },
@@ -692,6 +760,9 @@ private fun AetherguildRoot(
                                 initialTab = initialHubTab,
                                 performanceState = perfState,
                                 onSetGraphicsPreference = { pref -> perfManager.setPreference(pref) },
+                                audioState = audioState,
+                                onToggleMasterMute = { musicPlayer.toggleMasterMute() },
+                                onToggleZoneMute = { zone -> musicPlayer.toggleZoneMute(zone) },
                                 onUpdateAppearance = { race, gender, seedCode ->
                                     viewModel.updateHeroAppearance(hero, race, gender, seedCode)
                                 },

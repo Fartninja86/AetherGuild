@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Explore
@@ -35,6 +37,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -79,6 +82,8 @@ fun MysteryDungeonScreen(
     dungeon: DungeonRunState?,
     aiBusy: Boolean,
     flavorLoadingRoomIds: Set<String> = emptySet(),
+    isMusicMuted: Boolean = false,
+    onToggleMusicMute: () -> Unit = {},
     onEnterNewDungeon: () -> Unit,
     onEnterHiddenDungeon: (HiddenDungeonTemplate) -> Unit,
     onEnterQuestDungeon: (QuestDungeonTemplate) -> Unit,
@@ -115,6 +120,24 @@ fun MysteryDungeonScreen(
                             Brush.verticalGradient(listOf(Color.Transparent, ObsidianBg.copy(alpha = 0.92f)))
                         )
                 )
+                Surface(
+                    color = ObsidianSurface.copy(alpha = 0.85f),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(10.dp)
+                ) {
+                    IconButton(
+                        onClick = onToggleMusicMute,
+                        modifier = Modifier.testTag("dungeon_music_mute_button")
+                    ) {
+                        Icon(
+                            imageVector = if (isMusicMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+                            contentDescription = if (isMusicMuted) "Unmute Dungeon music" else "Mute Dungeon music",
+                            tint = if (isMusicMuted) MaterialTheme.colorScheme.onSurfaceVariant else AetherCyan
+                        )
+                    }
+                }
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
@@ -592,14 +615,20 @@ private fun HandDesignedPuzzlePanel(
             Text(puzzle.title, style = MaterialTheme.typography.titleMedium, color = AetherCyan)
             Text(puzzle.rulesPrompt, style = MaterialTheme.typography.bodySmall)
 
-            puzzle.logicHints.forEach { hint ->
-                Text("• $hint", style = MaterialTheme.typography.bodySmall, color = GuildGold)
+            if (puzzle.kind != PuzzleKind.CIPHER_LOCK || puzzle.targetCode.size != 3) {
+                puzzle.logicHints.forEach { hint ->
+                    Text("• $hint", style = MaterialTheme.typography.bodySmall, color = GuildGold)
+                }
             }
 
             when (puzzle.kind) {
                 PuzzleKind.RUNE_SUM -> {
                     val currentSum = puzzle.plateValues.zip(puzzle.selectedPlates).sumOf { (v, on) -> if (on) v else 0 }
-                    Text("Current Sum: $currentSum / ${puzzle.targetSum}", style = MaterialTheme.typography.labelMedium, color = GuildGold)
+                    Text(
+                        text = "Current Sum: $currentSum / ${puzzle.targetSum}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (puzzle.solved) EmeraldSage else GuildGold
+                    )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -610,10 +639,12 @@ private fun HandDesignedPuzzlePanel(
                                 onClick = {
                                     if (!puzzle.solved) {
                                         val nextSelected = puzzle.selectedPlates.toMutableList()
+                                        while (nextSelected.size <= idx) nextSelected.add(false)
                                         nextSelected[idx] = !active
                                         onUpdate(puzzle.copy(selectedPlates = nextSelected))
                                     }
                                 },
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = if (active) GuildGold else ObsidianSurface,
                                     contentColor = if (active) ObsidianBg else MaterialTheme.colorScheme.onSurface
@@ -623,7 +654,7 @@ private fun HandDesignedPuzzlePanel(
                                     .height(48.dp)
                                     .testTag("puzzle_plate_$idx")
                             ) {
-                                Text("$value")
+                                Text("$value", maxLines = 1)
                             }
                         }
                     }
@@ -644,37 +675,130 @@ private fun HandDesignedPuzzlePanel(
                                         onUpdate(puzzle.copy(currentElements = updated))
                                     }
                                 },
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(48.dp)
                                     .testTag("puzzle_pillar_$idx")
                             ) {
-                                Text(el, style = MaterialTheme.typography.labelSmall)
+                                Text(el, style = MaterialTheme.typography.labelSmall, maxLines = 1)
                             }
                         }
                     }
                 }
 
                 PuzzleKind.CIPHER_LOCK -> {
+                    val code = if (puzzle.currentCode.size == 3) puzzle.currentCode else listOf(1, 1, 1)
+                    val target = puzzle.targetCode
+                    if (target.size == 3) {
+                        val eq1Current = code[0] + code[1]
+                        val eq1Target = target[0] + target[1]
+                        val eq1Ok = eq1Current == eq1Target
+
+                        val eq2Current = code[1] + code[2]
+                        val eq2Target = target[1] + target[2]
+                        val eq2Ok = eq2Current == eq2Target
+
+                        val eq3Ok = code[2] == target[2]
+
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = "${if (eq1Ok) "✓" else "•"} Dial 1 + Dial 2 = $eq1Current (Target: $eq1Target)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (eq1Ok) EmeraldSage else GuildGold
+                            )
+                            Text(
+                                text = "${if (eq2Ok) "✓" else "•"} Dial 2 + Dial 3 = $eq2Current (Target: $eq2Target)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (eq2Ok) EmeraldSage else GuildGold
+                            )
+                            Text(
+                                text = "${if (eq3Ok) "✓" else "•"} Dial 3 = ${code[2]} (Target: ${target[2]}, ${if (target[2] % 2 == 0) "even" else "odd"})",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (eq3Ok) EmeraldSage else GuildGold
+                            )
+                        }
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        puzzle.currentCode.forEachIndexed { idx, digit ->
-                            OutlinedButton(
-                                onClick = {
-                                    if (!puzzle.solved) {
-                                        val updated = puzzle.currentCode.toMutableList()
-                                        updated[idx] = (digit % 6) + 1
-                                        onUpdate(puzzle.copy(currentCode = updated))
-                                    }
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .testTag("puzzle_dial_$idx")
+                        code.forEachIndexed { idx, digit ->
+                            Surface(
+                                color = ObsidianSurface,
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, if (puzzle.solved) EmeraldSage else ObsidianOutline),
+                                modifier = Modifier.weight(1f)
                             ) {
-                                Text("Dial ${idx + 1}: $digit", style = MaterialTheme.typography.labelSmall)
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier.padding(vertical = 6.dp, horizontal = 4.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = "Dial ${idx + 1}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    OutlinedButton(
+                                        onClick = {
+                                            if (!puzzle.solved) {
+                                                val updated = code.toMutableList()
+                                                updated[idx] = (digit % 6) + 1
+                                                onUpdate(puzzle.copy(currentCode = updated))
+                                            }
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(48.dp)
+                                            .testTag("puzzle_dial_$idx")
+                                    ) {
+                                        Text(
+                                            text = "$digit",
+                                            style = MaterialTheme.typography.titleLarge,
+                                            color = if (puzzle.solved) EmeraldSage else GuildGold
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                if (!puzzle.solved) {
+                                                    val updated = code.toMutableList()
+                                                    updated[idx] = if (digit <= 1) 6 else digit - 1
+                                                    onUpdate(puzzle.copy(currentCode = updated))
+                                                }
+                                            },
+                                            contentPadding = PaddingValues(0.dp),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(48.dp)
+                                                .testTag("puzzle_dial_dec_$idx")
+                                        ) {
+                                            Text("-", style = MaterialTheme.typography.titleMedium)
+                                        }
+                                        OutlinedButton(
+                                            onClick = {
+                                                if (!puzzle.solved) {
+                                                    val updated = code.toMutableList()
+                                                    updated[idx] = (digit % 6) + 1
+                                                    onUpdate(puzzle.copy(currentCode = updated))
+                                                }
+                                            },
+                                            contentPadding = PaddingValues(0.dp),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(48.dp)
+                                                .testTag("puzzle_dial_inc_$idx")
+                                        ) {
+                                            Text("+", style = MaterialTheme.typography.titleMedium)
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -682,7 +806,7 @@ private fun HandDesignedPuzzlePanel(
             }
 
             if (puzzle.solved) {
-                Text("Mechanism Unlocked!", style = MaterialTheme.typography.labelLarge, color = EmeraldSage)
+                Text("Mechanism Unlocked! (+55G, +20 AP, +1 Mana Sphere)", style = MaterialTheme.typography.labelLarge, color = EmeraldSage)
             }
         }
     }
