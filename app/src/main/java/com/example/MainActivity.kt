@@ -1,0 +1,464 @@
+package com.example
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Hub
+import androidx.compose.material.icons.rounded.LocationCity
+import androidx.compose.material.icons.rounded.Pets
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import androidx.credentials.CredentialManager
+import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.data.AetherAiEngine
+import com.example.data.RpgRepository
+import com.example.data.configureAppCheck
+import com.example.model.UiState
+import com.example.ui.auth.AuthScreen
+import com.example.ui.auth.HeroCreationScreen
+import com.example.ui.auth.signOut
+import com.example.ui.screens.ActionCombatOverlay
+import com.example.ui.screens.CreatureSanctuaryScreen
+import com.example.ui.screens.MysteryDungeonScreen
+import com.example.ui.screens.RivalArenaScreen
+import com.example.ui.screens.SphereGridScreen
+import com.example.ui.screens.TownAndProfessionsScreen
+import com.example.ui.theme.AetherCyan
+import com.example.ui.theme.AetherguildTheme
+import com.example.ui.theme.EmberCoral
+import com.example.ui.theme.EmeraldSage
+import com.example.ui.theme.GuildGold
+import com.example.ui.theme.ObsidianBg
+import com.example.ui.theme.ObsidianOutline
+import com.example.ui.theme.ObsidianSurface
+import com.example.ui.viewmodel.RpgViewModel
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestore
+
+private enum class MainTab(val label: String, val icon: ImageVector) {
+    TOWN("Town", Icons.Rounded.LocationCity),
+    SPHERE_GRID("Grid", Icons.Rounded.Hub),
+    DUNGEON("Dungeon", Icons.Rounded.Explore),
+    ARENA("Arena", Icons.Rounded.EmojiEvents),
+    CREATURES("Beasts", Icons.Rounded.Pets)
+}
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        // STEP 1: Configure App Check with launch intent before UI or ViewModels
+        configureAppCheck(this, intent)
+
+        enableEdgeToEdge()
+        setContent {
+            AetherguildTheme {
+                AppContent()
+            }
+        }
+    }
+}
+
+@Composable
+fun AppContent() {
+    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+
+    DisposableEffect(Unit) {
+        val listener = FirebaseAuth.AuthStateListener { auth ->
+            currentUser = auth.currentUser
+        }
+        Firebase.auth.addAuthStateListener(listener)
+        onDispose { Firebase.auth.removeAuthStateListener(listener) }
+    }
+
+    val user = currentUser
+    if (user == null) {
+        AuthScreen(onAuthSuccess = { currentUser = Firebase.auth.currentUser })
+    } else {
+        key(user.uid) {
+            AetherguildRoot(currentUserId = user.uid)
+        }
+    }
+}
+
+@Composable
+private fun AetherguildRoot(currentUserId: String) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+
+    val viewModel: RpgViewModel = viewModel(
+        key = currentUserId,
+        factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY]) {
+                    "APPLICATION_KEY missing from CreationExtras"
+                }
+                val databaseId = app.getString(R.string.firestore_database_id)
+                val db = FirebaseFirestore.getInstance(databaseId)
+                RpgViewModel(
+                    repository = RpgRepository(db),
+                    aiEngine = AetherAiEngine(),
+                    currentUserId = currentUserId
+                )
+            }
+        }
+    )
+
+    val heroState by viewModel.heroState.collectAsStateWithLifecycle()
+    val villagers by viewModel.villagersState.collectAsStateWithLifecycle()
+    val creatures by viewModel.creaturesState.collectAsStateWithLifecycle()
+    val journal by viewModel.journalState.collectAsStateWithLifecycle()
+    val transient by viewModel.transient.collectAsStateWithLifecycle()
+
+    val snackbarHostState = remember { SnackbarHostState() }
+    LaunchedEffect(transient.bannerMessage, transient.errorMessage) {
+        val msg = transient.errorMessage ?: transient.bannerMessage
+        if (msg != null) {
+            snackbarHostState.showSnackbar(msg)
+            viewModel.clearMessages()
+        }
+    }
+
+    when (val state = heroState) {
+        UiState.Loading -> {
+            Scaffold(containerColor = ObsidianBg) { padding ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(padding),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        CircularProgressIndicator(color = GuildGold)
+                        Text("Loading Aetherguild Chronicle...", style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+        }
+
+        is UiState.Error -> {
+            Scaffold(containerColor = ObsidianBg) { padding ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(padding)
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text("Unable to load chronicle", style = MaterialTheme.typography.titleLarge, color = EmberCoral)
+                        Text(state.message, style = MaterialTheme.typography.bodyMedium)
+                        Button(onClick = { signOut(credentialManager, scope) }) {
+                            Text("Sign Out")
+                        }
+                    }
+                }
+            }
+        }
+
+        is UiState.Success -> {
+            val hero = state.data
+            if (hero == null) {
+                HeroCreationScreen(
+                    isBusy = transient.aiBusy,
+                    statusMessage = transient.aiStatusMessage,
+                    errorMessage = transient.errorMessage,
+                    onCreateHero = { name, heroClass -> viewModel.createHero(name, heroClass) }
+                )
+            } else {
+                val activeCreature = creatures.firstOrNull { it.id == hero.activeCreatureId }
+                    ?: creatures.firstOrNull()
+
+                val activeCombat = transient.activeCombat
+                if (activeCombat != null) {
+                    ActionCombatOverlay(
+                        session = activeCombat,
+                        hero = hero,
+                        activeCreature = activeCreature,
+                        onCancelRetreat = { viewModel.cancelActiveCombat() },
+                        onCombatFinished = { victory, remHp, maxHp, potionsUsed ->
+                            viewModel.finishActiveCombat(hero, activeCreature, victory, remHp, maxHp, potionsUsed)
+                        }
+                    )
+                } else {
+                    var selectedTab by remember { mutableStateOf(MainTab.TOWN) }
+
+                    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                        val useRail = maxWidth >= 680.dp
+
+                        Scaffold(
+                            containerColor = ObsidianBg,
+                            contentWindowInsets = WindowInsets.safeDrawing,
+                            snackbarHost = {
+                                SnackbarHost(hostState = snackbarHostState) { data ->
+                                    Snackbar(
+                                        snackbarData = data,
+                                        containerColor = ObsidianSurface,
+                                        contentColor = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            },
+                            bottomBar = {
+                                if (!useRail) {
+                                    NavigationBar(
+                                        containerColor = ObsidianSurface,
+                                        windowInsets = WindowInsets.navigationBars
+                                    ) {
+                                        MainTab.entries.forEach { tab ->
+                                            NavigationBarItem(
+                                                selected = selectedTab == tab,
+                                                onClick = { selectedTab = tab },
+                                                icon = { Icon(tab.icon, contentDescription = tab.label) },
+                                                label = { Text(tab.label, style = MaterialTheme.typography.labelSmall) },
+                                                modifier = Modifier.testTag("nav_${tab.name.lowercase()}")
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        ) { innerPadding ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(innerPadding)
+                            ) {
+                                if (useRail) {
+                                    NavigationRail(
+                                        containerColor = ObsidianSurface,
+                                        modifier = Modifier.fillMaxHeight()
+                                    ) {
+                                        Spacer(Modifier.height(12.dp))
+                                        MainTab.entries.forEach { tab ->
+                                            NavigationRailItem(
+                                                selected = selectedTab == tab,
+                                                onClick = { selectedTab = tab },
+                                                icon = { Icon(tab.icon, contentDescription = tab.label) },
+                                                label = { Text(tab.label) },
+                                                modifier = Modifier.testTag("rail_${tab.name.lowercase()}")
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Column(modifier = Modifier.weight(1f).fillMaxSize()) {
+                                    // Top Hero HUD Bar
+                                    Surface(
+                                        color = ObsidianSurface,
+                                        border = BorderStroke(1.dp, ObsidianOutline),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "${hero.heroName} • Lv.${hero.level} ${hero.heroClassEnum().displayName}",
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    color = GuildGold
+                                                )
+                                                Text(
+                                                    text = "${hero.gold}G • S.Lv ${hero.sphereLevels} • Elixirs ${hero.potionsCount}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = AetherCyan
+                                                )
+                                            }
+                                            if (transient.aiBusy) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    modifier = Modifier.padding(end = 8.dp)
+                                                ) {
+                                                    CircularProgressIndicator(
+                                                        modifier = Modifier.size(16.dp),
+                                                        strokeWidth = 2.dp,
+                                                        color = AetherCyan
+                                                    )
+                                                    Text("AI", style = MaterialTheme.typography.labelSmall, color = AetherCyan)
+                                                }
+                                            }
+                                            IconButton(
+                                                onClick = { signOut(credentialManager, scope) },
+                                                modifier = Modifier.testTag("sign_out_button")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.AutoMirrored.Rounded.Logout,
+                                                    contentDescription = "Sign out",
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                                        when (selectedTab) {
+                                            MainTab.TOWN -> TownAndProfessionsScreen(
+                                                hero = hero,
+                                                villagers = villagers,
+                                                journal = journal,
+                                                activeCreature = activeCreature,
+                                                aiBusy = transient.aiBusy,
+                                                lastMasterNarration = transient.lastMasterNarration,
+                                                onAdvanceDayPhase = { viewModel.advanceDayPhase(hero) },
+                                                onTalkToVillager = { bp, mem, msg ->
+                                                    viewModel.talkToVillager(hero, bp, mem, msg)
+                                                },
+                                                onCompleteWatchMaster = { prof, hits ->
+                                                    viewModel.completeWatchMaster(hero, prof, hits)
+                                                },
+                                                onTrainWithTrainer = { prof ->
+                                                    viewModel.trainWithTrainer(hero, prof)
+                                                },
+                                                onCraftRecipe = { recipe ->
+                                                    viewModel.craftRecipe(hero, recipe, activeCreature)
+                                                }
+                                            )
+
+                                            MainTab.SPHERE_GRID -> SphereGridScreen(
+                                                hero = hero,
+                                                activeCreature = activeCreature,
+                                                onConvertAp = { viewModel.convertApToSphereLevel(hero) },
+                                                onMoveToNode = { node -> viewModel.moveCursorToNode(hero, node) },
+                                                onUnlockActiveNode = { viewModel.unlockActiveNode(hero) }
+                                            )
+
+                                            MainTab.DUNGEON -> MysteryDungeonScreen(
+                                                hero = hero,
+                                                dungeon = transient.activeDungeon,
+                                                aiBusy = transient.aiBusy,
+                                                onEnterNewDungeon = { viewModel.enterNewDungeon(hero) },
+                                                onMoveToRoom = { roomId -> viewModel.moveToDungeonRoom(roomId) },
+                                                onUpdatePuzzle = { roomId, puzzle ->
+                                                    viewModel.updatePuzzleInteraction(hero, roomId, puzzle)
+                                                },
+                                                onClaimTreasure = { roomId -> viewModel.claimDungeonTreasure(hero, roomId) },
+                                                onClearShrine = { roomId -> viewModel.clearClueShrine(roomId) },
+                                                onBondWildCreature = { roomId ->
+                                                    viewModel.bondWildDungeonCreature(hero, roomId)
+                                                },
+                                                onStartCombat = { room -> viewModel.startDungeonCombat(room) }
+                                            )
+
+                                            MainTab.ARENA -> RivalArenaScreen(
+                                                hero = hero,
+                                                rivalIntros = transient.rivalIntros,
+                                                aiBusy = transient.aiBusy,
+                                                onScoutRival = { rival -> viewModel.prepareRivalIntro(hero, rival) },
+                                                onStartDuel = { rival -> viewModel.startArenaDuel(rival) }
+                                            )
+
+                                            MainTab.CREATURES -> CreatureSanctuaryScreen(
+                                                hero = hero,
+                                                creatures = creatures,
+                                                aiBusy = transient.aiBusy,
+                                                onSetActiveCreature = { id -> viewModel.setActiveCreature(id) },
+                                                onBondWithCreature = { creature -> viewModel.bondWithCreature(hero, creature) },
+                                                onSummonCreature = { viewModel.summonSanctuaryCreature(hero) }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // AI Game Master Post-Combat Narration Modal
+                        transient.lastCombatNarration?.let { narration ->
+                            AlertDialog(
+                                onDismissRequest = { viewModel.clearLastCombatNarration() },
+                                containerColor = ObsidianSurface,
+                                shape = RoundedCornerShape(22.dp),
+                                icon = {
+                                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = GuildGold)
+                                },
+                                title = {
+                                    Text("AI Game Master Chronicle", color = GuildGold)
+                                },
+                                text = {
+                                    Text(narration, style = MaterialTheme.typography.bodyMedium)
+                                },
+                                confirmButton = {
+                                    Button(
+                                        onClick = { viewModel.clearLastCombatNarration() },
+                                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldSage, contentColor = ObsidianBg)
+                                    ) {
+                                        Text("Continue")
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

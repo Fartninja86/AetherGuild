@@ -1,0 +1,385 @@
+package com.example.data
+
+import android.content.Context
+import com.example.R
+import com.example.model.AdventureLogEntry
+import com.example.model.AetherCreature
+import com.example.model.HeroClass
+import com.example.model.HeroProfile
+import com.example.model.LogCategory
+import com.example.model.TownDayPhase
+import com.example.model.VillagerMemory
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.snapshots
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.tasks.await
+
+class RpgRepository(
+    private val db: FirebaseFirestore,
+    private val auth: FirebaseAuth = Firebase.auth
+) {
+    constructor(context: Context) : this(
+        FirebaseFirestore.getInstance(
+            context.applicationContext.getString(R.string.firestore_database_id)
+        )
+    )
+
+    private fun requireUserId(): String {
+        return auth.currentUser?.uid
+            ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
+    }
+
+    fun observeHeroProfile(userId: String): Flow<HeroProfile?> = flow {
+        val uid = requireUserId()
+        check(uid == userId) { "Signed-in user mismatch" }
+        val path = "users/$uid"
+        emitAll(
+            db.collection("users").document(uid)
+                .snapshots()
+                .map { snapshot ->
+                    if (snapshot.exists()) {
+                        snapshot.toObject(HeroProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    } else null
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val exceptionToLog = firestoreError ?: (error as? Exception)
+                    if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+                        handleFirestoreError(exceptionToLog, OperationType.GET, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    fun observeVillagers(userId: String): Flow<List<VillagerMemory>> = flow {
+        val uid = requireUserId()
+        check(uid == userId) { "Signed-in user mismatch" }
+        val path = "users/$uid/villagers"
+        emitAll(
+            db.collection("users").document(uid).collection("villagers")
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(VillagerMemory::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val exceptionToLog = firestoreError ?: (error as? Exception)
+                    if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    fun observeCreatures(userId: String): Flow<List<AetherCreature>> = flow {
+        val uid = requireUserId()
+        check(uid == userId) { "Signed-in user mismatch" }
+        val path = "users/$uid/creatures"
+        emitAll(
+            db.collection("users").document(uid).collection("creatures")
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(AetherCreature::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val exceptionToLog = firestoreError ?: (error as? Exception)
+                    if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    fun observeJournal(userId: String): Flow<List<AdventureLogEntry>> = flow {
+        val uid = requireUserId()
+        check(uid == userId) { "Signed-in user mismatch" }
+        val path = "users/$uid/journal"
+        emitAll(
+            db.collection("users").document(uid).collection("journal")
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .limit(25)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(AdventureLogEntry::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val exceptionToLog = firestoreError ?: (error as? Exception)
+                    if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    suspend fun createInitialHero(
+        heroName: String,
+        heroClass: HeroClass,
+        starterCreature: AetherCreature
+    ): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+        return try {
+            val uid = requireUserId()
+            val cleanName = heroName.trim().take(32).ifBlank { "Aldric" }
+            val userDoc = db.collection("users").document(uid)
+            val creatureDoc = userDoc.collection("creatures").document()
+            docPath = userDoc.path
+
+            val batch = db.batch()
+            val creaturePayload = mapOf(
+                "userId" to uid,
+                "speciesId" to starterCreature.speciesId,
+                "customName" to starterCreature.customName.take(40),
+                "epithet" to starterCreature.epithet.take(60),
+                "element" to starterCreature.element,
+                "lore" to starterCreature.lore.take(600),
+                "personality" to starterCreature.personality.take(100),
+                "level" to starterCreature.level.coerceIn(1L, 99L),
+                "bond" to starterCreature.bond.coerceIn(0L, 100L),
+                "baseAtk" to starterCreature.baseAtk.coerceIn(1L, 999L),
+                "baseDef" to starterCreature.baseDef.coerceIn(1L, 999L),
+                "baseSpd" to starterCreature.baseSpd.coerceIn(1L, 999L),
+                "abilityName" to starterCreature.abilityName.take(50),
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            batch.set(creatureDoc, creaturePayload)
+
+            val heroPayload = mapOf(
+                "userId" to uid,
+                "heroName" to cleanName,
+                "heroClass" to heroClass.name,
+                "level" to 1L,
+                "xp" to 0L,
+                "ap" to 15L,
+                "sphereLevels" to 2L,
+                "gold" to 140L,
+                "powerSpheres" to 3L,
+                "manaSpheres" to 2L,
+                "abilitySpheres" to 1L,
+                "keySpheres" to 1L,
+                "activeNodeId" to heroClass.startNodeId,
+                "unlockedNodeIds" to listOf(heroClass.startNodeId),
+                "townTier" to 1L,
+                "townDayPhase" to TownDayPhase.MORNING.name,
+                "dungeonsCleared" to 0L,
+                "arenaRating" to 1000L,
+                "arenaWins" to 0L,
+                "activeCreatureId" to creatureDoc.id,
+                "blacksmithXp" to 0L,
+                "alchemyXp" to 0L,
+                "runeXp" to 0L,
+                "tamingXp" to 0L,
+                "potionsCount" to 3L,
+                "weaponTier" to 1L,
+                "charmTier" to 1L,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            batch.set(userDoc, heroPayload)
+
+            val logDoc = userDoc.collection("journal").document()
+            batch.set(
+                logDoc,
+                mapOf(
+                    "userId" to uid,
+                    "category" to LogCategory.TOWN.name,
+                    "title" to "$cleanName arrived in Oakhaven",
+                    "narration" to "Taking up the mantle of ${heroClass.displayName} alongside ${starterCreature.customName}, you entered the Guildhall.",
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateHeroFields(fields: Map<String, Any>): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+        return try {
+            val uid = requireUserId()
+            val userDoc = db.collection("users").document(uid)
+            docPath = userDoc.path
+            val payload = fields.toMutableMap().apply {
+                remove("userId")
+                remove("createdAt")
+                put("updatedAt", FieldValue.serverTimestamp())
+            }
+            userDoc.update(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun upsertVillagerMemory(
+        villagerId: String,
+        villagerName: String,
+        role: String,
+        affinity: Long,
+        lastChoiceSummary: String,
+        memoryNotes: List<String>,
+        lastDialogue: String,
+        exists: Boolean
+    ): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/villagers/$villagerId"
+        return try {
+            val uid = requireUserId()
+            require(villagerId.isNotBlank()) { "Villager ID cannot be blank" }
+            val docRef = db.collection("users").document(uid).collection("villagers").document(villagerId)
+            docPath = docRef.path
+            val boundedNotes = memoryNotes.takeLast(20).map { it.take(160) }
+            if (exists) {
+                docRef.update(
+                    mapOf(
+                        "villagerName" to villagerName.take(50),
+                        "role" to role.take(60),
+                        "affinity" to affinity.coerceIn(0L, 100L),
+                        "lastChoiceSummary" to lastChoiceSummary.take(300),
+                        "memoryNotes" to boundedNotes,
+                        "lastDialogue" to lastDialogue.take(600),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                docRef.set(
+                    mapOf(
+                        "userId" to uid,
+                        "villagerName" to villagerName.take(50),
+                        "role" to role.take(60),
+                        "affinity" to affinity.coerceIn(0L, 100L),
+                        "lastChoiceSummary" to lastChoiceSummary.take(300),
+                        "memoryNotes" to boundedNotes,
+                        "lastDialogue" to lastDialogue.take(600),
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, if (exists) OperationType.UPDATE else OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun addCreature(creature: AetherCreature): Result<String> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/creatures"
+        return try {
+            val uid = requireUserId()
+            val docRef = db.collection("users").document(uid).collection("creatures").document()
+            docPath = docRef.path
+            docRef.set(
+                mapOf(
+                    "userId" to uid,
+                    "speciesId" to creature.speciesId.take(40),
+                    "customName" to creature.customName.take(40),
+                    "epithet" to creature.epithet.take(60),
+                    "element" to creature.element,
+                    "lore" to creature.lore.take(600),
+                    "personality" to creature.personality.take(100),
+                    "level" to creature.level.coerceIn(1L, 99L),
+                    "bond" to creature.bond.coerceIn(0L, 100L),
+                    "baseAtk" to creature.baseAtk.coerceIn(1L, 999L),
+                    "baseDef" to creature.baseDef.coerceIn(1L, 999L),
+                    "baseSpd" to creature.baseSpd.coerceIn(1L, 999L),
+                    "abilityName" to creature.abilityName.take(50),
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(docRef.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateCreature(creatureId: String, fields: Map<String, Any>): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/creatures/$creatureId"
+        return try {
+            val uid = requireUserId()
+            val docRef = db.collection("users").document(uid).collection("creatures").document(creatureId)
+            docPath = docRef.path
+            val payload = fields.toMutableMap().apply {
+                remove("userId")
+                remove("createdAt")
+                put("updatedAt", FieldValue.serverTimestamp())
+            }
+            docRef.update(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun addJournalEntry(category: LogCategory, title: String, narration: String): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/journal"
+        return try {
+            val uid = requireUserId()
+            val docRef = db.collection("users").document(uid).collection("journal").document()
+            docPath = docRef.path
+            docRef.set(
+                mapOf(
+                    "userId" to uid,
+                    "category" to category.name,
+                    "title" to title.take(80),
+                    "narration" to narration.take(800),
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+}

@@ -1,0 +1,291 @@
+package com.example.model
+
+import kotlin.random.Random
+
+enum class DungeonRoomType(val label: String) {
+    ENTRANCE("Sanctum Threshold"),
+    CLUE_SHRINE("Whispering Shrine"),
+    PUZZLE_CHAMBER("Runic Mechanism"),
+    SKIRMISH("Guardian Chamber"),
+    TREASURE("Relic Vault"),
+    CREATURE_DEN("Wild Spirit Hollow"),
+    BOSS_STAIRS("Apex Sanctum Gate")
+}
+
+enum class PuzzleKind {
+    RUNE_SUM,        // Toggle 4 runic plates (values) to hit exact target sum
+    ELEMENT_PILLARS, // Rotate 3 pillars to match target elemental order
+    CIPHER_LOCK      // Deduce 3-digit runic code from logic clues
+}
+
+data class DungeonPuzzle(
+    val kind: PuzzleKind,
+    val title: String,
+    val rulesPrompt: String,
+    val plateValues: List<Int> = emptyList(),       // For RUNE_SUM
+    val targetSum: Int = 0,                         // For RUNE_SUM
+    val selectedPlates: List<Boolean> = emptyList(),
+    val targetElements: List<String> = emptyList(), // For ELEMENT_PILLARS
+    val currentElements: List<String> = emptyList(),
+    val targetCode: List<Int> = emptyList(),        // For CIPHER_LOCK
+    val currentCode: List<Int> = emptyList(),
+    val logicHints: List<String> = emptyList(),
+    val solved: Boolean = false
+) {
+    fun checkSolved(): Boolean = when (kind) {
+        PuzzleKind.RUNE_SUM -> {
+            val sum = plateValues.zip(selectedPlates).sumOf { (value, on) -> if (on) value else 0 }
+            sum == targetSum && selectedPlates.any { it }
+        }
+        PuzzleKind.ELEMENT_PILLARS -> currentElements == targetElements
+        PuzzleKind.CIPHER_LOCK -> currentCode == targetCode
+    }
+
+    fun solutionSummaryForAi(): String = when (kind) {
+        PuzzleKind.RUNE_SUM -> "Target sum is $targetSum using plates ${plateValues.joinToString(", ")}."
+        PuzzleKind.ELEMENT_PILLARS -> "Pillar sequence is ${targetElements.joinToString(" -> ")}."
+        PuzzleKind.CIPHER_LOCK -> "Code digits sum to ${targetCode.sum()}, hints: ${logicHints.joinToString("; ")}"
+    }
+}
+
+data class DungeonRoom(
+    val id: String,
+    val row: Int,
+    val col: Int,
+    val type: DungeonRoomType,
+    val visited: Boolean = false,
+    val cleared: Boolean = false,
+    val connectedTo: List<String> = emptyList(),
+    val roomDescription: String = "",
+    val aiClueText: String = "",
+    val puzzle: DungeonPuzzle? = null,
+    val enemyName: String = "",
+    val enemyHp: Int = 0,
+    val enemyAtk: Int = 0,
+    val enemyDef: Int = 0,
+    val wildSpeciesId: String? = null
+)
+
+data class DungeonRunState(
+    val runId: String,
+    val floorNumber: Int,
+    val themeName: String,
+    val gridSize: Int = 4,
+    val currentRoomId: String,
+    val rooms: Map<String, DungeonRoom>,
+    val collectedClues: List<String> = emptyList(),
+    val runGoldEarned: Int = 0,
+    val runApEarned: Int = 0,
+    val floorCompleted: Boolean = false
+)
+
+object MysteryDungeonGenerator {
+    private val themes = listOf(
+        "Vault of Shifting Amber",
+        "Moonwell Mirror Labyrinth",
+        "Sunken Clockwork Reliquary",
+        "Frost-Etched Prism Hollow",
+        "Verdant Obelisk Depths"
+    )
+
+    private val elementChoices = listOf("Ember", "Tide", "Gale", "Stone")
+
+    fun generateRun(floorNumber: Int, seed: Long = System.currentTimeMillis()): DungeonRunState {
+        val rng = Random(seed)
+        val gridSize = 4
+        val theme = themes[rng.nextInt(themes.size)]
+
+        // Build a randomized spanning tree + 2 extra loops on a 4x4 grid so every run has a new layout
+        fun idOf(r: Int, c: Int) = "r_${r}_${c}"
+
+        val adjacency = mutableMapOf<String, MutableSet<String>>()
+        for (r in 0 until gridSize) {
+            for (c in 0 until gridSize) {
+                adjacency[idOf(r, c)] = mutableSetOf()
+            }
+        }
+
+        val visited = mutableSetOf<Pair<Int, Int>>()
+        val stack = ArrayDeque<Pair<Int, Int>>()
+        val start = 0 to 0
+        visited.add(start)
+        stack.addLast(start)
+
+        while (stack.isNotEmpty()) {
+            val (r, c) = stack.last()
+            val neighbors = listOf(r - 1 to c, r + 1 to c, r to c - 1, r to c + 1)
+                .filter { (nr, nc) -> nr in 0 until gridSize && nc in 0 until gridSize && (nr to nc) !in visited }
+            if (neighbors.isEmpty()) {
+                stack.removeLast()
+            } else {
+                val next = neighbors[rng.nextInt(neighbors.size)]
+                adjacency[idOf(r, c)]?.add(idOf(next.first, next.second))
+                adjacency[idOf(next.first, next.second)]?.add(idOf(r, c))
+                visited.add(next)
+                stack.addLast(next)
+            }
+        }
+
+        // Add 2 extra random corridors for exploration choices
+        repeat(2) {
+            val r = rng.nextInt(gridSize - 1)
+            val c = rng.nextInt(gridSize - 1)
+            val target = if (rng.nextBoolean()) r + 1 to c else r to c + 1
+            adjacency[idOf(r, c)]?.add(idOf(target.first, target.second))
+            adjacency[idOf(target.first, target.second)]?.add(idOf(r, c))
+        }
+
+        // Assign room types dynamically on every entry
+        val allCoords = (0 until gridSize).flatMap { r -> (0 until gridSize).map { c -> r to c } }
+        val bossCoord = allCoords.filter { it != 0 to 0 && (it.first + it.second) >= 4 }.random(rng)
+        val remaining = allCoords.filter { it != 0 to 0 && it != bossCoord }.shuffled(rng)
+
+        val typeByCoord = mutableMapOf<Pair<Int, Int>, DungeonRoomType>()
+        typeByCoord[0 to 0] = DungeonRoomType.ENTRANCE
+        typeByCoord[bossCoord] = DungeonRoomType.BOSS_STAIRS
+
+        val pool = listOf(
+            DungeonRoomType.PUZZLE_CHAMBER,
+            DungeonRoomType.PUZZLE_CHAMBER,
+            DungeonRoomType.CLUE_SHRINE,
+            DungeonRoomType.CLUE_SHRINE,
+            DungeonRoomType.SKIRMISH,
+            DungeonRoomType.SKIRMISH,
+            DungeonRoomType.SKIRMISH,
+            DungeonRoomType.TREASURE,
+            DungeonRoomType.TREASURE,
+            DungeonRoomType.CREATURE_DEN
+        )
+        remaining.forEachIndexed { idx, coord ->
+            typeByCoord[coord] = pool.getOrElse(idx) {
+                if (idx % 2 == 0) DungeonRoomType.SKIRMISH else DungeonRoomType.CLUE_SHRINE
+            }
+        }
+
+        val speciesPool = GameWorldCatalog.creatureSpecies
+        val rooms = allCoords.associate { coord ->
+            val id = idOf(coord.first, coord.second)
+            val type = typeByCoord[coord] ?: DungeonRoomType.CLUE_SHRINE
+            val scaleHp = 110 + floorNumber * 35
+            val scaleAtk = 11 + floorNumber * 3
+            val room = when (type) {
+                DungeonRoomType.ENTRANCE -> DungeonRoom(
+                    id = id, row = coord.first, col = coord.second, type = type,
+                    visited = true, cleared = true,
+                    connectedTo = adjacency[id]?.toList().orEmpty(),
+                    roomDescription = "You step through the shifting threshold of the $theme (Floor $floorNumber)."
+                )
+                DungeonRoomType.PUZZLE_CHAMBER -> DungeonRoom(
+                    id = id, row = coord.first, col = coord.second, type = type,
+                    connectedTo = adjacency[id]?.toList().orEmpty(),
+                    puzzle = buildPuzzle(rng, floorNumber),
+                    roomDescription = "Ancient mechanisms hum across the flagstones, awaiting a keen mind."
+                )
+                DungeonRoomType.CLUE_SHRINE -> DungeonRoom(
+                    id = id, row = coord.first, col = coord.second, type = type,
+                    connectedTo = adjacency[id]?.toList().orEmpty(),
+                    roomDescription = "A glowing pedestal holds carved fragments left by earlier Guild explorers."
+                )
+                DungeonRoomType.SKIRMISH -> {
+                    val foeNames = listOf("Runebound Sentinel", "Hollow Stalker", "Prism Construct", "Ember Gargoyle")
+                    DungeonRoom(
+                        id = id, row = coord.first, col = coord.second, type = type,
+                        connectedTo = adjacency[id]?.toList().orEmpty(),
+                        enemyName = foeNames[rng.nextInt(foeNames.size)],
+                        enemyHp = scaleHp,
+                        enemyAtk = scaleAtk,
+                        enemyDef = 6 + floorNumber * 2,
+                        roomDescription = "A sanctum guardian awakens as your lantern cuts through the mist."
+                    )
+                }
+                DungeonRoomType.TREASURE -> DungeonRoom(
+                    id = id, row = coord.first, col = coord.second, type = type,
+                    connectedTo = adjacency[id]?.toList().orEmpty(),
+                    roomDescription = "A gilded coffer rests inside a ring of dormant ward-stones."
+                )
+                DungeonRoomType.CREATURE_DEN -> {
+                    val wild = speciesPool[rng.nextInt(speciesPool.size)]
+                    DungeonRoom(
+                        id = id, row = coord.first, col = coord.second, type = type,
+                        connectedTo = adjacency[id]?.toList().orEmpty(),
+                        wildSpeciesId = wild.id,
+                        roomDescription = "A curious wild ${wild.archetypeName} peers at you from luminous moss."
+                    )
+                }
+                DungeonRoomType.BOSS_STAIRS -> DungeonRoom(
+                    id = id, row = coord.first, col = coord.second, type = type,
+                    connectedTo = adjacency[id]?.toList().orEmpty(),
+                    enemyName = "Warden of Floor $floorNumber",
+                    enemyHp = scaleHp + 80,
+                    enemyAtk = scaleAtk + 5,
+                    enemyDef = 10 + floorNumber * 2,
+                    roomDescription = "The Apex Sanctum Gate towers ahead—defeat its Warden to claim Key Spheres and advance!"
+                )
+            }
+            id to room
+        }
+
+        return DungeonRunState(
+            runId = "run_${seed}",
+            floorNumber = floorNumber,
+            themeName = theme,
+            gridSize = gridSize,
+            currentRoomId = "r_0_0",
+            rooms = rooms
+        )
+    }
+
+    private fun buildPuzzle(rng: Random, floor: Int): DungeonPuzzle {
+        return when (rng.nextInt(3)) {
+            0 -> {
+                // Guaranteed solvable subset sum
+                val values = List(4) { rng.nextInt(2, 10 + floor * 2) }
+                val chosenIndices = listOf(0, 1, 2, 3).shuffled(rng).take(rng.nextInt(2, 4))
+                val target = chosenIndices.sumOf { values[it] }
+                DungeonPuzzle(
+                    kind = PuzzleKind.RUNE_SUM,
+                    title = "Runic Pressure Plates",
+                    rulesPrompt = "Activate a combination of pressure plates whose values total exactly $target.",
+                    plateValues = values,
+                    targetSum = target,
+                    selectedPlates = List(4) { false }
+                )
+            }
+            1 -> {
+                val target = List(3) { elementChoices[rng.nextInt(elementChoices.size)] }
+                val initial = List(3) { idx ->
+                    val targetIdx = elementChoices.indexOf(target[idx])
+                    elementChoices[(targetIdx + 1 + rng.nextInt(3)) % elementChoices.size]
+                }
+                DungeonPuzzle(
+                    kind = PuzzleKind.ELEMENT_PILLARS,
+                    title = "Elemental Conduit Alignment",
+                    rulesPrompt = "Rotate the three pillars to match the sanctum's elemental harmony.",
+                    targetElements = target,
+                    currentElements = initial,
+                    logicHints = listOf(
+                        "Pillar I resonates with ${target[0]}.",
+                        "Pillar II echoes ${target[1]}, while Pillar III anchors ${target[2]}."
+                    )
+                )
+            }
+            else -> {
+                val a = rng.nextInt(1, 7)
+                val b = rng.nextInt(1, 7)
+                val c = rng.nextInt(1, 7)
+                DungeonPuzzle(
+                    kind = PuzzleKind.CIPHER_LOCK,
+                    title = "Aether Cipher Dial",
+                    rulesPrompt = "Deduce the 3-digit seal code (digits 1–6) from the engraved clues.",
+                    targetCode = listOf(a, b, c),
+                    currentCode = listOf(1, 1, 1),
+                    logicHints = listOf(
+                        "First digit + Second digit equals ${a + b}.",
+                        "Second digit + Third digit equals ${b + c}.",
+                        "Third digit is ${if (c % 2 == 0) "even" else "odd"} and equals $c."
+                    )
+                )
+            }
+        }
+    }
+}

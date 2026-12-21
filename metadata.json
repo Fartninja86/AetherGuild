@@ -1,0 +1,6 @@
+{
+  "name": "Aetherguild",
+  "description": "An action RPG with an FFX-inspired sphere skill grid, evolving cozy AI town, procedural mystery dungeons, craft professions, rival arena, and living creature collection.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

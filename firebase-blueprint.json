@@ -1,0 +1,123 @@
+{
+  "entities": {
+    "HeroProfile": {
+      "title": "HeroProfile",
+      "description": "Player's persistent RPG character progression, FFX-style sphere grid state, evolving town tier, and profession mastery.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner UID matching Firebase Auth." },
+        "heroName": { "type": "string", "description": "Chosen hero display name." },
+        "heroClass": { "type": "string", "enum": ["AETHERBLADE", "CHRONOMANCER", "VERDANT_WARDEN", "RUNESMITH"] },
+        "level": { "type": "integer", "description": "Hero character level." },
+        "xp": { "type": "integer", "description": "Accumulated experience points." },
+        "ap": { "type": "integer", "description": "Accumulated Ability Points for Sphere Levels." },
+        "sphereLevels": { "type": "integer", "description": "Available Sphere Grid movement steps." },
+        "gold": { "type": "integer", "description": "Guild gold currency." },
+        "powerSpheres": { "type": "integer", "description": "Power Spheres for physical/vitality nodes." },
+        "manaSpheres": { "type": "integer", "description": "Mana Spheres for magic/agility nodes." },
+        "abilitySpheres": { "type": "integer", "description": "Ability Spheres for skill nodes." },
+        "keySpheres": { "type": "integer", "description": "Key Spheres to unlock cross-class sphere locks." },
+        "activeNodeId": { "type": "string", "description": "Current cursor node ID on the Sphere Grid." },
+        "unlockedNodeIds": { "type": "array", "description": "Activated Sphere Grid node IDs." },
+        "townTier": { "type": "integer", "description": "Evolution tier of Oakhaven (1 to 4)." },
+        "townDayPhase": { "type": "string", "enum": ["MORNING", "AFTERNOON", "EVENING", "NIGHT"] },
+        "dungeonsCleared": { "type": "integer", "description": "Total mystery dungeon floors cleared." },
+        "arenaRating": { "type": "integer", "description": "Current Rival Arena ranking score." },
+        "arenaWins": { "type": "integer", "description": "Total Rival Arena victories." },
+        "activeCreatureId": { "type": "string", "description": "Equipped companion creature document ID." },
+        "blacksmithXp": { "type": "integer", "description": "Blacksmithing profession XP." },
+        "alchemyXp": { "type": "integer", "description": "Alchemy profession XP." },
+        "runeXp": { "type": "integer", "description": "Rune-Inscription profession XP." },
+        "tamingXp": { "type": "integer", "description": "Beast-Taming profession XP." },
+        "potionsCount": { "type": "integer", "description": "Healing elixirs carried." },
+        "weaponTier": { "type": "integer", "description": "Forged weapon upgrade tier." },
+        "charmTier": { "type": "integer", "description": "Inscribed charm upgrade tier." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp." }
+      },
+      "required": [
+        "userId", "heroName", "heroClass", "level", "xp", "ap", "sphereLevels",
+        "gold", "powerSpheres", "manaSpheres", "abilitySpheres", "keySpheres",
+        "activeNodeId", "unlockedNodeIds", "townTier", "townDayPhase",
+        "dungeonsCleared", "arenaRating", "arenaWins", "activeCreatureId",
+        "blacksmithXp", "alchemyXp", "runeXp", "tamingXp",
+        "potionsCount", "weaponTier", "charmTier", "createdAt", "updatedAt"
+      ]
+    },
+    "VillagerMemory": {
+      "title": "VillagerMemory",
+      "description": "Cozy AI town villager state remembering player choices, affinity, and recent conversations.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "villagerName": { "type": "string" },
+        "role": { "type": "string" },
+        "affinity": { "type": "integer" },
+        "lastChoiceSummary": { "type": "string" },
+        "memoryNotes": { "type": "array" },
+        "lastDialogue": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "villagerName", "role", "affinity", "lastChoiceSummary", "memoryNotes", "lastDialogue", "createdAt", "updatedAt"]
+    },
+    "AetherCreature": {
+      "title": "AetherCreature",
+      "description": "Collected living creature with AI-generated name/lore and deterministic combat stats.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "speciesId": { "type": "string" },
+        "customName": { "type": "string" },
+        "epithet": { "type": "string" },
+        "element": { "type": "string", "enum": ["EMBER", "TIDE", "GALE", "STONE", "ASTRAL"] },
+        "lore": { "type": "string" },
+        "personality": { "type": "string" },
+        "level": { "type": "integer" },
+        "bond": { "type": "integer" },
+        "baseAtk": { "type": "integer" },
+        "baseDef": { "type": "integer" },
+        "baseSpd": { "type": "integer" },
+        "abilityName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "speciesId", "customName", "epithet", "element", "lore", "personality",
+        "level", "bond", "baseAtk", "baseDef", "baseSpd", "abilityName", "createdAt", "updatedAt"
+      ]
+    },
+    "AdventureLogEntry": {
+      "title": "AdventureLogEntry",
+      "description": "AI Game Master chronicle entry recording town events, dungeon clues, rival duels, and master lessons.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "category": { "type": "string", "enum": ["TOWN", "DUNGEON", "ARENA", "PROFESSION", "CREATURE"] },
+        "title": { "type": "string" },
+        "narration": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "category", "title", "narration", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/HeroProfile" },
+      "description": "Authenticated hero profile and RPG progression document."
+    },
+    "/users/{userId}/villagers/{villagerId}": {
+      "schema": { "$ref": "#/entities/VillagerMemory" },
+      "description": "Per-villager persistent memory and affinity under the player's town."
+    },
+    "/users/{userId}/creatures/{creatureId}": {
+      "schema": { "$ref": "#/entities/AetherCreature" },
+      "description": "Player's collected living Aetherkin creatures."
+    },
+    "/users/{userId}/journal/{entryId}": {
+      "schema": { "$ref": "#/entities/AdventureLogEntry" },
+      "description": "Chronicle of AI Game Master narrations and milestones."
+    }
+  }
+}

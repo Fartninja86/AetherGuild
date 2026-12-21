@@ -1,0 +1,253 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidHeroClass(val) {
+      return val in ['AETHERBLADE', 'CHRONOMANCER', 'VERDANT_WARDEN', 'RUNESMITH'];
+    }
+
+    function isValidDayPhase(val) {
+      return val in ['MORNING', 'AFTERNOON', 'EVENING', 'NIGHT'];
+    }
+
+    function isValidElement(val) {
+      return val in ['EMBER', 'TIDE', 'GALE', 'STONE', 'ASTRAL'];
+    }
+
+    function isValidLogCategory(val) {
+      return val in ['TOWN', 'DUNGEON', 'ARENA', 'PROFESSION', 'CREATURE'];
+    }
+
+    function isValidHeroProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.heroName is string && data.heroName.size() >= 1 && data.heroName.size() <= 32 &&
+             data.heroClass is string && isValidHeroClass(data.heroClass) &&
+             data.level is int && data.level >= 1 && data.level <= 99 &&
+             data.xp is int && data.xp >= 0 && data.xp <= 10000000 &&
+             data.ap is int && data.ap >= 0 && data.ap <= 10000000 &&
+             data.sphereLevels is int && data.sphereLevels >= 0 && data.sphereLevels <= 999 &&
+             data.gold is int && data.gold >= 0 && data.gold <= 100000000 &&
+             data.powerSpheres is int && data.powerSpheres >= 0 && data.powerSpheres <= 9999 &&
+             data.manaSpheres is int && data.manaSpheres >= 0 && data.manaSpheres <= 9999 &&
+             data.abilitySpheres is int && data.abilitySpheres >= 0 && data.abilitySpheres <= 9999 &&
+             data.keySpheres is int && data.keySpheres >= 0 && data.keySpheres <= 999 &&
+             data.activeNodeId is string && data.activeNodeId.size() >= 1 && data.activeNodeId.size() <= 64 &&
+             data.unlockedNodeIds is list && data.unlockedNodeIds.size() >= 1 && data.unlockedNodeIds.size() <= 120 &&
+             data.unlockedNodeIds[0] is string &&
+             data.townTier is int && data.townTier >= 1 && data.townTier <= 4 &&
+             data.townDayPhase is string && isValidDayPhase(data.townDayPhase) &&
+             data.dungeonsCleared is int && data.dungeonsCleared >= 0 && data.dungeonsCleared <= 100000 &&
+             data.arenaRating is int && data.arenaRating >= 0 && data.arenaRating <= 100000 &&
+             data.arenaWins is int && data.arenaWins >= 0 && data.arenaWins <= 100000 &&
+             data.activeCreatureId is string && data.activeCreatureId.size() <= 128 &&
+             data.blacksmithXp is int && data.blacksmithXp >= 0 && data.blacksmithXp <= 1000000 &&
+             data.alchemyXp is int && data.alchemyXp >= 0 && data.alchemyXp <= 1000000 &&
+             data.runeXp is int && data.runeXp >= 0 && data.runeXp <= 1000000 &&
+             data.tamingXp is int && data.tamingXp >= 0 && data.tamingXp <= 1000000 &&
+             data.potionsCount is int && data.potionsCount >= 0 && data.potionsCount <= 999 &&
+             data.weaponTier is int && data.weaponTier >= 1 && data.weaponTier <= 10 &&
+             data.charmTier is int && data.charmTier >= 1 && data.charmTier <= 10 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidVillagerMemory(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.villagerName is string && data.villagerName.size() >= 1 && data.villagerName.size() <= 50 &&
+             data.role is string && data.role.size() >= 1 && data.role.size() <= 60 &&
+             data.affinity is int && data.affinity >= 0 && data.affinity <= 100 &&
+             data.lastChoiceSummary is string && data.lastChoiceSummary.size() <= 300 &&
+             data.memoryNotes is list && data.memoryNotes.size() <= 20 &&
+             (data.memoryNotes.size() == 0 || data.memoryNotes[0] is string) &&
+             data.lastDialogue is string && data.lastDialogue.size() <= 600 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAetherCreature(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.speciesId is string && data.speciesId.size() >= 1 && data.speciesId.size() <= 40 &&
+             data.customName is string && data.customName.size() >= 1 && data.customName.size() <= 40 &&
+             data.epithet is string && data.epithet.size() >= 1 && data.epithet.size() <= 60 &&
+             data.element is string && isValidElement(data.element) &&
+             data.lore is string && data.lore.size() >= 1 && data.lore.size() <= 600 &&
+             data.personality is string && data.personality.size() >= 1 && data.personality.size() <= 100 &&
+             data.level is int && data.level >= 1 && data.level <= 99 &&
+             data.bond is int && data.bond >= 0 && data.bond <= 100 &&
+             data.baseAtk is int && data.baseAtk >= 1 && data.baseAtk <= 999 &&
+             data.baseDef is int && data.baseDef >= 1 && data.baseDef <= 999 &&
+             data.baseSpd is int && data.baseSpd >= 1 && data.baseSpd <= 999 &&
+             data.abilityName is string && data.abilityName.size() >= 1 && data.abilityName.size() <= 50 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAdventureLog(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.category is string && isValidLogCategory(data.category) &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+             data.narration is string && data.narration.size() >= 1 && data.narration.size() <= 800 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'userId', 'heroName', 'heroClass', 'level', 'xp', 'ap', 'sphereLevels',
+                         'gold', 'powerSpheres', 'manaSpheres', 'abilitySpheres', 'keySpheres',
+                         'activeNodeId', 'unlockedNodeIds', 'townTier', 'townDayPhase',
+                         'dungeonsCleared', 'arenaRating', 'arenaWins', 'activeCreatureId',
+                         'blacksmithXp', 'alchemyXp', 'runeXp', 'tamingXp',
+                         'potionsCount', 'weaponTier', 'charmTier', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'heroName', 'heroClass', 'level', 'xp', 'ap', 'sphereLevels',
+                         'gold', 'powerSpheres', 'manaSpheres', 'abilitySpheres', 'keySpheres',
+                         'activeNodeId', 'unlockedNodeIds', 'townTier', 'townDayPhase',
+                         'dungeonsCleared', 'arenaRating', 'arenaWins', 'activeCreatureId',
+                         'blacksmithXp', 'alchemyXp', 'runeXp', 'tamingXp',
+                         'potionsCount', 'weaponTier', 'charmTier', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidHeroProfile(incoming());
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidHeroProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'heroName', 'heroClass', 'level', 'xp', 'ap', 'sphereLevels',
+                         'gold', 'powerSpheres', 'manaSpheres', 'abilitySpheres', 'keySpheres',
+                         'activeNodeId', 'unlockedNodeIds', 'townTier', 'townDayPhase',
+                         'dungeonsCleared', 'arenaRating', 'arenaWins', 'activeCreatureId',
+                         'blacksmithXp', 'alchemyXp', 'runeXp', 'tamingXp',
+                         'potionsCount', 'weaponTier', 'charmTier', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /villagers/{villagerId} {
+        allow get: if isOwner(userId) && isValidId(villagerId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(villagerId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll([
+                           'userId', 'villagerName', 'role', 'affinity',
+                           'lastChoiceSummary', 'memoryNotes', 'lastDialogue',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'villagerName', 'role', 'affinity',
+                           'lastChoiceSummary', 'memoryNotes', 'lastDialogue',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidVillagerMemory(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(villagerId) &&
+                         isValidVillagerMemory(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'villagerName', 'role', 'affinity', 'lastChoiceSummary',
+                           'memoryNotes', 'lastDialogue', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(villagerId);
+      }
+
+      match /creatures/{creatureId} {
+        allow get: if isOwner(userId) && isValidId(creatureId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(creatureId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll([
+                           'userId', 'speciesId', 'customName', 'epithet', 'element',
+                           'lore', 'personality', 'level', 'bond',
+                           'baseAtk', 'baseDef', 'baseSpd', 'abilityName',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'speciesId', 'customName', 'epithet', 'element',
+                           'lore', 'personality', 'level', 'bond',
+                           'baseAtk', 'baseDef', 'baseSpd', 'abilityName',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidAetherCreature(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(creatureId) &&
+                         isValidAetherCreature(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'customName', 'epithet', 'lore', 'personality',
+                           'level', 'bond', 'baseAtk', 'baseDef', 'baseSpd', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(creatureId);
+      }
+
+      match /journal/{entryId} {
+        allow get: if isOwner(userId) && isValidId(entryId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(entryId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll([
+                           'userId', 'category', 'title', 'narration', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'category', 'title', 'narration', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidAdventureLog(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(entryId) &&
+                         isValidAdventureLog(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title', 'narration', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(entryId);
+      }
+    }
+  }
+}

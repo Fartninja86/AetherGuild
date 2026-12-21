@@ -1,0 +1,181 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.data.AiRivalIntro
+import com.example.model.ArenaRivalTemplate
+import com.example.model.GameWorldCatalog
+import com.example.model.HeroProfile
+import com.example.ui.theme.AetherCyan
+import com.example.ui.theme.EmberCoral
+import com.example.ui.theme.EmeraldSage
+import com.example.ui.theme.GuildGold
+import com.example.ui.theme.ObsidianBg
+import com.example.ui.theme.ObsidianOutline
+import com.example.ui.theme.ObsidianSurface
+import com.example.ui.theme.ObsidianSurfaceHigh
+
+@Composable
+fun RivalArenaScreen(
+    hero: HeroProfile,
+    rivalIntros: Map<String, AiRivalIntro>,
+    aiBusy: Boolean,
+    onScoutRival: (ArenaRivalTemplate) -> Unit,
+    onStartDuel: (ArenaRivalTemplate) -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(160.dp)
+                    .clip(RoundedCornerShape(20.dp))
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.img_arena_colosseum_1797824846098),
+                    contentDescription = "Rival Arena Colosseum",
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(listOf(Color.Transparent, ObsidianBg.copy(alpha = 0.92f)))
+                        )
+                )
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(16.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(Icons.Rounded.EmojiEvents, contentDescription = null, tint = GuildGold, modifier = Modifier.size(18.dp))
+                        Text("OAKHAVEN RIVAL ARENA", style = MaterialTheme.typography.titleLarge, color = GuildGold)
+                    }
+                    Text(
+                        text = "Rating ${hero.arenaRating} • Victories ${hero.arenaWins} • Fair Telegraphed Action Duels",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AetherCyan
+                    )
+                }
+            }
+        }
+
+        items(GameWorldCatalog.arenaRivals, key = { it.id }) { rival ->
+            val intro = rivalIntros[rival.id]
+            Card(
+                colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
+                border = BorderStroke(1.dp, ObsidianOutline)
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text(rival.name, style = MaterialTheme.typography.titleMedium, color = GuildGold)
+                            Text("${rival.title} • HP ${rival.hp} • ATK ${rival.atk}", style = MaterialTheme.typography.bodySmall, color = EmberCoral)
+                        }
+                        Text(
+                            text = "+${rival.rewardGold}G / +${rival.rewardAp} AP",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = EmeraldSage
+                        )
+                    }
+
+                    Text(rival.tacticsStyle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+                    if (intro != null) {
+                        Surface(
+                            color = ObsidianSurfaceHigh,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("\"${intro.taunt}\"", style = MaterialTheme.typography.bodyMedium)
+                                Text("Tactical Read: ${intro.tacticalRead}", style = MaterialTheme.typography.bodySmall, color = AetherCyan)
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { onScoutRival(rival) },
+                            enabled = !aiBusy,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("scout_rival_${rival.id}")
+                        ) {
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("AI Taunt & Read")
+                        }
+                        Button(
+                            onClick = { onStartDuel(rival) },
+                            colors = ButtonDefaults.buttonColors(containerColor = GuildGold, contentColor = ObsidianBg),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("duel_rival_${rival.id}")
+                        ) {
+                            Icon(Icons.Rounded.Security, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Challenge")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

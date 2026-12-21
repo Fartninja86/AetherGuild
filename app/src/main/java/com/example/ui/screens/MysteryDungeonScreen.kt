@@ -1,0 +1,513 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Pets
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.model.DungeonPuzzle
+import com.example.model.DungeonRoom
+import com.example.model.DungeonRoomType
+import com.example.model.DungeonRunState
+import com.example.model.GameWorldCatalog
+import com.example.model.HeroProfile
+import com.example.model.PuzzleKind
+import com.example.ui.theme.AetherCyan
+import com.example.ui.theme.AmethystArcane
+import com.example.ui.theme.EmberCoral
+import com.example.ui.theme.EmeraldSage
+import com.example.ui.theme.GuildGold
+import com.example.ui.theme.ObsidianBg
+import com.example.ui.theme.ObsidianOutline
+import com.example.ui.theme.ObsidianSurface
+import com.example.ui.theme.ObsidianSurfaceHigh
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun MysteryDungeonScreen(
+    hero: HeroProfile,
+    dungeon: DungeonRunState?,
+    aiBusy: Boolean,
+    onEnterNewDungeon: () -> Unit,
+    onMoveToRoom: (String) -> Unit,
+    onUpdatePuzzle: (String, DungeonPuzzle) -> Unit,
+    onClaimTreasure: (String) -> Unit,
+    onClearShrine: (String) -> Unit,
+    onBondWildCreature: (String) -> Unit,
+    onStartCombat: (DungeonRoom) -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(155.dp)
+                    .clip(RoundedCornerShape(20.dp))
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.img_dungeon_sanctum_1797824845367),
+                    contentDescription = "Shifting Mystery Dungeon",
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(listOf(Color.Transparent, ObsidianBg.copy(alpha = 0.92f)))
+                        )
+                )
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(16.dp)
+                ) {
+                    Text(
+                        text = dungeon?.themeName ?: "THE SHIFTING SANCTUM",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = GuildGold
+                    )
+                    Text(
+                        text = if (dungeon == null) {
+                            "Cleared Floors: ${hero.dungeonsCleared} • Layout & puzzles regenerate on every entry"
+                        } else {
+                            "Floor ${dungeon.floorNumber} • Gold +${dungeon.runGoldEarned} • AP +${dungeon.runApEarned}"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AetherCyan
+                    )
+                }
+            }
+        }
+
+        if (dungeon == null) {
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
+                    border = BorderStroke(1.dp, ObsidianOutline)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text("Procedural Mystery Expedition", style = MaterialTheme.typography.titleMedium, color = GuildGold)
+                        Text(
+                            "Every expedition reshapes the sanctum's corridors, shrines, wild creature dens, and hand-designed puzzles while the AI Game Master weaves custom clues.",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Button(
+                            onClick = onEnterNewDungeon,
+                            colors = ButtonDefaults.buttonColors(containerColor = GuildGold, contentColor = ObsidianBg),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp)
+                                .testTag("enter_dungeon_button")
+                        ) {
+                            Icon(Icons.Rounded.Explore, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Enter New Dungeon Instance (Floor ${hero.dungeonsCleared + 1})")
+                        }
+                    }
+                }
+            }
+        } else {
+            val currentRoom = dungeon.rooms[dungeon.currentRoomId]!!
+
+            // 4x4 Interactive Dungeon Map
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
+                    border = BorderStroke(1.dp, ObsidianOutline)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Sanctum Map (Tap adjacent room)", style = MaterialTheme.typography.titleSmall, color = AetherCyan)
+                            OutlinedButton(
+                                onClick = onEnterNewDungeon,
+                                modifier = Modifier.testTag("regenerate_dungeon_button")
+                            ) {
+                                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("New Instance")
+                            }
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            for (r in 0 until dungeon.gridSize) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    for (c in 0 until dungeon.gridSize) {
+                                        val room = dungeon.rooms["r_${r}_${c}"]!!
+                                        val isCurrent = room.id == currentRoom.id
+                                        val isReachable = currentRoom.connectedTo.contains(room.id)
+                                        val symbol = when {
+                                            isCurrent -> "HERO"
+                                            !room.visited && !isReachable -> "?"
+                                            room.type == DungeonRoomType.BOSS_STAIRS -> "BOSS"
+                                            room.type == DungeonRoomType.PUZZLE_CHAMBER -> "PUZ"
+                                            room.type == DungeonRoomType.CLUE_SHRINE -> "CLUE"
+                                            room.type == DungeonRoomType.TREASURE -> "LOOT"
+                                            room.type == DungeonRoomType.CREATURE_DEN -> "BEAST"
+                                            room.type == DungeonRoomType.SKIRMISH -> "FOE"
+                                            else -> "START"
+                                        }
+                                        Surface(
+                                            color = when {
+                                                isCurrent -> GuildGold
+                                                room.cleared -> ObsidianSurfaceHigh
+                                                isReachable -> AetherCyan.copy(alpha = 0.22f)
+                                                else -> ObsidianBg
+                                            },
+                                            border = BorderStroke(
+                                                width = if (isReachable || isCurrent) 1.5.dp else 1.dp,
+                                                color = when {
+                                                    isCurrent -> GuildGold
+                                                    isReachable -> AetherCyan
+                                                    room.cleared -> EmeraldSage.copy(alpha = 0.5f)
+                                                    else -> ObsidianOutline
+                                                }
+                                            ),
+                                            shape = RoundedCornerShape(10.dp),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .aspectRatio(1.35f)
+                                                .clickable(enabled = isReachable) { onMoveToRoom(room.id) }
+                                                .testTag("dungeon_cell_${r}_${c}")
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Text(
+                                                    text = symbol,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (isCurrent) ObsidianBg else if (room.cleared) EmeraldSage else MaterialTheme.colorScheme.onSurface
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Current Room Card
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
+                    border = BorderStroke(1.dp, GuildGold)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(currentRoom.type.label, style = MaterialTheme.typography.titleLarge, color = GuildGold)
+                            if (currentRoom.cleared) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Icon(Icons.Rounded.CheckCircle, contentDescription = "Cleared", tint = EmeraldSage, modifier = Modifier.size(16.dp))
+                                    Text("Cleared", style = MaterialTheme.typography.labelSmall, color = EmeraldSage)
+                                }
+                            }
+                        }
+
+                        Text(currentRoom.roomDescription, style = MaterialTheme.typography.bodyMedium)
+
+                        if (aiBusy && currentRoom.aiClueText.isBlank()) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = AetherCyan)
+                                Text("AI Game Master inscribing room clue...", style = MaterialTheme.typography.bodySmall, color = AetherCyan)
+                            }
+                        } else if (currentRoom.aiClueText.isNotBlank()) {
+                            Surface(
+                                color = ObsidianSurfaceHigh,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = AmethystArcane, modifier = Modifier.size(18.dp))
+                                    Text(
+                                        text = "GM Clue: ${currentRoom.aiClueText}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = AmethystArcane
+                                    )
+                                }
+                            }
+                        }
+
+                        // Room-Specific Interaction
+                        when (currentRoom.type) {
+                            DungeonRoomType.PUZZLE_CHAMBER -> {
+                                val puzzle = currentRoom.puzzle
+                                if (puzzle != null) {
+                                    HandDesignedPuzzlePanel(
+                                        puzzle = puzzle,
+                                        onUpdate = { updated -> onUpdatePuzzle(currentRoom.id, updated) }
+                                    )
+                                }
+                            }
+
+                            DungeonRoomType.CLUE_SHRINE -> {
+                                if (!currentRoom.cleared) {
+                                    Button(
+                                        onClick = { onClearShrine(currentRoom.id) },
+                                        colors = ButtonDefaults.buttonColors(containerColor = AetherCyan, contentColor = ObsidianBg),
+                                        modifier = Modifier.fillMaxWidth().testTag("claim_shrine_button")
+                                    ) {
+                                        Text("Record Shrine Clue (+12 AP)")
+                                    }
+                                }
+                            }
+
+                            DungeonRoomType.TREASURE -> {
+                                if (!currentRoom.cleared) {
+                                    Button(
+                                        onClick = { onClaimTreasure(currentRoom.id) },
+                                        colors = ButtonDefaults.buttonColors(containerColor = GuildGold, contentColor = ObsidianBg),
+                                        modifier = Modifier.fillMaxWidth().testTag("open_treasure_button")
+                                    ) {
+                                        Text("Open Relic Vault (+65G, +2 Spheres)")
+                                    }
+                                }
+                            }
+
+                            DungeonRoomType.CREATURE_DEN -> {
+                                val species = GameWorldCatalog.speciesById(currentRoom.wildSpeciesId ?: "ember_lynx")
+                                Text(
+                                    text = "Wild ${species.archetypeName} (${species.element.displayName}) • ${species.combatEffectSummary}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = EmeraldSage
+                                )
+                                if (!currentRoom.cleared) {
+                                    Button(
+                                        onClick = { onBondWildCreature(currentRoom.id) },
+                                        enabled = !aiBusy,
+                                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldSage, contentColor = ObsidianBg),
+                                        modifier = Modifier.fillMaxWidth().testTag("bond_wild_creature_button")
+                                    ) {
+                                        Icon(Icons.Rounded.Pets, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("Bond & Generate AI Creature Lore")
+                                    }
+                                }
+                            }
+
+                            DungeonRoomType.SKIRMISH, DungeonRoomType.BOSS_STAIRS -> {
+                                Text(
+                                    text = "${currentRoom.enemyName} • HP ${currentRoom.enemyHp} • ATK ${currentRoom.enemyAtk}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = EmberCoral
+                                )
+                                if (!currentRoom.cleared) {
+                                    Button(
+                                        onClick = { onStartCombat(currentRoom) },
+                                        colors = ButtonDefaults.buttonColors(containerColor = EmberCoral, contentColor = ObsidianBg),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(50.dp)
+                                            .testTag("start_dungeon_combat_button")
+                                    ) {
+                                        Icon(Icons.Rounded.Security, contentDescription = null)
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("Engage in Action Combat!")
+                                    }
+                                } else if (currentRoom.type == DungeonRoomType.BOSS_STAIRS) {
+                                    Button(
+                                        onClick = onEnterNewDungeon,
+                                        colors = ButtonDefaults.buttonColors(containerColor = GuildGold, contentColor = ObsidianBg),
+                                        modifier = Modifier.fillMaxWidth().testTag("descend_next_floor_button")
+                                    ) {
+                                        Text("Descend to Floor ${dungeon.floorNumber + 1}")
+                                    }
+                                }
+                            }
+
+                            DungeonRoomType.ENTRANCE -> {
+                                Text("Select a highlighted adjacent room on the map above to explore.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun HandDesignedPuzzlePanel(
+    puzzle: DungeonPuzzle,
+    onUpdate: (DungeonPuzzle) -> Unit
+) {
+    val elements = listOf("Ember", "Tide", "Gale", "Stone")
+
+    Surface(
+        color = ObsidianSurfaceHigh,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, if (puzzle.solved) EmeraldSage else AetherCyan)
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(puzzle.title, style = MaterialTheme.typography.titleMedium, color = AetherCyan)
+            Text(puzzle.rulesPrompt, style = MaterialTheme.typography.bodySmall)
+
+            puzzle.logicHints.forEach { hint ->
+                Text("• $hint", style = MaterialTheme.typography.bodySmall, color = GuildGold)
+            }
+
+            when (puzzle.kind) {
+                PuzzleKind.RUNE_SUM -> {
+                    val currentSum = puzzle.plateValues.zip(puzzle.selectedPlates).sumOf { (v, on) -> if (on) v else 0 }
+                    Text("Current Sum: $currentSum / ${puzzle.targetSum}", style = MaterialTheme.typography.labelMedium, color = GuildGold)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        puzzle.plateValues.forEachIndexed { idx, value ->
+                            val active = puzzle.selectedPlates.getOrElse(idx) { false }
+                            Button(
+                                onClick = {
+                                    if (!puzzle.solved) {
+                                        val nextSelected = puzzle.selectedPlates.toMutableList()
+                                        nextSelected[idx] = !active
+                                        onUpdate(puzzle.copy(selectedPlates = nextSelected))
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (active) GuildGold else ObsidianSurface,
+                                    contentColor = if (active) ObsidianBg else MaterialTheme.colorScheme.onSurface
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("puzzle_plate_$idx")
+                            ) {
+                                Text("$value")
+                            }
+                        }
+                    }
+                }
+
+                PuzzleKind.ELEMENT_PILLARS -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        puzzle.currentElements.forEachIndexed { idx, el ->
+                            OutlinedButton(
+                                onClick = {
+                                    if (!puzzle.solved) {
+                                        val nextIdx = (elements.indexOf(el) + 1) % elements.size
+                                        val updated = puzzle.currentElements.toMutableList()
+                                        updated[idx] = elements[nextIdx]
+                                        onUpdate(puzzle.copy(currentElements = updated))
+                                    }
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("puzzle_pillar_$idx")
+                            ) {
+                                Text(el, style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                }
+
+                PuzzleKind.CIPHER_LOCK -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        puzzle.currentCode.forEachIndexed { idx, digit ->
+                            OutlinedButton(
+                                onClick = {
+                                    if (!puzzle.solved) {
+                                        val updated = puzzle.currentCode.toMutableList()
+                                        updated[idx] = (digit % 6) + 1
+                                        onUpdate(puzzle.copy(currentCode = updated))
+                                    }
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("puzzle_dial_$idx")
+                            ) {
+                                Text("Dial ${idx + 1}: $digit", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (puzzle.solved) {
+                Text("Mechanism Unlocked!", style = MaterialTheme.typography.labelLarge, color = EmeraldSage)
+            }
+        }
+    }
+}
