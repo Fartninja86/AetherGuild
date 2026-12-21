@@ -83,6 +83,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.foundation.layout.widthIn
 import com.example.R
 import com.example.model.AdventureLogEntry
 import com.example.model.AetherCreature
@@ -1032,6 +1034,7 @@ fun TownAndProfessionsScreen(
     activeWatchMaster?.let { profession ->
         MasterMiniGameDialog(
             profession = profession,
+            heroLevel = hero.level.toInt(),
             onDismiss = { activeWatchMaster = null },
             onComplete = { result ->
                 activeWatchMaster = null
@@ -1062,6 +1065,7 @@ fun TownAndProfessionsScreen(
             QuestCategory.BEGINNER_TRIAL, QuestCategory.TOWN_MATCH -> {
                 MatchingItemsMiniGameDialog(
                     quest = quest,
+                    heroLevel = hero.level.toInt(),
                     onDismiss = { activeMiniGameQuest = null },
                     onCompleteQuest = { bonusGold, bonusAp ->
                         activeMiniGameQuest = null
@@ -1072,6 +1076,7 @@ fun TownAndProfessionsScreen(
             QuestCategory.TOWN_HIDDEN_OBJECTS -> {
                 HiddenObjectsMiniGameDialog(
                     quest = quest,
+                    heroLevel = hero.level.toInt(),
                     onDismiss = { activeMiniGameQuest = null },
                     onCompleteQuest = { bonusGold, bonusAp ->
                         activeMiniGameQuest = null
@@ -1098,11 +1103,17 @@ private fun MasterShopDialog(
     val isSellingNow = master.isSellingIn(dayPhase)
     val wares = GameWorldCatalog.shopItemsForMaster(master.id, townTier)
 
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
         Card(
             colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
             border = BorderStroke(1.5.dp, if (isSellingNow) GuildGold else ObsidianOutline),
-            shape = RoundedCornerShape(22.dp)
+            shape = RoundedCornerShape(22.dp),
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .widthIn(max = 520.dp)
         ) {
             Column(
                 modifier = Modifier

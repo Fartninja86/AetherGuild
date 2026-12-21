@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,9 +15,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -48,18 +51,26 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.example.model.AetherCreature
 import com.example.model.HeroClass
+import com.example.model.HeroIdentityCatalog
 import com.example.model.HeroProfile
 import com.example.model.SphereGridCatalog
+import com.example.ui.components.HeroPortraitAvatarFromDna
 import com.example.ui.theme.AetherCyan
 import com.example.ui.theme.AmethystArcane
 import com.example.ui.theme.EmberCoral
@@ -70,9 +81,12 @@ import com.example.ui.theme.ObsidianOutline
 import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.ObsidianSurfaceHigh
 import com.example.ui.viewmodel.ActiveCombatSession
+import kotlinx.coroutines.delay
+import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 private data class FloatingHitText(
@@ -93,11 +107,19 @@ private data class Projectile(
     val color: Color
 )
 
+private enum class FinisherPhase {
+    NONE,
+    VICTORY_CINEMATIC,
+    DEFEAT_CINEMATIC
+}
+
 @Composable
 fun ActionCombatOverlay(
     session: ActiveCombatSession,
     hero: HeroProfile,
     activeCreature: AetherCreature?,
+    animationsEnabled: Boolean = true,
+    lowGraphicsMode: Boolean = false,
     onCancelRetreat: () -> Unit,
     onCombatFinished: (victory: Boolean, remainingHp: Int, maxHp: Int, potionsUsed: Int) -> Unit
 ) {
@@ -107,6 +129,9 @@ fun ActionCombatOverlay(
         SphereGridCatalog.computeStats(hero, activeCreature)
     }
     val heroClass = hero.heroClassEnum()
+    val heroDna = remember(hero.userId, hero.heroName, hero.heroClass, hero.unlockedNodeIds) {
+        HeroIdentityCatalog.resolveDna(hero)
+    }
 
     var playerX by remember { mutableFloatStateOf(0.25f) }
     var playerY by remember { mutableFloatStateOf(0.55f) }
@@ -139,6 +164,18 @@ fun ActionCombatOverlay(
     var floatingTexts by remember { mutableStateOf(listOf<FloatingHitText>()) }
     var battleEnded by remember { mutableStateOf(false) }
 
+    // Victory Finisher & Defeat Sequence state
+    var finisherPhase by remember { mutableStateOf(FinisherPhase.NONE) }
+    var finisherProgress by remember { mutableFloatStateOf(0f) }
+    var finisherCompletedDispatched by remember { mutableStateOf(false) }
+
+    fun dispatchCombatResult(victory: Boolean) {
+        if (!finisherCompletedDispatched) {
+            finisherCompletedDispatched = true
+            onCombatFinished(victory, heroHp, heroStats.maxHp, potionsUsed)
+        }
+    }
+
     fun spawnText(msg: String, x: Float, y: Float, color: Color) {
         floatingTexts = (floatingTexts + FloatingHitText(msg, x, y, color, 0.85f)).takeLast(8)
     }
@@ -160,7 +197,7 @@ fun ActionCombatOverlay(
                 vy = sin(angle) * 0.95f,
                 fromPlayer = true,
                 damage = (rawDmg - session.foeDef / 3).coerceAtLeast(8),
-                color = AetherCyan
+                color = heroDna.primaryAccent
             )
         } else {
             val dist = hypot(enemyX - playerX, enemyY - playerY)
@@ -322,273 +359,558 @@ fun ActionCombatOverlay(
 
             if (enemyHp <= 0 || heroHp <= 0) {
                 battleEnded = true
-                onCombatFinished(enemyHp <= 0, heroHp, heroStats.maxHp, potionsUsed)
+                finisherPhase = if (enemyHp <= 0) FinisherPhase.VICTORY_CINEMATIC else FinisherPhase.DEFEAT_CINEMATIC
             }
         }
     }
 
+    // Victory Finisher / Defeat Cinematic timeline (adapts to Lite Mode animation toggle)
+    LaunchedEffect(finisherPhase) {
+        if (finisherPhase == FinisherPhase.NONE) return@LaunchedEffect
+        val isVictory = finisherPhase == FinisherPhase.VICTORY_CINEMATIC
+        if (!animationsEnabled) {
+            finisherProgress = 0.85f
+            delay(900L)
+            dispatchCombatResult(isVictory)
+            return@LaunchedEffect
+        }
+
+        val totalMs = if (isVictory) 2200L else 1900L
+        val startNanos = withFrameNanos { it }
+        while (!finisherCompletedDispatched) {
+            val now = withFrameNanos { it }
+            val elapsedMs = (now - startNanos) / 1_000_000L
+            finisherProgress = (elapsedMs.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
+            if (elapsedMs >= totalMs) {
+                dispatchCombatResult(isVictory)
+                break
+            }
+        }
+    }
+
+    val shakeOffset = remember(finisherPhase, finisherProgress, animationsEnabled) {
+        if (animationsEnabled && finisherPhase == FinisherPhase.DEFEAT_CINEMATIC && finisherProgress < 0.55f) {
+            val amp = (1f - finisherProgress / 0.55f) * 14f
+            IntOffset(
+                x = (sin(finisherProgress * 45f) * amp).roundToInt(),
+                y = (cos(finisherProgress * 37f) * amp * 0.6f).roundToInt()
+            )
+        } else if (animationsEnabled && finisherPhase == FinisherPhase.VICTORY_CINEMATIC && finisherProgress in 0.28f..0.62f) {
+            val amp = 9f
+            IntOffset(
+                x = (sin(finisherProgress * 60f) * amp).roundToInt(),
+                y = (cos(finisherProgress * 52f) * amp * 0.5f).roundToInt()
+            )
+        } else {
+            IntOffset.Zero
+        }
+    }
+
     Scaffold(containerColor = ObsidianBg) { innerPadding ->
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .offset { shakeOffset }
         ) {
-            // Combat Header & HP Bars
-            Surface(
-                color = ObsidianSurface,
-                shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(1.dp, ObsidianOutline)
-            ) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(session.foeName, style = MaterialTheme.typography.titleMedium, color = EmberCoral)
-                            Text("${session.foeTitle} • ${session.tacticsHint}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
-                        }
-                        IconButton(onClick = onCancelRetreat) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Retreat")
-                        }
-                    }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Hero HP $heroHp/${heroStats.maxHp}", style = MaterialTheme.typography.labelSmall, color = EmeraldSage)
-                            LinearProgressIndicator(
-                                progress = { (heroHp.toFloat() / heroStats.maxHp).coerceIn(0f, 1f) },
-                                modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
-                                color = EmeraldSage,
-                                trackColor = ObsidianSurfaceHigh
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Foe HP $enemyHp/${session.foeMaxHp}", style = MaterialTheme.typography.labelSmall, color = EmberCoral)
-                            LinearProgressIndicator(
-                                progress = { (enemyHp.toFloat() / session.foeMaxHp).coerceIn(0f, 1f) },
-                                modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
-                                color = EmberCoral,
-                                trackColor = ObsidianSurfaceHigh
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Real-Time Action Arena Canvas
-            BoxWithConstraints(
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(Brush.radialGradient(listOf(Color(0xFF202840), ObsidianBg)))
+                    .fillMaxSize()
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    // Arena ring markings
-                    drawCircle(
-                        color = GuildGold.copy(alpha = 0.22f),
-                        radius = minOf(size.width, size.height) * 0.42f,
-                        center = Offset(size.width / 2f, size.height / 2f),
-                        style = Stroke(width = 3f)
-                    )
-
-                    // Enemy telegraphed attack ring
-                    if (enemyWindupMs > 0L) {
-                        val progress = 1f - (enemyWindupMs / 750f)
-                        val tCenter = Offset(telegraphX * size.width, telegraphY * size.height)
-                        val maxR = minOf(size.width, size.height) * 0.19f
-                        drawCircle(
-                            color = EmberCoral.copy(alpha = 0.22f),
-                            radius = maxR,
-                            center = tCenter
-                        )
-                        drawCircle(
-                            color = EmberCoral,
-                            radius = maxR * progress,
-                            center = tCenter,
-                            style = Stroke(width = 4f)
-                        )
-                    }
-
-                    // Slash arc
-                    if (slashEffectMs > 0L) {
-                        val pCenter = Offset(playerX * size.width, playerY * size.height)
-                        drawCircle(
-                            color = GuildGold.copy(alpha = 0.45f),
-                            radius = minOf(size.width, size.height) * 0.18f,
-                            center = pCenter,
-                            style = Stroke(width = 6f)
-                        )
-                    }
-
-                    // Projectiles
-                    projectiles.forEach { proj ->
-                        drawCircle(
-                            color = proj.color,
-                            radius = 9.dp.toPx(),
-                            center = Offset(proj.xNorm * size.width, proj.yNorm * size.height)
-                        )
-                    }
-
-                    // Companion spirit orb trailing hero
-                    if (activeCreature != null) {
-                        drawCircle(
-                            color = EmeraldSage,
-                            radius = 10.dp.toPx(),
-                            center = Offset((playerX - 0.06f) * size.width, (playerY + 0.05f) * size.height)
-                        )
-                    }
-
-                    // Enemy token
-                    val eCenter = Offset(enemyX * size.width, enemyY * size.height)
-                    drawCircle(color = EmberCoral, radius = 22.dp.toPx(), center = eCenter)
-                    drawCircle(color = ObsidianBg, radius = 14.dp.toPx(), center = eCenter, style = Stroke(width = 3f))
-
-                    // Hero token
-                    val pCenter = Offset(playerX * size.width, playerY * size.height)
-                    drawCircle(
-                        color = if (invulnMs > 0L) AetherCyan else GuildGold,
-                        radius = 20.dp.toPx(),
-                        center = pCenter
-                    )
-                    drawCircle(
-                        color = ObsidianBg,
-                        radius = 12.dp.toPx(),
-                        center = pCenter,
-                        style = Stroke(width = 3f)
-                    )
-                }
-
-                // Floating damage / dodge tags
-                floatingTexts.forEach { ft ->
-                    Surface(
-                        color = ObsidianBg.copy(alpha = 0.72f),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(
-                                start = (maxWidth * ft.xNorm).coerceIn(8.dp, maxWidth - 96.dp),
-                                top = (maxHeight * ft.yNorm).coerceIn(8.dp, maxHeight - 40.dp)
+                // Combat Header & HP Bars + Custom Hero Portrait
+                Surface(
+                    color = ObsidianSurface,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, ObsidianOutline)
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            HeroPortraitAvatarFromDna(
+                                dna = heroDna,
+                                size = 46.dp,
+                                lowGraphicsMode = lowGraphicsMode,
+                                showBadges = false
                             )
-                    ) {
-                        Text(
-                            text = ft.text,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = ft.color,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
-                    }
-                }
-            }
-
-            // Bottom Action RPG Controls (Virtual Joystick + Skill Buttons)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // Virtual Thumbstick
-                var stickOffset by remember { mutableStateOf(Offset.Zero) }
-                Box(
-                    modifier = Modifier
-                        .size(112.dp)
-                        .clip(CircleShape)
-                        .background(ObsidianSurface)
-                        .pointerInput(Unit) {
-                            detectDragGestures(
-                                onDragEnd = {
-                                    stickOffset = Offset.Zero
-                                    moveDirX = 0f
-                                    moveDirY = 0f
-                                },
-                                onDragCancel = {
-                                    stickOffset = Offset.Zero
-                                    moveDirX = 0f
-                                    moveDirY = 0f
-                                }
-                            ) { change, dragAmount ->
-                                change.consume()
-                                val nx = (stickOffset.x + dragAmount.x).coerceIn(-42f, 42f)
-                                val ny = (stickOffset.y + dragAmount.y).coerceIn(-42f, 42f)
-                                stickOffset = Offset(nx, ny)
-                                moveDirX = nx / 42f
-                                moveDirY = ny / 42f
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(session.foeName, style = MaterialTheme.typography.titleMedium, color = EmberCoral)
+                                Text(
+                                    "${session.foeTitle} • ${session.tacticsHint}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2
+                                )
                             }
-                        },
-                    contentAlignment = Alignment.Center
+                            IconButton(onClick = onCancelRetreat) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Retreat")
+                            }
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("${hero.heroName} HP $heroHp/${heroStats.maxHp}", style = MaterialTheme.typography.labelSmall, color = EmeraldSage)
+                                LinearProgressIndicator(
+                                    progress = { (heroHp.toFloat() / heroStats.maxHp).coerceIn(0f, 1f) },
+                                    modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+                                    color = EmeraldSage,
+                                    trackColor = ObsidianSurfaceHigh
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Foe HP $enemyHp/${session.foeMaxHp}", style = MaterialTheme.typography.labelSmall, color = EmberCoral)
+                                LinearProgressIndicator(
+                                    progress = { (enemyHp.toFloat() / session.foeMaxHp).coerceIn(0f, 1f) },
+                                    modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+                                    color = EmberCoral,
+                                    trackColor = ObsidianSurfaceHigh
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Real-Time Action Arena Canvas
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(
+                            if (lowGraphicsMode) {
+                                Brush.verticalGradient(listOf(ObsidianSurface, ObsidianBg))
+                            } else {
+                                Brush.radialGradient(listOf(Color(0xFF202840), ObsidianBg))
+                            }
+                        )
                 ) {
                     Canvas(modifier = Modifier.fillMaxSize()) {
-                        drawCircle(color = ObsidianOutline, style = Stroke(width = 3f))
+                        // Arena ring markings
                         drawCircle(
-                            color = AetherCyan,
-                            radius = 20.dp.toPx(),
-                            center = Offset(size.width / 2f + stickOffset.x, size.height / 2f + stickOffset.y)
+                            color = heroDna.primaryAccent.copy(alpha = 0.22f),
+                            radius = minOf(size.width, size.height) * 0.42f,
+                            center = Offset(size.width / 2f, size.height / 2f),
+                            style = Stroke(width = 3f)
                         )
+
+                        // Enemy telegraphed attack ring
+                        if (enemyWindupMs > 0L && finisherPhase == FinisherPhase.NONE) {
+                            val progress = 1f - (enemyWindupMs / 750f)
+                            val tCenter = Offset(telegraphX * size.width, telegraphY * size.height)
+                            val maxR = minOf(size.width, size.height) * 0.19f
+                            drawCircle(
+                                color = EmberCoral.copy(alpha = 0.22f),
+                                radius = maxR,
+                                center = tCenter
+                            )
+                            drawCircle(
+                                color = EmberCoral,
+                                radius = maxR * progress,
+                                center = tCenter,
+                                style = Stroke(width = 4f)
+                            )
+                        }
+
+                        // Slash arc
+                        if (slashEffectMs > 0L) {
+                            val pCenter = Offset(playerX * size.width, playerY * size.height)
+                            drawCircle(
+                                color = heroDna.primaryAccent.copy(alpha = 0.48f),
+                                radius = minOf(size.width, size.height) * 0.18f,
+                                center = pCenter,
+                                style = Stroke(width = 6f)
+                            )
+                        }
+
+                        // Projectiles
+                        projectiles.forEach { proj ->
+                            drawCircle(
+                                color = proj.color,
+                                radius = 9.dp.toPx(),
+                                center = Offset(proj.xNorm * size.width, proj.yNorm * size.height)
+                            )
+                        }
+
+                        // Companion spirit orb trailing hero
+                        if (activeCreature != null) {
+                            drawCircle(
+                                color = EmeraldSage,
+                                radius = 10.dp.toPx(),
+                                center = Offset((playerX - 0.06f) * size.width, (playerY + 0.05f) * size.height)
+                            )
+                        }
+
+                        val eCenter = Offset(enemyX * size.width, enemyY * size.height)
+                        val pCenter = Offset(playerX * size.width, playerY * size.height)
+
+                        // Enemy token (shatters into light shards during Victory Finisher!)
+                        if (finisherPhase == FinisherPhase.VICTORY_CINEMATIC && finisherProgress > 0.30f) {
+                            val shatterP = ((finisherProgress - 0.30f) / 0.70f).coerceIn(0f, 1f)
+                            val shardCount = if (lowGraphicsMode) 4 else 8
+                            for (i in 0 until shardCount) {
+                                val ang = (i * (2.0 * PI / shardCount)).toFloat() + shatterP * 1.4f
+                                val dist = shatterP * minOf(size.width, size.height) * 0.28f
+                                val sx = eCenter.x + cos(ang) * dist
+                                val sy = eCenter.y + sin(ang) * dist
+                                drawCircle(
+                                    color = heroDna.primaryAccent.copy(alpha = (1f - shatterP).coerceIn(0f, 1f)),
+                                    radius = (11.dp.toPx() * (1f - shatterP * 0.6f)).coerceAtLeast(2f),
+                                    center = Offset(sx, sy)
+                                )
+                            }
+                        } else {
+                            drawCircle(color = EmberCoral, radius = 22.dp.toPx(), center = eCenter)
+                            drawCircle(color = ObsidianBg, radius = 14.dp.toPx(), center = eCenter, style = Stroke(width = 3f))
+                        }
+
+                        // Hero token (colored with unique character accent + cracks on Defeat)
+                        val heroColor = when {
+                            finisherPhase == FinisherPhase.DEFEAT_CINEMATIC -> EmberCoral.copy(alpha = 0.65f)
+                            invulnMs > 0L -> AetherCyan
+                            else -> heroDna.primaryAccent
+                        }
+                        drawCircle(color = heroColor, radius = 20.dp.toPx(), center = pCenter)
+                        drawCircle(color = ObsidianBg, radius = 12.dp.toPx(), center = pCenter, style = Stroke(width = 3f))
+
+                        // Class-specific Final Attack Animation on the Arena Canvas
+                        if (finisherPhase == FinisherPhase.VICTORY_CINEMATIC) {
+                            val burstP = ((finisherProgress - 0.20f) / 0.65f).coerceIn(0f, 1f)
+                            if (burstP > 0f) {
+                                val maxBlastR = minOf(size.width, size.height) * 0.42f * burstP
+                                val alphaFade = (1f - burstP * 0.55f).coerceIn(0.15f, 1f)
+                                drawCircle(
+                                    color = heroDna.primaryAccent.copy(alpha = alphaFade),
+                                    radius = maxBlastR,
+                                    center = eCenter,
+                                    style = Stroke(width = 10f * (1f - burstP * 0.5f))
+                                )
+                                when (heroClass) {
+                                    HeroClass.AETHERBLADE -> {
+                                        val slashLen = minOf(size.width, size.height) * 0.30f * burstP
+                                        drawLine(
+                                            color = GuildGold.copy(alpha = alphaFade),
+                                            start = Offset(eCenter.x - slashLen, eCenter.y - slashLen),
+                                            end = Offset(eCenter.x + slashLen, eCenter.y + slashLen),
+                                            strokeWidth = 14f,
+                                            cap = StrokeCap.Round
+                                        )
+                                        drawLine(
+                                            color = heroDna.secondaryAccent.copy(alpha = alphaFade),
+                                            start = Offset(eCenter.x + slashLen, eCenter.y - slashLen * 0.85f),
+                                            end = Offset(eCenter.x - slashLen, eCenter.y + slashLen * 0.85f),
+                                            strokeWidth = 12f,
+                                            cap = StrokeCap.Round
+                                        )
+                                    }
+                                    HeroClass.CHRONOMANCER -> {
+                                        drawCircle(
+                                            color = AmethystArcane.copy(alpha = alphaFade),
+                                            radius = maxBlastR * 0.65f,
+                                            center = eCenter,
+                                            style = Stroke(width = 7f)
+                                        )
+                                        if (!lowGraphicsMode) {
+                                            for (spoke in 0 until 6) {
+                                                val ang = (spoke * PI / 3.0 + burstP * 2.5).toFloat()
+                                                drawLine(
+                                                    color = AetherCyan.copy(alpha = alphaFade),
+                                                    start = eCenter,
+                                                    end = Offset(
+                                                        eCenter.x + cos(ang) * maxBlastR,
+                                                        eCenter.y + sin(ang) * maxBlastR
+                                                    ),
+                                                    strokeWidth = 5f,
+                                                    cap = StrokeCap.Round
+                                                )
+                                            }
+                                        }
+                                    }
+                                    HeroClass.VERDANT_WARDEN -> {
+                                        for (leaf in 0 until (if (lowGraphicsMode) 4 else 8)) {
+                                            val ang = (leaf * PI / 4.0 + burstP * 3.0).toFloat()
+                                            drawLine(
+                                                color = EmeraldSage.copy(alpha = alphaFade),
+                                                start = Offset(
+                                                    eCenter.x + cos(ang) * (maxBlastR * 0.25f),
+                                                    eCenter.y + sin(ang) * (maxBlastR * 0.25f)
+                                                ),
+                                                end = Offset(
+                                                    eCenter.x + cos(ang + 0.35f) * maxBlastR,
+                                                    eCenter.y + sin(ang + 0.35f) * maxBlastR
+                                                ),
+                                                strokeWidth = 8f,
+                                                cap = StrokeCap.Round
+                                            )
+                                        }
+                                    }
+                                    HeroClass.RUNESMITH -> {
+                                        val hammerDrop = minOf(size.width, size.height) * 0.26f * (1f - burstP)
+                                        val impact = Offset(eCenter.x, eCenter.y - hammerDrop)
+                                        drawCircle(
+                                            color = GuildGold.copy(alpha = alphaFade),
+                                            radius = maxBlastR * 0.48f,
+                                            center = impact
+                                        )
+                                        drawLine(
+                                            color = EmberCoral.copy(alpha = alphaFade),
+                                            start = Offset(eCenter.x - maxBlastR * 0.8f, eCenter.y),
+                                            end = Offset(eCenter.x + maxBlastR * 0.8f, eCenter.y),
+                                            strokeWidth = 10f,
+                                            cap = StrokeCap.Round
+                                        )
+                                    }
+                                }
+                            }
+                        } else if (finisherPhase == FinisherPhase.DEFEAT_CINEMATIC) {
+                            // Defeat crimson shatter & fading aura around hero
+                            val defP = finisherProgress.coerceIn(0f, 1f)
+                            drawRect(color = Color(0xFF4A0A0A).copy(alpha = 0.42f * defP))
+                            val r = minOf(size.width, size.height) * 0.24f * (0.5f + defP * 0.6f)
+                            drawCircle(
+                                color = EmberCoral.copy(alpha = (1f - defP * 0.4f)),
+                                radius = r,
+                                center = pCenter,
+                                style = Stroke(width = 6f)
+                            )
+                            drawLine(
+                                color = EmberCoral,
+                                start = Offset(pCenter.x - 24f, pCenter.y - 24f),
+                                end = Offset(pCenter.x + 24f, pCenter.y + 24f),
+                                strokeWidth = 5f
+                            )
+                            drawLine(
+                                color = EmberCoral,
+                                start = Offset(pCenter.x + 24f, pCenter.y - 24f),
+                                end = Offset(pCenter.x - 24f, pCenter.y + 24f),
+                                strokeWidth = 5f
+                            )
+                        }
+                    }
+
+                    // Floating damage / dodge tags
+                    floatingTexts.forEach { ft ->
+                        Surface(
+                            color = ObsidianBg.copy(alpha = 0.72f),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(
+                                    start = (maxWidth * ft.xNorm).coerceIn(8.dp, maxWidth - 96.dp),
+                                    top = (maxHeight * ft.yNorm).coerceIn(8.dp, maxHeight - 40.dp)
+                                )
+                        ) {
+                            Text(
+                                text = ft.text,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ft.color,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
                     }
                 }
 
-                // Combat Buttons Grid
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    horizontalAlignment = Alignment.End
+                // Bottom Action RPG Controls (Virtual Joystick + Skill Buttons)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = ::usePotion,
-                            enabled = potionsLeft > 0,
-                            modifier = Modifier.height(48.dp).testTag("combat_potion_button")
-                        ) {
-                            Icon(Icons.Rounded.LocalHospital, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Elixir ($potionsLeft)", style = MaterialTheme.typography.labelSmall)
-                        }
-                        Button(
-                            onClick = ::performCompanionAssist,
-                            enabled = activeCreature != null && companionCooldownMs == 0L,
-                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldSage, contentColor = ObsidianBg),
-                            modifier = Modifier.height(48.dp).testTag("combat_companion_button")
-                        ) {
-                            Icon(Icons.Rounded.Pets, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(if (companionCooldownMs > 0) "${(companionCooldownMs / 1000) + 1}s" else "Beast")
+                    // Virtual Thumbstick
+                    var stickOffset by remember { mutableStateOf(Offset.Zero) }
+                    Box(
+                        modifier = Modifier
+                            .size(112.dp)
+                            .clip(CircleShape)
+                            .background(ObsidianSurface)
+                            .pointerInput(Unit) {
+                                detectDragGestures(
+                                    onDragEnd = {
+                                        stickOffset = Offset.Zero
+                                        moveDirX = 0f
+                                        moveDirY = 0f
+                                    },
+                                    onDragCancel = {
+                                        stickOffset = Offset.Zero
+                                        moveDirX = 0f
+                                        moveDirY = 0f
+                                    }
+                                ) { change, dragAmount ->
+                                    change.consume()
+                                    val nx = (stickOffset.x + dragAmount.x).coerceIn(-42f, 42f)
+                                    val ny = (stickOffset.y + dragAmount.y).coerceIn(-42f, 42f)
+                                    stickOffset = Offset(nx, ny)
+                                    moveDirX = nx / 42f
+                                    moveDirY = ny / 42f
+                                }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            drawCircle(color = ObsidianOutline, style = Stroke(width = 3f))
+                            drawCircle(
+                                color = AetherCyan,
+                                radius = 20.dp.toPx(),
+                                center = Offset(size.width / 2f + stickOffset.x, size.height / 2f + stickOffset.y)
+                            )
                         }
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = ::performDodgeDash,
-                            enabled = dashCooldownMs == 0L,
-                            colors = ButtonDefaults.buttonColors(containerColor = AetherCyan, contentColor = ObsidianBg),
-                            modifier = Modifier.height(48.dp).testTag("combat_dash_button")
-                        ) {
-                            Icon(Icons.Rounded.DirectionsRun, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(if (dashCooldownMs > 0) "${(dashCooldownMs / 1000) + 1}s" else "Dash")
+                    // Combat Buttons Grid
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalAlignment = Alignment.End
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = ::usePotion,
+                                enabled = potionsLeft > 0 && !battleEnded,
+                                modifier = Modifier.height(48.dp).testTag("combat_potion_button")
+                            ) {
+                                Icon(Icons.Rounded.LocalHospital, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Elixir ($potionsLeft)", style = MaterialTheme.typography.labelSmall)
+                            }
+                            Button(
+                                onClick = ::performCompanionAssist,
+                                enabled = activeCreature != null && companionCooldownMs == 0L && !battleEnded,
+                                colors = ButtonDefaults.buttonColors(containerColor = EmeraldSage, contentColor = ObsidianBg),
+                                modifier = Modifier.height(48.dp).testTag("combat_companion_button")
+                            ) {
+                                Icon(Icons.Rounded.Pets, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(if (companionCooldownMs > 0) "${(companionCooldownMs / 1000) + 1}s" else "Beast")
+                            }
                         }
-                        Button(
-                            onClick = ::performSphereSkill,
-                            enabled = skillCooldownMs == 0L,
-                            colors = ButtonDefaults.buttonColors(containerColor = AmethystArcane, contentColor = ObsidianBg),
-                            modifier = Modifier.height(48.dp).testTag("combat_skill_button")
-                        ) {
-                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(if (skillCooldownMs > 0) "${(skillCooldownMs / 1000) + 1}s" else "Skill")
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = ::performDodgeDash,
+                                enabled = dashCooldownMs == 0L && !battleEnded,
+                                colors = ButtonDefaults.buttonColors(containerColor = AetherCyan, contentColor = ObsidianBg),
+                                modifier = Modifier.height(48.dp).testTag("combat_dash_button")
+                            ) {
+                                Icon(Icons.Rounded.DirectionsRun, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(if (dashCooldownMs > 0) "${(dashCooldownMs / 1000) + 1}s" else "Dash")
+                            }
+                            Button(
+                                onClick = ::performSphereSkill,
+                                enabled = skillCooldownMs == 0L && !battleEnded,
+                                colors = ButtonDefaults.buttonColors(containerColor = AmethystArcane, contentColor = ObsidianBg),
+                                modifier = Modifier.height(48.dp).testTag("combat_skill_button")
+                            ) {
+                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(if (skillCooldownMs > 0) "${(skillCooldownMs / 1000) + 1}s" else "Skill")
+                            }
+                            Button(
+                                onClick = ::performBasicAttack,
+                                enabled = !battleEnded,
+                                colors = ButtonDefaults.buttonColors(containerColor = GuildGold, contentColor = ObsidianBg),
+                                modifier = Modifier.height(48.dp).testTag("combat_strike_button")
+                            ) {
+                                Icon(Icons.Rounded.FlashOn, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Strike")
+                            }
                         }
-                        Button(
-                            onClick = ::performBasicAttack,
-                            colors = ButtonDefaults.buttonColors(containerColor = GuildGold, contentColor = ObsidianBg),
-                            modifier = Modifier.height(48.dp).testTag("combat_strike_button")
+                    }
+                }
+            }
+
+            // Full-Battle Victory Finisher & Defeat Cut-In Overlay (Dungeon, Arena, and Town Battles)
+            if (finisherPhase != FinisherPhase.NONE) {
+                val isVictory = finisherPhase == FinisherPhase.VICTORY_CINEMATIC
+                val bannerScale = if (animationsEnabled) {
+                    (0.84f + (finisherProgress.coerceAtMost(0.35f) / 0.35f) * 0.16f)
+                } else 1f
+                val bannerAlpha = if (animationsEnabled) {
+                    (finisherProgress * 4f).coerceIn(0f, 1f)
+                } else 1f
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            if (isVictory) ObsidianBg.copy(alpha = 0.62f)
+                            else Color(0xFF280507).copy(alpha = 0.72f)
+                        )
+                        .clickable {
+                            dispatchCombatResult(isVictory)
+                        }
+                        .testTag(if (isVictory) "battle_victory_finisher_overlay" else "battle_defeat_sequence_overlay"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Surface(
+                        color = ObsidianSurface,
+                        shape = RoundedCornerShape(24.dp),
+                        border = BorderStroke(
+                            width = 2.5.dp,
+                            color = if (isVictory) heroDna.primaryAccent else EmberCoral
+                        ),
+                        modifier = Modifier
+                            .padding(horizontal = 24.dp)
+                            .widthIn(max = 440.dp)
+                            .fillMaxWidth()
+                            .scale(bannerScale)
+                            .alpha(bannerAlpha)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(22.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Icon(Icons.Rounded.FlashOn, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Strike")
+                            Text(
+                                text = if (isVictory) "VICTORY FINISHER!" else "FALLEN IN BATTLE",
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isVictory) GuildGold else EmberCoral
+                            )
+
+                            HeroPortraitAvatarFromDna(
+                                dna = heroDna,
+                                size = 108.dp,
+                                lowGraphicsMode = lowGraphicsMode,
+                                showBadges = true,
+                                modifier = Modifier.alpha(if (isVictory) 1f else 0.72f)
+                            )
+
+                            Text(
+                                text = "${hero.heroName} • ${heroDna.gender.displayName} ${heroDna.race.displayName} ${heroClass.displayName}",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = if (isVictory) AetherCyan else MaterialTheme.colorScheme.onSurface,
+                                textAlign = TextAlign.Center
+                            )
+
+                            Surface(
+                                color = if (isVictory) heroDna.primaryAccent.copy(alpha = 0.16f) else EmberCoral.copy(alpha = 0.15f),
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, if (isVictory) heroDna.primaryAccent else EmberCoral)
+                            ) {
+                                Text(
+                                    text = if (isVictory) {
+                                        "Final Art: ${heroDna.signatureFinisherTitle} shatters ${session.foeName}!"
+                                    } else {
+                                        "${session.foeName} overwhelmed your guard — tactical retreat engaged."
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (isVictory) GuildGold else EmberCoral,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                                )
+                            }
+
+                            Text(
+                                text = if (animationsEnabled) "Tap anywhere to continue" else "Lite Mode (animations disabled) • Tap to continue",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }

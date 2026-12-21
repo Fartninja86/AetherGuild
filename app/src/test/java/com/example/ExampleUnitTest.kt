@@ -1,14 +1,19 @@
 package com.example
 
+import com.example.data.DeviceHardwareSnapshot
 import com.example.model.AetherCreature
 import com.example.model.BattleLootCatalog
 import com.example.model.GuildQuestCatalog
 import com.example.model.HeroClass
+import com.example.model.HeroGender
+import com.example.model.HeroIdentityCatalog
 import com.example.model.HeroProfile
+import com.example.model.HeroRace
 import com.example.model.MysteryDungeonGenerator
 import com.example.model.SphereGridCatalog
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -153,5 +158,67 @@ class ExampleUnitTest {
     val guildRun = MysteryDungeonGenerator.generateQuestRun(GuildQuestCatalog.questDungeons.first(), heroLevel = 3, seed = 9L)
     assertNotNull(guildRun)
     assertEquals("Smuggler's Under-Catacombs", guildRun.themeName)
+  }
+
+  @Test
+  fun characterRaceGenderAndUniqueDnaNeverCollide() {
+    val seed1 = HeroIdentityCatalog.generateUniqueSeedCode("Lyra")
+    val seed2 = HeroIdentityCatalog.generateUniqueSeedCode("Lyra")
+    assertNotEquals(seed1, seed2)
+
+    val hero1Tokens = HeroIdentityCatalog.buildTokens(
+      existingTokens = listOf("ab_start"),
+      race = HeroRace.SYLVAN_ELF,
+      gender = HeroGender.FEMALE,
+      seedToken = seed1
+    )
+    val hero2Tokens = HeroIdentityCatalog.buildTokens(
+      existingTokens = listOf("ab_start"),
+      race = HeroRace.DRAKKIN,
+      gender = HeroGender.MALE,
+      seedToken = seed2
+    )
+
+    val hero1 = HeroProfile(userId = "u5", heroName = "Lyra", heroClass = HeroClass.AETHERBLADE.name, unlockedNodeIds = hero1Tokens)
+    val hero2 = HeroProfile(userId = "u6", heroName = "Lyra", heroClass = HeroClass.AETHERBLADE.name, unlockedNodeIds = hero2Tokens)
+
+    val dna1 = HeroIdentityCatalog.resolveDna(hero1)
+    val dna2 = HeroIdentityCatalog.resolveDna(hero2)
+
+    assertEquals(HeroRace.SYLVAN_ELF, dna1.race)
+    assertEquals(HeroGender.FEMALE, dna1.gender)
+    assertEquals(HeroRace.DRAKKIN, dna2.race)
+    assertEquals(HeroGender.MALE, dna2.gender)
+    assertNotEquals(dna1.uniqueLookSummary, dna2.uniqueLookSummary)
+
+    val elfStats = SphereGridCatalog.computeStats(hero1, null)
+    val drakkinStats = SphereGridCatalog.computeStats(hero2, null)
+    assertTrue(drakkinStats.atk > elfStats.atk)
+    assertTrue(elfStats.spd > drakkinStats.spd)
+  }
+
+  @Test
+  fun androidLiteHardwareSnapshotDetectsLowRamAndLowCoreDevices() {
+    val liteDevice = DeviceHardwareSnapshot(
+      totalRamMb = 2048L,
+      availableRamMb = 620L,
+      isLowRamFlag = true,
+      cpuCores = 4,
+      sdkInt = 30,
+      systemAnimatorScale = 1f,
+      modelLabel = "Android Go Lite"
+    )
+    assertTrue(liteDevice.isLiteHardware)
+
+    val flagshipDevice = DeviceHardwareSnapshot(
+      totalRamMb = 8192L,
+      availableRamMb = 4100L,
+      isLowRamFlag = false,
+      cpuCores = 8,
+      sdkInt = 34,
+      systemAnimatorScale = 1f,
+      modelLabel = "Flagship Phone"
+    )
+    assertFalse(flagshipDevice.isLiteHardware)
   }
 }

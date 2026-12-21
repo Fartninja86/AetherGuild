@@ -17,7 +17,8 @@ interface RpgDataSource {
     suspend fun createInitialHero(
         heroName: String,
         heroClass: HeroClass,
-        starterCreature: AetherCreature
+        starterCreature: AetherCreature,
+        initialUnlockedTokens: List<String> = listOf(heroClass.startNodeId)
     ): Result<Unit>
 
     suspend fun updateHeroFields(fields: Map<String, Any>): Result<Unit>

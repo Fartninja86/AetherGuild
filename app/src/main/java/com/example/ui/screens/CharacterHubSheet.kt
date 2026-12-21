@@ -59,13 +59,21 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.material.icons.rounded.Casino
+import androidx.compose.material.icons.rounded.Speed
+import com.example.data.GraphicsModePreference
+import com.example.data.GraphicsPerformanceState
 import com.example.model.AetherCreature
 import com.example.model.BattleLootCatalog
 import com.example.model.CraftRecipe
 import com.example.model.GameWorldCatalog
+import com.example.model.HeroGender
+import com.example.model.HeroIdentityCatalog
 import com.example.model.HeroProfile
+import com.example.model.HeroRace
 import com.example.model.ProfessionType
 import com.example.model.SphereGridCatalog
+import com.example.ui.components.HeroPortraitAvatar
 import com.example.ui.theme.AetherCyan
 import com.example.ui.theme.AmethystArcane
 import com.example.ui.theme.EmberCoral
@@ -89,6 +97,9 @@ fun CharacterHubDialog(
     hero: HeroProfile,
     activeCreature: AetherCreature?,
     initialTab: CharacterHubTab = CharacterHubTab.SHEET,
+    performanceState: GraphicsPerformanceState = GraphicsPerformanceState(),
+    onSetGraphicsPreference: (GraphicsModePreference) -> Unit = {},
+    onUpdateAppearance: (HeroRace, HeroGender, String) -> Unit = { _, _, _ -> },
     onDismiss: () -> Unit,
     onOpenSphereGrid: () -> Unit,
     onOpenTownProfessions: () -> Unit,
@@ -99,6 +110,9 @@ fun CharacterHubDialog(
     var selectedTab by remember(initialTab) { mutableStateOf(initialTab) }
     val stats = remember(hero, activeCreature) { SphereGridCatalog.computeStats(hero, activeCreature) }
     val heroClass = hero.heroClassEnum()
+    val dna = remember(hero.userId, hero.heroName, hero.heroClass, hero.unlockedNodeIds) {
+        HeroIdentityCatalog.resolveDna(hero)
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -130,14 +144,14 @@ fun CharacterHubDialog(
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Person,
-                                    contentDescription = "Character Crest",
-                                    tint = GuildGold,
-                                    modifier = Modifier.size(28.dp)
+                                HeroPortraitAvatar(
+                                    hero = hero,
+                                    size = 58.dp,
+                                    lowGraphicsMode = performanceState.lowGraphicsMode,
+                                    showBadges = true
                                 )
                                 Column {
                                     Text(
@@ -146,9 +160,14 @@ fun CharacterHubDialog(
                                         color = GuildGold
                                     )
                                     Text(
-                                        text = "${heroClass.displayName} (${heroClass.title}) • ${hero.gold}G • AP ${hero.ap}",
+                                        text = "${dna.gender.displayName} ${dna.race.displayName} ${heroClass.displayName} • ${hero.gold}G",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = AetherCyan
+                                    )
+                                    Text(
+                                        text = "Finisher: ${dna.signatureFinisherTitle}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = AmethystArcane
                                     )
                                 }
                             }
@@ -261,6 +280,93 @@ fun CharacterHubDialog(
                                             text = "Dungeons Cleared: ${hero.dungeonsCleared} • Arena Wins: ${hero.arenaWins} • Town Tier: ${hero.townTier}",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+
+                            item {
+                                Card(
+                                    colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
+                                    border = BorderStroke(1.dp, dna.primaryAccent)
+                                ) {
+                                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text("Lineage, Gender & Unique Portrait", style = MaterialTheme.typography.titleMedium, color = GuildGold)
+                                        Text(
+                                            text = "${dna.uniqueLookSummary} • Bonus: ${dna.race.bonusSummary}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = AetherCyan
+                                        )
+                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            HeroGender.entries.forEach { gender ->
+                                                FilterChip(
+                                                    selected = dna.gender == gender,
+                                                    onClick = { onUpdateAppearance(dna.race, gender, dna.seedCode) },
+                                                    label = { Text(gender.displayName) },
+                                                    modifier = Modifier.testTag("hub_gender_${gender.id}")
+                                                )
+                                            }
+                                            HeroRace.entries.forEach { race ->
+                                                FilterChip(
+                                                    selected = dna.race == race,
+                                                    onClick = { onUpdateAppearance(race, dna.gender, dna.seedCode) },
+                                                    label = { Text(race.displayName) },
+                                                    modifier = Modifier.testTag("hub_race_${race.id}")
+                                                )
+                                            }
+                                        }
+                                        OutlinedButton(
+                                            onClick = {
+                                                onUpdateAppearance(
+                                                    dna.race,
+                                                    dna.gender,
+                                                    HeroIdentityCatalog.generateUniqueSeedCode(hero.heroName + System.nanoTime())
+                                                )
+                                            },
+                                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("hub_shuffle_look_button")
+                                        ) {
+                                            Icon(Icons.Rounded.Casino, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("Reroll Unique Look & Finisher Crest")
+                                        }
+                                    }
+                                }
+                            }
+
+                            item {
+                                Card(
+                                    colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
+                                    border = BorderStroke(1.dp, if (performanceState.lowGraphicsMode) EmeraldSage else ObsidianOutline)
+                                ) {
+                                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Icon(Icons.Rounded.Speed, contentDescription = null, tint = AetherCyan, modifier = Modifier.size(20.dp))
+                                            Text("Android Lite & AI Graphics Optimizer", style = MaterialTheme.typography.titleMedium, color = AetherCyan)
+                                        }
+                                        Text(
+                                            text = "Device: ${performanceState.hardware.modelLabel} • ${performanceState.hardware.totalRamMb}MB RAM • ${performanceState.hardware.cpuCores} CPU Cores",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = GuildGold
+                                        )
+                                        Text(
+                                            text = performanceState.advisorReason,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            GraphicsModePreference.entries.forEach { pref ->
+                                                FilterChip(
+                                                    selected = performanceState.preference == pref,
+                                                    onClick = { onSetGraphicsPreference(pref) },
+                                                    label = { Text(pref.label) },
+                                                    modifier = Modifier.testTag("perf_mode_${pref.name.lowercase()}")
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            text = "Active State: Animations ${if (performanceState.animationsEnabled) "ON" else "OFF"} • Graphics ${if (performanceState.lowGraphicsMode) "LOW (Lite)" else "HIGH"}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (performanceState.lowGraphicsMode) EmeraldSage else AetherCyan
                                         )
                                     }
                                 }

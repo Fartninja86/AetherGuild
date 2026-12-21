@@ -71,6 +71,12 @@ data class AiCreatureBio(
     val lore: String
 )
 
+data class AiLiteRecommendation(
+    val turnOffAnimations: Boolean,
+    val useLowGraphics: Boolean,
+    val reason: String
+)
+
 class AetherAiEngine {
 
     private fun isTransientAiFailure(e: Exception): Boolean {
@@ -213,11 +219,22 @@ class AetherAiEngine {
     private val primaryCreatureModel by lazy { jsonModel("gemini-4-hydrogen", ThinkingLevel.LOW, creatureSchema) }
     private val fallbackCreatureModel by lazy { jsonModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL, creatureSchema) }
 
+    private val liteAdvisorSchema = Schema.obj(
+        properties = mapOf(
+            "turnOffAnimations" to Schema.boolean(description = "True if device RAM <= 3072MB, lowRamFlag is true, or CPU cores <= 4"),
+            "useLowGraphics" to Schema.boolean(description = "True if hardware benefits from simplified canvas graphics"),
+            "reason" to Schema.string(description = "1 concise sentence explaining the graphics/animation setting for this Android device")
+        )
+    )
+
     private val primaryQuestBoardModel by lazy { jsonModel("gemini-4-hydrogen", ThinkingLevel.LOW, randomizedQuestBoardSchema) }
     private val fallbackQuestBoardModel by lazy { jsonModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL, randomizedQuestBoardSchema) }
 
     private val primaryEventModel by lazy { jsonModel("gemini-4-hydrogen", ThinkingLevel.LOW, randomizedEventSchema) }
     private val fallbackEventModel by lazy { jsonModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL, randomizedEventSchema) }
+
+    private val primaryLiteAdvisorModel by lazy { jsonModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL, liteAdvisorSchema) }
+    private val fallbackLiteAdvisorModel by lazy { jsonModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL, liteAdvisorSchema) }
 
     private suspend fun streamJson(
         primary: GenerativeModel,
@@ -297,8 +314,8 @@ class AetherAiEngine {
         val json = streamJson(primaryDungeonModel, fallbackDungeonModel, prompt)
         Result.success(
             AiDungeonFlavor(
-                roomDescription = json.getString("roomDescription"),
-                clueText = json.getString("clueText")
+                roomDescription = json.optString("roomDescription", "The shifting chamber glows with arcane resonance and ancient stone pillars.").take(350),
+                clueText = json.optString("clueText", "Observe the ward-stones carefully before taking action.").take(220)
             )
         )
     } catch (e: CancellationException) {
@@ -515,6 +532,35 @@ class AetherAiEngine {
         throw e
     } catch (e: Exception) {
         Log.e(TAG, "generateRandomizedTownEvent failed", e)
+        Result.failure(e)
+    }
+
+    suspend fun recommendLiteGraphicsProfile(
+        snapshot: DeviceHardwareSnapshot
+    ): Result<AiLiteRecommendation> = try {
+        val prompt = """
+            Evaluate this Android device for a 2D/Canvas fantasy RPG with victory finisher animations and glowing shaders:
+            Model: ${snapshot.modelLabel}
+            Total RAM: ${snapshot.totalRamMb} MB (Available: ${snapshot.availableRamMb} MB)
+            Android Low-RAM Flag: ${snapshot.isLowRamFlag}
+            CPU Cores: ${snapshot.cpuCores}
+            Android SDK: ${snapshot.sdkInt}
+            System Animator Scale: ${snapshot.systemAnimatorScale}
+            If the device is an Android Lite / Go / low-RAM (<= 3200 MB) / <= 4-core device, recommend turning off animations and using low graphics. Otherwise allow full finisher animations and high graphics.
+        """.trimIndent()
+        val json = streamJson(primaryLiteAdvisorModel, fallbackLiteAdvisorModel, prompt)
+        val turnOff = json.optBoolean("turnOffAnimations", snapshot.isLiteHardware)
+        val lowGfx = json.optBoolean("useLowGraphics", snapshot.isLiteHardware)
+        val reason = json.optString(
+            "reason",
+            if (lowGfx) "Lite hardware detected (${snapshot.totalRamMb}MB RAM); animations disabled and low graphics engaged."
+            else "Capable hardware detected (${snapshot.totalRamMb}MB RAM); full animations & high graphics enabled."
+        )
+        Result.success(AiLiteRecommendation(turnOffAnimations = turnOff, useLowGraphics = lowGfx, reason = reason))
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "recommendLiteGraphicsProfile fallback to local heuristic", e)
         Result.failure(e)
     }
 }

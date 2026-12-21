@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,7 +42,6 @@ import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.LocalDrink
 import androidx.compose.material.icons.rounded.Map
-import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.QuestionMark
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
@@ -83,6 +83,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.example.model.GuildQuestTemplate
 import com.example.ui.theme.AetherCyan
 import com.example.ui.theme.AmethystArcane
@@ -107,6 +108,7 @@ private data class MatchCardModel(
 @Composable
 fun MatchingItemsMiniGameDialog(
     quest: GuildQuestTemplate,
+    heroLevel: Int = 1,
     onDismiss: () -> Unit,
     onCompleteQuest: (bonusGold: Long, bonusAp: Long) -> Unit
 ) {
@@ -119,11 +121,15 @@ fun MatchingItemsMiniGameDialog(
             Triple("shard", "Star Shard", Icons.Rounded.AutoAwesome to AetherCyan),
             Triple("herb", "Moon Herb", Icons.Rounded.Spa to EmeraldSage),
             Triple("compass", "Compass", Icons.Rounded.Explore to AmethystArcane),
-            Triple("tome", "Cipher Tome", Icons.Rounded.Book to GuildGold)
+            Triple("tome", "Cipher Tome", Icons.Rounded.Book to GuildGold),
+            Triple("shield", "Aegis Crest", Icons.Rounded.Shield to AmethystArcane)
         )
     }
 
-    val pairCount = quest.pairCount.coerceIn(3, cardCatalog.size)
+    // Mini-games scale in difficulty (more card pairs) as hero advances in level
+    val basePairs = quest.pairCount.coerceIn(3, cardCatalog.size)
+    val pairCount = (basePairs + (heroLevel / 3).toInt()).coerceIn(3, cardCatalog.size)
+
     val deck = remember(quest.id, pairCount) {
         val selected = cardCatalog.take(pairCount)
         val raw = selected.flatMap { (id, label, iconAndColor) ->
@@ -161,12 +167,17 @@ fun MatchingItemsMiniGameDialog(
         }
     }
 
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
         Card(
             colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
             border = BorderStroke(1.5.dp, GuildGold),
             shape = RoundedCornerShape(22.dp),
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .widthIn(max = 520.dp)
         ) {
             Column(
                 modifier = Modifier
@@ -182,7 +193,7 @@ fun MatchingItemsMiniGameDialog(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(quest.title, style = MaterialTheme.typography.titleMedium, color = GuildGold)
                         Text(
-                            text = "Pairs: ${matchedPairIds.size}/$pairCount • Moves: $moves (≤ ${pairCount * 2} for bonus)",
+                            text = "Pairs: ${matchedPairIds.size}/$pairCount (Lv.$heroLevel Advanced) • Moves: $moves",
                             style = MaterialTheme.typography.labelSmall,
                             color = AetherCyan
                         )
@@ -198,7 +209,7 @@ fun MatchingItemsMiniGameDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
-                val cols = if (pairCount <= 4) 4 else 4
+                val cols = 4
                 val rows = (deck.size + cols - 1) / cols
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (r in 0 until rows) {
@@ -250,7 +261,7 @@ fun MatchingItemsMiniGameDialog(
                                                     imageVector = card.icon,
                                                     contentDescription = card.label,
                                                     tint = card.accent,
-                                                    modifier = Modifier.size(26.dp)
+                                                    modifier = Modifier.size(24.dp)
                                                 )
                                                 Spacer(Modifier.height(4.dp))
                                                 Text(
@@ -265,7 +276,7 @@ fun MatchingItemsMiniGameDialog(
                                                     imageVector = Icons.Rounded.QuestionMark,
                                                     contentDescription = "Hidden card",
                                                     tint = GuildGold.copy(alpha = 0.7f),
-                                                    modifier = Modifier.size(24.dp)
+                                                    modifier = Modifier.size(22.dp)
                                                 )
                                             }
                                         }
@@ -332,6 +343,7 @@ private data class HiddenTargetItem(
 @Composable
 fun HiddenObjectsMiniGameDialog(
     quest: GuildQuestTemplate,
+    heroLevel: Int = 1,
     onDismiss: () -> Unit,
     onCompleteQuest: (bonusGold: Long, bonusAp: Long) -> Unit
 ) {
@@ -370,12 +382,17 @@ fun HiddenObjectsMiniGameDialog(
         label = "hintAlpha"
     )
 
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
         Card(
             colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
             border = BorderStroke(1.5.dp, AetherCyan),
             shape = RoundedCornerShape(22.dp),
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .widthIn(max = 520.dp)
         ) {
             Column(
                 modifier = Modifier
@@ -391,7 +408,7 @@ fun HiddenObjectsMiniGameDialog(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(quest.title, style = MaterialTheme.typography.titleMedium, color = GuildGold)
                         Text(
-                            text = "${quest.sceneTheme} • Found ${foundIds.size}/${targets.size}",
+                            text = "${quest.sceneTheme} • Found ${foundIds.size}/${targets.size} (Lv.$heroLevel)",
                             style = MaterialTheme.typography.labelSmall,
                             color = AetherCyan
                         )
@@ -448,20 +465,17 @@ fun HiddenObjectsMiniGameDialog(
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         val w = size.width
                         val h = size.height
-                        // Sky gradient
                         drawRect(
                             brush = Brush.verticalGradient(
                                 if (isHarbor) listOf(Color(0xFF0E172E), Color(0xFF1A2945), Color(0xFF111C2C))
                                 else listOf(Color(0xFF18223C), Color(0xFF283454), Color(0xFF1E2233))
                             )
                         )
-                        // Moon / Stars
                         drawCircle(
                             color = GuildGold.copy(alpha = 0.28f),
                             radius = w * 0.08f,
                             center = Offset(w * 0.85f, h * 0.16f)
                         )
-                        // Town buildings / rooftops or harbor warehouse silhouettes
                         drawRoundRect(
                             color = Color(0xFF202840),
                             topLeft = Offset(w * 0.05f, h * 0.22f),
@@ -474,31 +488,16 @@ fun HiddenObjectsMiniGameDialog(
                             size = Size(w * 0.30f, h * 0.42f),
                             cornerRadius = CornerRadius(12f, 12f)
                         )
-                        // Market awning / pier planks
                         drawRoundRect(
                             color = if (isHarbor) Color(0xFF332924) else Color(0xFF472C2C),
                             topLeft = Offset(w * 0.10f, h * 0.56f),
                             size = Size(w * 0.80f, h * 0.36f),
                             cornerRadius = CornerRadius(14f, 14f)
                         )
-                        // Fountain or Pier Water
                         drawCircle(
                             color = AetherCyan.copy(alpha = if (isHarbor) 0.22f else 0.18f),
                             radius = w * 0.13f,
                             center = Offset(w * 0.48f, h * 0.66f)
-                        )
-                        // Crates & barrels props for camouflage
-                        drawRoundRect(
-                            color = Color(0xFF553F2D),
-                            topLeft = Offset(w * 0.12f, h * 0.62f),
-                            size = Size(w * 0.14f, h * 0.16f),
-                            cornerRadius = CornerRadius(8f, 8f)
-                        )
-                        drawRoundRect(
-                            color = Color(0xFF4B3729),
-                            topLeft = Offset(w * 0.66f, h * 0.68f),
-                            size = Size(w * 0.18f, h * 0.16f),
-                            cornerRadius = CornerRadius(8f, 8f)
                         )
                     }
 

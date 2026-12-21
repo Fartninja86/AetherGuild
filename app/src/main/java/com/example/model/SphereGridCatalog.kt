@@ -763,11 +763,12 @@ object SphereGridCatalog {
 
     fun computeStats(profile: HeroProfile, activeCreature: AetherCreature?): ComputedHeroStats {
         val heroClass = profile.heroClassEnum()
-        var hp = heroClass.baseHp + (profile.level.toInt() - 1) * 14
-        var atk = heroClass.baseAtk + (profile.level.toInt() - 1) * 2 + (profile.weaponTier.toInt() - 1) * 4
-        var mag = heroClass.baseMag + (profile.level.toInt() - 1) * 2 + (profile.charmTier.toInt() - 1) * 4
-        var def = heroClass.baseDef + (profile.level.toInt() - 1) * 2 + (profile.charmTier.toInt() - 1) * 2
-        var spd = heroClass.baseSpd + (profile.level.toInt() - 1)
+        val race = HeroRace.fromTokens(profile.unlockedNodeIds, "${profile.userId}:${profile.heroName}:${profile.heroClass}")
+        var hp = heroClass.baseHp + race.hpBonus + (profile.level.toInt() - 1) * 14
+        var atk = heroClass.baseAtk + race.atkBonus + (profile.level.toInt() - 1) * 2 + (profile.weaponTier.toInt() - 1) * 4
+        var mag = heroClass.baseMag + race.magBonus + (profile.level.toInt() - 1) * 2 + (profile.charmTier.toInt() - 1) * 4
+        var def = heroClass.baseDef + race.defBonus + (profile.level.toInt() - 1) * 2 + (profile.charmTier.toInt() - 1) * 2
+        var spd = heroClass.baseSpd + race.spdBonus + (profile.level.toInt() - 1)
         val abilities = linkedSetOf(heroClass.primaryAbility)
 
         var multiplier = 1.15f

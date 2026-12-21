@@ -60,6 +60,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.foundation.layout.widthIn
 import com.example.model.ProfessionType
 import com.example.ui.theme.AetherCyan
 import com.example.ui.theme.AmethystArcane
@@ -88,16 +90,23 @@ data class MasterMiniGameResult(
 @Composable
 fun MasterMiniGameDialog(
     profession: ProfessionType,
+    heroLevel: Int = 1,
     onDismiss: () -> Unit,
     onComplete: (MasterMiniGameResult) -> Unit
 ) {
     BackHandler(onBack = onDismiss)
 
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
         Card(
             colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
             border = BorderStroke(1.5.dp, AetherCyan),
-            shape = RoundedCornerShape(22.dp)
+            shape = RoundedCornerShape(22.dp),
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .widthIn(max = 520.dp)
         ) {
             Column(
                 modifier = Modifier
@@ -118,25 +127,25 @@ fun MasterMiniGameDialog(
                         )
                         Text(
                             text = when (profession) {
-                                ProfessionType.BLACKSMITHING -> "Anvil Forge Rhythm"
-                                ProfessionType.ALCHEMY -> "Cauldron Essence Sequence"
-                                ProfessionType.RUNE_INSCRIPTION -> "Concentric Sigil Alignment"
-                                ProfessionType.BEAST_TAMING -> "Heartbeat Sanctuary Bond"
+                                ProfessionType.BLACKSMITHING -> "Anvil Forge Rhythm (Lv.$heroLevel)"
+                                ProfessionType.ALCHEMY -> "Cauldron Essence Sequence (Lv.$heroLevel)"
+                                ProfessionType.RUNE_INSCRIPTION -> "Concentric Sigil Alignment (Lv.$heroLevel)"
+                                ProfessionType.BEAST_TAMING -> "Heartbeat Sanctuary Bond (Lv.$heroLevel)"
                             },
                             style = MaterialTheme.typography.labelMedium,
                             color = AetherCyan
                         )
                     }
-                    IconButton(onClick = onDismiss) {
+                    IconButton(onClick = onDismiss, modifier = Modifier.testTag("close_master_minigame")) {
                         Icon(Icons.Rounded.Close, contentDescription = "Close mini-game")
                     }
                 }
 
                 when (profession) {
-                    ProfessionType.BLACKSMITHING -> BlacksmithMiniGame(onDismiss, onComplete)
-                    ProfessionType.ALCHEMY -> AlchemyMiniGame(onDismiss, onComplete)
-                    ProfessionType.RUNE_INSCRIPTION -> RuneMiniGame(onDismiss, onComplete)
-                    ProfessionType.BEAST_TAMING -> BeastTamingMiniGame(onDismiss, onComplete)
+                    ProfessionType.BLACKSMITHING -> BlacksmithMiniGame(heroLevel, onDismiss, onComplete)
+                    ProfessionType.ALCHEMY -> AlchemyMiniGame(heroLevel, onDismiss, onComplete)
+                    ProfessionType.RUNE_INSCRIPTION -> RuneMiniGame(heroLevel, onDismiss, onComplete)
+                    ProfessionType.BEAST_TAMING -> BeastTamingMiniGame(heroLevel, onDismiss, onComplete)
                 }
             }
         }
@@ -215,6 +224,7 @@ private fun MiniGameSummaryCard(
 // 1. BLACKSMITHING MINI-GAME: Anvil Forge Rhythm + Bellows Crucible Heat
 @Composable
 private fun BlacksmithMiniGame(
+    heroLevel: Int,
     onDismiss: () -> Unit,
     onComplete: (MasterMiniGameResult) -> Unit
 ) {
@@ -224,10 +234,15 @@ private fun BlacksmithMiniGame(
     var finalHeatInZone by remember { mutableStateOf(false) }
     var finishedResult by remember { mutableStateOf<MasterMiniGameResult?>(null) }
 
+    // Mini-games get progressively faster and more challenging as hero advances
+    val requiredStrikes = (4 + (heroLevel / 3)).coerceIn(4, 7)
+    val requiredSweetHits = (3 + (heroLevel / 4)).coerceIn(3, 5)
+    val hammerSpeedMs = (1150L - (heroLevel * 45L)).coerceAtLeast(650L)
+
     LaunchedEffect(finishedResult) {
         while (finishedResult == null) {
             delay(140L)
-            heat = (heat - 0.022f).coerceIn(0.15f, 1f)
+            heat = (heat - (0.022f + heroLevel * 0.001f)).coerceIn(0.12f, 1f)
         }
     }
 
@@ -236,7 +251,7 @@ private fun BlacksmithMiniGame(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1150),
+            animation = tween(durationMillis = hammerSpeedMs.toInt()),
             repeatMode = RepeatMode.Reverse
         ),
         label = "hammer_cursor"
@@ -244,15 +259,15 @@ private fun BlacksmithMiniGame(
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
-            text = "Pump the bellows to keep crucible heat in the 65%–90% golden band, then strike when the spark aligns!",
+            text = "Pump the bellows to keep crucible heat in the 65%–90% golden band, then strike when the spark aligns! (Lv.$heroLevel Challenge)",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
         Surface(color = ObsidianSurfaceHigh, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                ObjectiveRow("Complete 4 Forge Strikes ($strikeCount/4)", strikeCount >= 4, "Base Master Insight")
-                ObjectiveRow("Land 3+ Sweet-Spot Strikes ($sweetHits/3)", sweetHits >= 3, "+10 Blacksmith XP & +6 AP")
+                ObjectiveRow("Complete $requiredStrikes Forge Strikes ($strikeCount/$requiredStrikes)", strikeCount >= requiredStrikes, "Base Master Insight")
+                ObjectiveRow("Land $requiredSweetHits+ Sweet-Spot Strikes ($sweetHits/$requiredSweetHits)", sweetHits >= requiredSweetHits, "+10 Blacksmith XP & +6 AP")
                 ObjectiveRow("Finish in 65%–90% Crucible Heat", finalHeatInZone, "+1 Power Sphere")
             }
         }
@@ -364,13 +379,17 @@ private val alchemyReagents = listOf(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AlchemyMiniGame(
+    heroLevel: Int,
     onDismiss: () -> Unit,
     onComplete: (MasterMiniGameResult) -> Unit
 ) {
     val round1Seq = remember { listOf(0, 1, 2) }
     val round2Seq = remember { listOf(2, 0, 3, 1) }
+    val round3Seq = remember { listOf(3, 1, 2, 0, 2) } // Added advanced sequence for higher hero levels
 
     var round by remember { mutableIntStateOf(1) }
+    val maxRounds = if (heroLevel >= 4) 3 else 2
+
     var showingPreview by remember { mutableStateOf(true) }
     var stepIdx by remember { mutableIntStateOf(0) }
     var mistakes by remember { mutableIntStateOf(0) }
@@ -378,7 +397,11 @@ private fun AlchemyMiniGame(
     var feedback by remember { mutableStateOf("Memorize Elder Lyra's reagent order...") }
     var finishedResult by remember { mutableStateOf<MasterMiniGameResult?>(null) }
 
-    val activeSeq = if (round == 1) round1Seq else round2Seq
+    val activeSeq = when (round) {
+        1 -> round1Seq
+        2 -> round2Seq
+        else -> round3Seq
+    }
 
     LaunchedEffect(round, showingPreview) {
         if (showingPreview) {
@@ -455,14 +478,14 @@ private fun AlchemyMiniGame(
                                         if (reagent.id == activeSeq[stepIdx]) {
                                             val nextStep = stepIdx + 1
                                             if (nextStep >= activeSeq.size) {
-                                                if (round == 1) {
-                                                    round = 2
+                                                if (round < maxRounds) {
+                                                    round++
                                                     stepIdx = 0
                                                     showingPreview = true
-                                                    feedback = "Batch 1 distilled! Memorize Batch 2..."
+                                                    feedback = "Batch ${round - 1} distilled! Memorize Batch $round..."
                                                 } else {
                                                     val objectives = buildList {
-                                                        add("Distilled Both Alchemical Batches")
+                                                        add("Distilled All $maxRounds Alchemical Batches")
                                                         if (mistakes == 0) add("Flawless Reagent Sequence")
                                                         if (purity >= 80) add("Maintained $purity% Cauldron Purity")
                                                     }
@@ -505,6 +528,7 @@ private fun AlchemyMiniGame(
 // 3. RUNE-INSCRIPTION MINI-GAME: Concentric Sigil Rotation
 @Composable
 private fun RuneMiniGame(
+    heroLevel: Int,
     onDismiss: () -> Unit,
     onComplete: (MasterMiniGameResult) -> Unit
 ) {
@@ -516,13 +540,15 @@ private fun RuneMiniGame(
     var lastAlignedRing by remember { mutableStateOf("") }
     var finishedResult by remember { mutableStateOf<MasterMiniGameResult?>(null) }
 
+    val rotationLimit = (8 - (heroLevel / 2)).coerceAtLeast(5)
+
     fun checkCompletion(nextInner: Int, nextMiddle: Int, nextOuter: Int, nextRotations: Int, ringJustAligned: String) {
         if (nextInner == 0 && nextMiddle == 0 && nextOuter == 0) {
-            val efficient = nextRotations <= 8
+            val efficient = nextRotations <= rotationLimit
             val resonantOrder = ringJustAligned == "outer"
             val objectives = buildList {
                 add("Aligned All 3 Runic Rings")
-                if (efficient) add("Solved in $nextRotations Rotations (<= 8)")
+                if (efficient) add("Solved in $nextRotations Rotations (<= $rotationLimit)")
                 if (resonantOrder) add("Triggered Outer Ring Golden Resonance")
             }
             finishedResult = MasterMiniGameResult(
@@ -538,7 +564,7 @@ private fun RuneMiniGame(
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
-            text = "Align all 3 rune markers to the North Star (top). Note: Rotating Middle also shifts Inner by 90°.",
+            text = "Align all 3 rune markers to the North Star (top) in <= $rotationLimit rotations. Note: Rotating Middle also shifts Inner by 90°.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -546,7 +572,7 @@ private fun RuneMiniGame(
         Surface(color = ObsidianSurfaceHigh, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 ObjectiveRow("Align Inner, Middle & Outer Rings", finishedResult != null, "Base Master Insight")
-                ObjectiveRow("Solve in <= 8 Rotations (Used: $rotations)", rotations <= 8, "+10 Rune XP & +6 AP")
+                ObjectiveRow("Solve in <= $rotationLimit Rotations (Used: $rotations)", rotations <= rotationLimit, "+10 Rune XP & +6 AP")
                 ObjectiveRow("Lock Outer Ring Last for Resonance", lastAlignedRing == "outer" && finishedResult != null, "+1 Key Sphere")
             }
         }
@@ -679,6 +705,7 @@ private val beastCues = listOf(
 
 @Composable
 private fun BeastTamingMiniGame(
+    heroLevel: Int,
     onDismiss: () -> Unit,
     onComplete: (MasterMiniGameResult) -> Unit
 ) {
@@ -687,12 +714,33 @@ private fun BeastTamingMiniGame(
     var pulseSyncCount by remember { mutableIntStateOf(0) }
     var finishedResult by remember { mutableStateOf<MasterMiniGameResult?>(null) }
 
+    val extraCues = remember {
+        listOf(
+            CreatureMoodCue(
+                cueText = "A Tide Wyrmling bubbles gently in a crystalline pool, splashing cool mist.",
+                options = listOf("Offer Fresh Stream Water", "Stir the Water Firmly", "Sing a Tide Lullaby"),
+                correctIndex = 2
+            ),
+            CreatureMoodCue(
+                cueText = "A Basalt Tortoise thumps its heavy flipper against the mossy flagstone.",
+                options = listOf("Tough Armor Massage", "Gently Scratch Its Ridge", "Offer Iron Ore"),
+                correctIndex = 1
+            )
+        )
+    }
+    val allCues = remember(heroLevel) {
+        if (heroLevel >= 4) (beastCues + extraCues).shuffled() else beastCues
+    }
+    val targetCuesCount = allCues.size
+    val requiredPulses = if (heroLevel >= 3) 3 else 2
+
     val transition = rememberInfiniteTransition(label = "heartbeat_ring")
+    val pulseSpeedMs = (1200L - (heroLevel * 40L)).coerceAtLeast(700L)
     val pulse by transition.animateFloat(
         initialValue = 0.25f,
         targetValue = 0.95f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1200),
+            animation = tween(durationMillis = pulseSpeedMs.toInt()),
             repeatMode = RepeatMode.Reverse
         ),
         label = "pulse_radius"
@@ -700,16 +748,16 @@ private fun BeastTamingMiniGame(
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
-            text = "Read each creature's mood and tap the soothing response while the cyan ring passes through the golden heart band!",
+            text = "Read each creature's mood and tap the soothing response while the cyan ring passes through the golden heart band! ($targetCuesCount Cues, Lv.$heroLevel)",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
         Surface(color = ObsidianSurfaceHigh, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                ObjectiveRow("Observe 3 Sanctuary Cues (${if (finishedResult != null) 3 else cueIndex}/3)", finishedResult != null, "Base Master Insight")
-                ObjectiveRow("Read All 3 Moods Correctly ($moodCorrectCount/3)", moodCorrectCount == 3, "+10 Taming XP & +6 AP")
-                ObjectiveRow("Sync 2+ Heartbeat Pulses ($pulseSyncCount/2)", pulseSyncCount >= 2, "+1 Ability Sphere & +6% Bond")
+                ObjectiveRow("Observe $targetCuesCount Sanctuary Cues (${if (finishedResult != null) targetCuesCount else cueIndex}/$targetCuesCount)", finishedResult != null, "Base Master Insight")
+                ObjectiveRow("Read All $targetCuesCount Moods Correctly ($moodCorrectCount/$targetCuesCount)", moodCorrectCount == targetCuesCount, "+10 Taming XP & +6 AP")
+                ObjectiveRow("Sync $requiredPulses+ Heartbeat Pulses ($pulseSyncCount/$requiredPulses)", pulseSyncCount >= requiredPulses, "+1 Ability Sphere & +6% Bond")
             }
         }
 
@@ -757,19 +805,19 @@ private fun BeastTamingMiniGame(
                         val nextSync = if (inHeartBand) pulseSyncCount + 1 else pulseSyncCount
                         moodCorrectCount = nextMood
                         pulseSyncCount = nextSync
-                        if (cueIndex >= beastCues.lastIndex) {
+                        if (cueIndex >= allCues.lastIndex) {
                             val objectives = buildList {
-                                add("Observed All 3 Sanctuary Cues")
-                                if (nextMood == 3) add("Read All 3 Creature Moods")
-                                if (nextSync >= 2) add("Synced $nextSync Heartbeat Pulses")
+                                add("Observed All $targetCuesCount Sanctuary Cues")
+                                if (nextMood == targetCuesCount) add("Read All $targetCuesCount Creature Moods")
+                                if (nextSync >= requiredPulses) add("Synced $nextSync Heartbeat Pulses")
                             }
                             finishedResult = MasterMiniGameResult(
                                 profession = ProfessionType.BEAST_TAMING,
                                 score = objectives.size.coerceIn(1, 3),
                                 objectivesMet = objectives,
-                                bonusProfXp = if (nextMood == 3) 10 else 0,
-                                bonusAp = if (nextMood == 3) 6 else 0,
-                                insightRewardLabel = if (nextSync >= 2) "+1 Ability Sphere & +6% Bond" else "Empathy Mastered"
+                                bonusProfXp = if (nextMood == targetCuesCount) 10 else 0,
+                                bonusAp = if (nextMood == targetCuesCount) 6 else 0,
+                                insightRewardLabel = if (nextSync >= requiredPulses) "+1 Ability Sphere & +6% Bond" else "Empathy Mastered"
                             )
                         } else {
                             cueIndex++

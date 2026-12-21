@@ -20,7 +20,10 @@ import com.example.model.GameWorldCatalog
 import com.example.model.GuildQuestCatalog
 import com.example.model.GuildQuestTemplate
 import com.example.model.HeroClass
+import com.example.model.HeroGender
+import com.example.model.HeroIdentityCatalog
 import com.example.model.HeroProfile
+import com.example.model.HeroRace
 import com.example.model.HiddenDungeonTemplate
 import com.example.model.LodgingTierTemplate
 import com.example.model.LogCategory
@@ -198,15 +201,32 @@ class RpgViewModel(
         _transient.update { it.copy(lastBattleSummary = null) }
     }
 
-    fun createHero(heroName: String, heroClass: HeroClass) {
+    fun createHero(
+        heroName: String,
+        heroClass: HeroClass,
+        race: HeroRace = HeroRace.HUMAN,
+        gender: HeroGender = HeroGender.MALE,
+        seedCode: String = HeroIdentityCatalog.generateUniqueSeedCode(heroName)
+    ) {
         viewModelScope.launch {
-            _transient.update { it.copy(aiBusy = true, aiStatusMessage = "Awakening your class & companion lore...", errorMessage = null) }
+            _transient.update { it.copy(aiBusy = true, aiStatusMessage = "Awakening your lineage & companion lore...", errorMessage = null) }
             val species = GameWorldCatalog.speciesById(heroClass.starterSpeciesId)
-            val tempHero = HeroProfile(userId = currentUserId, heroName = heroName.ifBlank { "Aldric" }, heroClass = heroClass.name)
+            val initialTokens = HeroIdentityCatalog.buildTokens(
+                existingTokens = listOf(heroClass.startNodeId),
+                race = race,
+                gender = gender,
+                seedToken = seedCode
+            )
+            val tempHero = HeroProfile(
+                userId = currentUserId,
+                heroName = heroName.ifBlank { "Aldric" },
+                heroClass = heroClass.name,
+                unlockedNodeIds = initialTokens
+            )
             val bioResult = aiEngine.generateCreatureLore(
                 species = species,
                 hero = tempHero,
-                originContext = "Starter spirit partner met at the Oakhaven Guild Gate."
+                originContext = "Starter spirit partner met at the Oakhaven Guild Gate by a ${gender.displayName} ${race.displayName}."
             )
             bioResult.fold(
                 onSuccess = { bio ->
@@ -225,7 +245,7 @@ class RpgViewModel(
                         baseSpd = species.baseSpd.toLong(),
                         abilityName = species.abilityName
                     )
-                    repository.createInitialHero(heroName, heroClass, starter)
+                    repository.createInitialHero(heroName, heroClass, starter, initialTokens)
                         .onFailure { err ->
                             _transient.update { it.copy(errorMessage = err.localizedMessage ?: "Failed to save hero.") }
                         }
@@ -237,6 +257,38 @@ class RpgViewModel(
                 }
             )
             _transient.update { it.copy(aiBusy = false, aiStatusMessage = null) }
+        }
+    }
+
+    fun updateHeroAppearance(
+        hero: HeroProfile,
+        race: HeroRace,
+        gender: HeroGender,
+        seedCode: String = HeroIdentityCatalog.generateUniqueSeedCode(hero.heroName)
+    ) {
+        viewModelScope.launch {
+            val updatedTokens = HeroIdentityCatalog.buildTokens(
+                existingTokens = hero.unlockedNodeIds,
+                race = race,
+                gender = gender,
+                seedToken = seedCode
+            )
+            repository.updateHeroFields(mapOf("unlockedNodeIds" to updatedTokens))
+                .onSuccess {
+                    val dna = HeroIdentityCatalog.resolveDnaFromParts(
+                        seedCode = seedCode,
+                        race = race,
+                        gender = gender,
+                        heroClass = hero.heroClassEnum(),
+                        heroName = hero.heroName
+                    )
+                    _transient.update {
+                        it.copy(bannerMessage = "Updated look: ${dna.uniqueLookSummary}")
+                    }
+                }
+                .onFailure { err ->
+                    _transient.update { it.copy(errorMessage = err.localizedMessage ?: "Failed to update appearance.") }
+                }
         }
     }
 

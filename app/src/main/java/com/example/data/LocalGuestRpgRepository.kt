@@ -33,7 +33,8 @@ class LocalGuestRpgRepository(context: Context) : RpgDataSource {
     override suspend fun createInitialHero(
         heroName: String,
         heroClass: HeroClass,
-        starterCreature: AetherCreature
+        starterCreature: AetherCreature,
+        initialUnlockedTokens: List<String>
     ): Result<Unit> {
         val cleanName = heroName.trim().take(32).ifBlank { "Aldric" }
         val creatureId = UUID.randomUUID().toString()
@@ -64,7 +65,7 @@ class LocalGuestRpgRepository(context: Context) : RpgDataSource {
             abilitySpheres = 1L,
             keySpheres = 1L,
             activeNodeId = heroClass.startNodeId,
-            unlockedNodeIds = listOf(heroClass.startNodeId),
+            unlockedNodeIds = (listOf(heroClass.startNodeId) + initialUnlockedTokens).distinct().take(120),
             townTier = 1L,
             townDayPhase = TownDayPhase.MORNING.name,
             dungeonsCleared = 0L,

@@ -144,7 +144,8 @@ class RpgRepository(
     override suspend fun createInitialHero(
         heroName: String,
         heroClass: HeroClass,
-        starterCreature: AetherCreature
+        starterCreature: AetherCreature,
+        initialUnlockedTokens: List<String>
     ): Result<Unit> {
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
         return try {
@@ -188,7 +189,7 @@ class RpgRepository(
                 "abilitySpheres" to 1L,
                 "keySpheres" to 1L,
                 "activeNodeId" to heroClass.startNodeId,
-                "unlockedNodeIds" to listOf(heroClass.startNodeId),
+                "unlockedNodeIds" to (listOf(heroClass.startNodeId) + initialUnlockedTokens).distinct().take(120),
                 "townTier" to 1L,
                 "townDayPhase" to TownDayPhase.MORNING.name,
                 "dungeonsCleared" to 0L,

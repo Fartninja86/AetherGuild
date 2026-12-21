@@ -80,16 +80,21 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.compose.material.icons.rounded.Speed
 import com.example.data.AetherAiEngine
+import com.example.data.DevicePerformanceManager
+import com.example.data.GraphicsModePreference
 import com.example.data.LocalGuestRpgRepository
 import com.example.data.RpgRepository
 import com.example.data.configureAppCheck
+import com.example.model.HeroIdentityCatalog
 import com.example.model.SphereGridCatalog
 import com.example.model.UiState
 import com.example.ui.auth.HeroCreationScreen
 import com.example.ui.auth.attemptAutoSignIn
 import com.example.ui.auth.onGoogleSignInClicked
 import com.example.ui.auth.signOut
+import com.example.ui.components.HeroPortraitAvatar
 import com.example.ui.screens.ActionCombatOverlay
 import com.example.ui.screens.CharacterHubDialog
 import com.example.ui.screens.CharacterHubTab
@@ -246,6 +251,21 @@ private fun AetherguildRoot(
         }
     )
 
+    val perfManager = remember(context) { DevicePerformanceManager(context) }
+    val perfState by perfManager.state.collectAsStateWithLifecycle()
+    val aiPerfAdvisor = remember { AetherAiEngine() }
+    LaunchedEffect(perfState.preference, perfState.aiEvaluated) {
+        if (perfState.preference == GraphicsModePreference.AUTO && !perfState.aiEvaluated) {
+            aiPerfAdvisor.recommendLiteGraphicsProfile(perfState.hardware).onSuccess { rec ->
+                perfManager.applyAiRecommendation(
+                    turnOffAnimations = rec.turnOffAnimations,
+                    useLowGraphics = rec.useLowGraphics,
+                    reason = rec.reason
+                )
+            }
+        }
+    }
+
     val heroState by viewModel.heroState.collectAsStateWithLifecycle()
     val villagers by viewModel.villagersState.collectAsStateWithLifecycle()
     val creatures by viewModel.creaturesState.collectAsStateWithLifecycle()
@@ -325,8 +345,11 @@ private fun AetherguildRoot(
                     errorMessage = authErrorMessage ?: transient.errorMessage,
                     suggestedName = detectedDisplayName,
                     isGuest = isGuest,
+                    lowGraphicsMode = perfState.lowGraphicsMode,
                     onGoogleSignIn = if (isGuest) triggerGoogleSignIn else null,
-                    onCreateHero = { name, heroClass -> viewModel.createHero(name, heroClass) }
+                    onCreateHero = { name, heroClass, race, gender, seedCode ->
+                        viewModel.createHero(name, heroClass, race, gender, seedCode)
+                    }
                 )
             } else {
                 val activeCreature = creatures.firstOrNull { it.id == hero.activeCreatureId }
@@ -340,6 +363,8 @@ private fun AetherguildRoot(
                         session = activeCombat,
                         hero = hero,
                         activeCreature = activeCreature,
+                        animationsEnabled = perfState.animationsEnabled,
+                        lowGraphicsMode = perfState.lowGraphicsMode,
                         onCancelRetreat = { viewModel.cancelActiveCombat() },
                         onCombatFinished = { victory, remHp, maxHp, potionsUsed ->
                             viewModel.finishActiveCombat(hero, activeCreature, victory, remHp, maxHp, potionsUsed)
@@ -425,22 +450,35 @@ private fun AetherguildRoot(
                                                 horizontalArrangement = Arrangement.SpaceBetween,
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                Column(
+                                                Row(
                                                     modifier = Modifier
                                                         .weight(1f)
                                                         .clickable { characterHubTab = CharacterHubTab.SHEET }
-                                                        .testTag("hero_hud_identity")
+                                                        .testTag("hero_hud_identity"),
+                                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
                                                 ) {
-                                                    Text(
-                                                        text = "${hero.heroName} • Lv.${hero.level} ${hero.heroClassEnum().displayName}",
-                                                        style = MaterialTheme.typography.titleSmall,
-                                                        color = GuildGold
+                                                    HeroPortraitAvatar(
+                                                        hero = hero,
+                                                        size = 44.dp,
+                                                        lowGraphicsMode = perfState.lowGraphicsMode,
+                                                        showBadges = false
                                                     )
-                                                    Text(
-                                                        text = "${if (isGuest) "Guest" else "Cloud"} • ${hero.gold}G • HP ${heroStats.maxHp} • ATK ${heroStats.atk} • MAG ${heroStats.mag}",
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = AetherCyan
-                                                    )
+                                                    val heroDna = remember(hero.userId, hero.heroName, hero.heroClass, hero.unlockedNodeIds) {
+                                                        HeroIdentityCatalog.resolveDna(hero)
+                                                    }
+                                                    Column {
+                                                        Text(
+                                                            text = "${hero.heroName} • Lv.${hero.level} ${heroDna.race.displayName} ${hero.heroClassEnum().displayName}",
+                                                            style = MaterialTheme.typography.titleSmall,
+                                                            color = GuildGold
+                                                        )
+                                                        Text(
+                                                            text = "${if (isGuest) "Guest" else "Cloud"} • ${hero.gold}G • HP ${heroStats.maxHp} • ATK ${heroStats.atk} • MAG ${heroStats.mag}",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = AetherCyan
+                                                        )
+                                                    }
                                                 }
                                                 if (transient.aiBusy) {
                                                     Row(
@@ -508,6 +546,35 @@ private fun AetherguildRoot(
                                                         modifier = Modifier.testTag("hud_open_${hubTab.name.lowercase()}")
                                                     )
                                                 }
+                                                AssistChip(
+                                                    onClick = {
+                                                        val nextPref = when (perfState.preference) {
+                                                            GraphicsModePreference.AUTO -> GraphicsModePreference.LITE
+                                                            GraphicsModePreference.LITE -> GraphicsModePreference.HIGH
+                                                            GraphicsModePreference.HIGH -> GraphicsModePreference.AUTO
+                                                        }
+                                                        perfManager.setPreference(nextPref)
+                                                    },
+                                                    label = {
+                                                        Text(
+                                                            text = if (perfState.lowGraphicsMode) "Lite" else "High",
+                                                            style = MaterialTheme.typography.labelSmall
+                                                        )
+                                                    },
+                                                    leadingIcon = {
+                                                        Icon(
+                                                            Icons.Rounded.Speed,
+                                                            contentDescription = "Toggle graphics performance mode",
+                                                            modifier = Modifier.size(15.dp),
+                                                            tint = if (perfState.lowGraphicsMode) EmeraldSage else AetherCyan
+                                                        )
+                                                    },
+                                                    colors = AssistChipDefaults.assistChipColors(
+                                                        containerColor = ObsidianBg,
+                                                        labelColor = if (perfState.lowGraphicsMode) EmeraldSage else AetherCyan
+                                                    ),
+                                                    modifier = Modifier.testTag("hud_toggle_lite_mode")
+                                                )
                                             }
                                         }
                                     }
@@ -622,6 +689,11 @@ private fun AetherguildRoot(
                                 hero = hero,
                                 activeCreature = activeCreature,
                                 initialTab = initialHubTab,
+                                performanceState = perfState,
+                                onSetGraphicsPreference = { pref -> perfManager.setPreference(pref) },
+                                onUpdateAppearance = { race, gender, seedCode ->
+                                    viewModel.updateHeroAppearance(hero, race, gender, seedCode)
+                                },
                                 onDismiss = { characterHubTab = null },
                                 onOpenSphereGrid = { selectedTab = MainTab.SPHERE_GRID },
                                 onOpenTownProfessions = { selectedTab = MainTab.TOWN },
