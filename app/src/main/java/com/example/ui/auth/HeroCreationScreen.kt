@@ -32,6 +32,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,9 +57,14 @@ fun HeroCreationScreen(
     isBusy: Boolean,
     statusMessage: String?,
     errorMessage: String?,
+    suggestedName: String = "",
+    isGuest: Boolean = true,
+    onGoogleSignIn: (() -> Unit)? = null,
     onCreateHero: (String, HeroClass) -> Unit
 ) {
-    var heroName by remember { mutableStateOf("Aldric") }
+    var heroName by remember(suggestedName) {
+        mutableStateOf(suggestedName.trim().ifBlank { "Aldric" }.take(24))
+    }
     var selectedClass by remember { mutableStateOf(HeroClass.AETHERBLADE) }
 
     Scaffold(containerColor = ObsidianBg) { innerPadding ->
@@ -97,6 +103,33 @@ fun HeroCreationScreen(
                         .fillMaxWidth()
                         .testTag("hero_name_input")
                 )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (!isGuest && suggestedName.isNotBlank()) {
+                            "Auto-detected profile: $suggestedName"
+                        } else if (isGuest) {
+                            "Guest Mode (local save — link Google anytime)"
+                        } else {
+                            "Cloud Profile Active"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (isGuest) MaterialTheme.colorScheme.onSurfaceVariant else EmeraldSage,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (isGuest && onGoogleSignIn != null) {
+                        TextButton(
+                            onClick = onGoogleSignIn,
+                            modifier = Modifier.testTag("hero_creation_google_sync_button")
+                        ) {
+                            Text("Link Google", color = AetherCyan)
+                        }
+                    }
+                }
 
                 Text(
                     text = "Select Starting Class",

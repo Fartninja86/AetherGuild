@@ -29,7 +29,7 @@ import kotlinx.coroutines.tasks.await
 class RpgRepository(
     private val db: FirebaseFirestore,
     private val auth: FirebaseAuth = Firebase.auth
-) {
+) : RpgDataSource {
     constructor(context: Context) : this(
         FirebaseFirestore.getInstance(
             context.applicationContext.getString(R.string.firestore_database_id)
@@ -41,7 +41,7 @@ class RpgRepository(
             ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
     }
 
-    fun observeHeroProfile(userId: String): Flow<HeroProfile?> = flow {
+    override fun observeHeroProfile(userId: String): Flow<HeroProfile?> = flow {
         val uid = requireUserId()
         check(uid == userId) { "Signed-in user mismatch" }
         val path = "users/$uid"
@@ -67,7 +67,7 @@ class RpgRepository(
         )
     }
 
-    fun observeVillagers(userId: String): Flow<List<VillagerMemory>> = flow {
+    override fun observeVillagers(userId: String): Flow<List<VillagerMemory>> = flow {
         val uid = requireUserId()
         check(uid == userId) { "Signed-in user mismatch" }
         val path = "users/$uid/villagers"
@@ -91,7 +91,7 @@ class RpgRepository(
         )
     }
 
-    fun observeCreatures(userId: String): Flow<List<AetherCreature>> = flow {
+    override fun observeCreatures(userId: String): Flow<List<AetherCreature>> = flow {
         val uid = requireUserId()
         check(uid == userId) { "Signed-in user mismatch" }
         val path = "users/$uid/creatures"
@@ -115,7 +115,7 @@ class RpgRepository(
         )
     }
 
-    fun observeJournal(userId: String): Flow<List<AdventureLogEntry>> = flow {
+    override fun observeJournal(userId: String): Flow<List<AdventureLogEntry>> = flow {
         val uid = requireUserId()
         check(uid == userId) { "Signed-in user mismatch" }
         val path = "users/$uid/journal"
@@ -141,7 +141,7 @@ class RpgRepository(
         )
     }
 
-    suspend fun createInitialHero(
+    override suspend fun createInitialHero(
         heroName: String,
         heroClass: HeroClass,
         starterCreature: AetherCreature
@@ -229,7 +229,7 @@ class RpgRepository(
         }
     }
 
-    suspend fun updateHeroFields(fields: Map<String, Any>): Result<Unit> {
+    override suspend fun updateHeroFields(fields: Map<String, Any>): Result<Unit> {
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
         return try {
             val uid = requireUserId()
@@ -250,7 +250,7 @@ class RpgRepository(
         }
     }
 
-    suspend fun upsertVillagerMemory(
+    override suspend fun upsertVillagerMemory(
         villagerId: String,
         villagerName: String,
         role: String,
@@ -303,7 +303,7 @@ class RpgRepository(
         }
     }
 
-    suspend fun addCreature(creature: AetherCreature): Result<String> {
+    override suspend fun addCreature(creature: AetherCreature): Result<String> {
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/creatures"
         return try {
             val uid = requireUserId()
@@ -337,7 +337,7 @@ class RpgRepository(
         }
     }
 
-    suspend fun updateCreature(creatureId: String, fields: Map<String, Any>): Result<Unit> {
+    override suspend fun updateCreature(creatureId: String, fields: Map<String, Any>): Result<Unit> {
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/creatures/$creatureId"
         return try {
             val uid = requireUserId()
@@ -358,7 +358,7 @@ class RpgRepository(
         }
     }
 
-    suspend fun addJournalEntry(category: LogCategory, title: String, narration: String): Result<Unit> {
+    override suspend fun addJournalEntry(category: LogCategory, title: String, narration: String): Result<Unit> {
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/journal"
         return try {
             val uid = requireUserId()

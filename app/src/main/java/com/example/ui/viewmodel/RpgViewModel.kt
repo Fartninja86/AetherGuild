@@ -5,7 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.AetherAiEngine
 import com.example.data.AiRivalIntro
-import com.example.data.RpgRepository
+import com.example.data.RpgDataSource
 import com.example.model.AdventureLogEntry
 import com.example.model.AetherCreature
 import com.example.model.ArenaRivalTemplate
@@ -90,7 +90,7 @@ data class RpgTransientState(
 )
 
 class RpgViewModel(
-    private val repository: RpgRepository,
+    private val repository: RpgDataSource,
     private val aiEngine: AetherAiEngine,
     private val currentUserId: String
 ) : ViewModel() {

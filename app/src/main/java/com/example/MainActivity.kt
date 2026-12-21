@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Explore
@@ -47,6 +48,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -69,11 +71,13 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.data.AetherAiEngine
+import com.example.data.LocalGuestRpgRepository
 import com.example.data.RpgRepository
 import com.example.data.configureAppCheck
 import com.example.model.UiState
-import com.example.ui.auth.AuthScreen
 import com.example.ui.auth.HeroCreationScreen
+import com.example.ui.auth.attemptAutoSignIn
+import com.example.ui.auth.onGoogleSignInClicked
 import com.example.ui.auth.signOut
 import com.example.ui.screens.ActionCombatOverlay
 import com.example.ui.screens.CreatureSanctuaryScreen
@@ -121,7 +125,12 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun AppContent() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+    var checkingAutoSignIn by remember { mutableStateOf(Firebase.auth.currentUser == null) }
 
     DisposableEffect(Unit) {
         val listener = FirebaseAuth.AuthStateListener { auth ->
@@ -131,18 +140,71 @@ fun AppContent() {
         onDispose { Firebase.auth.removeAuthStateListener(listener) }
     }
 
-    val user = currentUser
-    if (user == null) {
-        AuthScreen(onAuthSuccess = { currentUser = Firebase.auth.currentUser })
+    LaunchedEffect(Unit) {
+        if (checkingAutoSignIn) {
+            attemptAutoSignIn(
+                context = context,
+                credentialManager = credentialManager,
+                onAuthSuccess = {
+                    currentUser = Firebase.auth.currentUser
+                    checkingAutoSignIn = false
+                },
+                onUnauthenticated = {
+                    checkingAutoSignIn = false
+                },
+                scope = scope
+            )
+        }
+    }
+
+    if (checkingAutoSignIn) {
+        Scaffold(containerColor = ObsidianBg) { padding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    CircularProgressIndicator(color = GuildGold)
+                    Text(
+                        text = "Detecting Play account...",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            }
+        }
     } else {
-        key(user.uid) {
-            AetherguildRoot(currentUserId = user.uid)
+        val user = currentUser
+        if (user != null) {
+            key(user.uid) {
+                AetherguildRoot(
+                    currentUserId = user.uid,
+                    detectedDisplayName = user.displayName.orEmpty(),
+                    isGuest = false
+                )
+            }
+        } else {
+            key("guest") {
+                AetherguildRoot(
+                    currentUserId = "guest_local",
+                    detectedDisplayName = "",
+                    isGuest = true
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun AetherguildRoot(currentUserId: String) {
+private fun AetherguildRoot(
+    currentUserId: String,
+    detectedDisplayName: String,
+    isGuest: Boolean
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
@@ -154,10 +216,15 @@ private fun AetherguildRoot(currentUserId: String) {
                 val app = checkNotNull(this[APPLICATION_KEY]) {
                     "APPLICATION_KEY missing from CreationExtras"
                 }
-                val databaseId = app.getString(R.string.firestore_database_id)
-                val db = FirebaseFirestore.getInstance(databaseId)
+                val repo = if (isGuest) {
+                    LocalGuestRpgRepository(app)
+                } else {
+                    val databaseId = app.getString(R.string.firestore_database_id)
+                    val db = FirebaseFirestore.getInstance(databaseId)
+                    RpgRepository(db)
+                }
                 RpgViewModel(
-                    repository = RpgRepository(db),
+                    repository = repo,
                     aiEngine = AetherAiEngine(),
                     currentUserId = currentUserId
                 )
@@ -171,11 +238,23 @@ private fun AetherguildRoot(currentUserId: String) {
     val journal by viewModel.journalState.collectAsStateWithLifecycle()
     val transient by viewModel.transient.collectAsStateWithLifecycle()
 
+    var authErrorMessage by remember { mutableStateOf<String?>(null) }
+    val triggerGoogleSignIn: () -> Unit = {
+        onGoogleSignInClicked(
+            context = context,
+            credentialManager = credentialManager,
+            onAuthSuccess = { authErrorMessage = null },
+            onAuthError = { msg -> authErrorMessage = msg },
+            scope = scope
+        )
+    }
+
     val snackbarHostState = remember { SnackbarHostState() }
-    LaunchedEffect(transient.bannerMessage, transient.errorMessage) {
-        val msg = transient.errorMessage ?: transient.bannerMessage
+    LaunchedEffect(transient.bannerMessage, transient.errorMessage, authErrorMessage) {
+        val msg = authErrorMessage ?: transient.errorMessage ?: transient.bannerMessage
         if (msg != null) {
             snackbarHostState.showSnackbar(msg)
+            authErrorMessage = null
             viewModel.clearMessages()
         }
     }
@@ -229,7 +308,10 @@ private fun AetherguildRoot(currentUserId: String) {
                 HeroCreationScreen(
                     isBusy = transient.aiBusy,
                     statusMessage = transient.aiStatusMessage,
-                    errorMessage = transient.errorMessage,
+                    errorMessage = authErrorMessage ?: transient.errorMessage,
+                    suggestedName = detectedDisplayName,
+                    isGuest = isGuest,
+                    onGoogleSignIn = if (isGuest) triggerGoogleSignIn else null,
                     onCreateHero = { name, heroClass -> viewModel.createHero(name, heroClass) }
                 )
             } else {
@@ -328,7 +410,7 @@ private fun AetherguildRoot(currentUserId: String) {
                                                     color = GuildGold
                                                 )
                                                 Text(
-                                                    text = "${hero.gold}G • S.Lv ${hero.sphereLevels} • Elixirs ${hero.potionsCount}",
+                                                    text = "${if (isGuest) "Guest" else "Cloud"} • ${hero.gold}G • S.Lv ${hero.sphereLevels} • Elixirs ${hero.potionsCount}",
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = AetherCyan
                                                 )
@@ -347,15 +429,31 @@ private fun AetherguildRoot(currentUserId: String) {
                                                     Text("AI", style = MaterialTheme.typography.labelSmall, color = AetherCyan)
                                                 }
                                             }
-                                            IconButton(
-                                                onClick = { signOut(credentialManager, scope) },
-                                                modifier = Modifier.testTag("sign_out_button")
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.AutoMirrored.Rounded.Logout,
-                                                    contentDescription = "Sign out",
-                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
+                                            if (isGuest) {
+                                                TextButton(
+                                                    onClick = triggerGoogleSignIn,
+                                                    modifier = Modifier.testTag("google_sync_button")
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.AccountCircle,
+                                                        contentDescription = "Sign in with Google",
+                                                        tint = GuildGold,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                    Spacer(Modifier.width(4.dp))
+                                                    Text("Sign in", color = GuildGold)
+                                                }
+                                            } else {
+                                                IconButton(
+                                                    onClick = { signOut(credentialManager, scope) },
+                                                    modifier = Modifier.testTag("sign_out_button")
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.AutoMirrored.Rounded.Logout,
+                                                        contentDescription = "Sign out",
+                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
                                             }
                                         }
                                     }
