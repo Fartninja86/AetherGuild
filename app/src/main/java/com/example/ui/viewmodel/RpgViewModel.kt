@@ -18,8 +18,11 @@ import com.example.model.GameWorldCatalog
 import com.example.model.HeroClass
 import com.example.model.HeroProfile
 import com.example.model.LogCategory
+import com.example.model.MasterShopEffect
+import com.example.model.MasterShopItem
 import com.example.model.MysteryDungeonGenerator
 import com.example.model.ProfessionType
+import com.example.ui.screens.MasterMiniGameResult
 import com.example.model.PuzzleKind
 import com.example.model.SphereGridCatalog
 import com.example.model.SphereNode
@@ -351,43 +354,150 @@ class RpgViewModel(
     }
 
     // --- Professions: Watch Master vs Train with Trainer & Crafting ---
-    fun completeWatchMaster(hero: HeroProfile, profession: ProfessionType, observationHits: Int) {
-        val score = observationHits.coerceIn(1, 3)
-        val xpGain = (12 + score * 6).toLong()
-        val apGain = (6 + score * 3).toLong()
+    fun completeWatchMaster(
+        hero: HeroProfile,
+        result: MasterMiniGameResult,
+        activeCreature: AetherCreature?
+    ) {
+        val profession = result.profession
+        val score = result.score.coerceIn(1, 3)
+        val xpGain = (14 + result.bonusProfXp).toLong()
+        val apGain = (6 + result.bonusAp).toLong()
         val xpField = professionXpFieldName(profession)
         val currentProfXp = GameWorldCatalog.professionXpFor(hero, profession)
 
+        val updates = mutableMapOf<String, Any>(
+            xpField to (currentProfXp + xpGain),
+            "ap" to (hero.ap + apGain)
+        )
+        var grantCompanionBond = false
+        when {
+            result.insightRewardLabel.contains("Power Sphere") -> {
+                updates["powerSpheres"] = (hero.powerSpheres + 1L).coerceAtMost(9999L)
+            }
+            result.insightRewardLabel.contains("Mana Sphere") -> {
+                updates["manaSpheres"] = (hero.manaSpheres + 1L).coerceAtMost(9999L)
+                updates["potionsCount"] = (hero.potionsCount + 1L).coerceAtMost(999L)
+            }
+            result.insightRewardLabel.contains("Key Sphere") -> {
+                updates["keySpheres"] = (hero.keySpheres + 1L).coerceAtMost(999L)
+            }
+            result.insightRewardLabel.contains("Ability Sphere") -> {
+                updates["abilitySpheres"] = (hero.abilitySpheres + 1L).coerceAtMost(9999L)
+                grantCompanionBond = true
+            }
+        }
+
         viewModelScope.launch {
             _transient.update { it.copy(aiBusy = true, aiStatusMessage = "Watching ${profession.masterName}'s craft...", errorMessage = null) }
-            val narrationResult = aiEngine.narrateMasterDemonstration(hero, profession, score)
-            repository.updateHeroFields(
-                mapOf(
-                    xpField to (currentProfXp + xpGain),
-                    "ap" to (hero.ap + apGain)
+            val narrationResult = aiEngine.narrateMasterDemonstration(hero, profession, score, result.objectivesMet)
+            repository.updateHeroFields(updates)
+            if (grantCompanionBond && activeCreature != null) {
+                repository.updateCreature(
+                    activeCreature.id,
+                    mapOf("bond" to (activeCreature.bond + 6L).coerceAtMost(100L))
                 )
-            )
+            }
             narrationResult.fold(
                 onSuccess = { narration ->
                     _transient.update {
                         it.copy(
                             lastMasterNarration = narration,
-                            bannerMessage = "Learned by watching ${profession.masterName}! +$xpGain ${profession.displayName} XP, +$apGain AP."
+                            bannerMessage = "Insights from ${profession.masterName}: +$xpGain ${profession.displayName} XP, +$apGain AP (${result.insightRewardLabel})!"
                         )
                     }
                     repository.addJournalEntry(
                         LogCategory.PROFESSION,
-                        "Observed ${profession.masterName}",
+                        "Observed ${profession.masterName} ($score/3)",
                         narration
                     )
                 },
                 onFailure = { err ->
                     _transient.update {
-                        it.copy(errorMessage = "Master demonstration narration error: ${err.localizedMessage}")
+                        it.copy(
+                            bannerMessage = "Gained +$xpGain ${profession.displayName} XP & +$apGain AP (${result.insightRewardLabel})!",
+                            errorMessage = "Master demonstration narration error: ${err.localizedMessage}"
+                        )
                     }
                 }
             )
             _transient.update { it.copy(aiBusy = false, aiStatusMessage = null) }
+        }
+    }
+
+    fun buyFromMaster(
+        hero: HeroProfile,
+        item: MasterShopItem,
+        masterName: String,
+        activeCreature: AetherCreature?
+    ) {
+        if (hero.gold < item.goldCost) {
+            _transient.update { it.copy(errorMessage = "Requires ${item.goldCost}G to purchase ${item.name}.") }
+            return
+        }
+        val updates = mutableMapOf<String, Any>("gold" to (hero.gold - item.goldCost))
+        var creatureUpdateFields: Map<String, Any>? = null
+
+        when (item.effect) {
+            MasterShopEffect.UPGRADE_WEAPON -> {
+                if (hero.weaponTier >= 10L) {
+                    _transient.update { it.copy(bannerMessage = "Your equipped weapon is already Tier 10!") }
+                    return
+                }
+                updates["weaponTier"] = hero.weaponTier + 1L
+            }
+            MasterShopEffect.UPGRADE_CHARM -> {
+                if (hero.charmTier >= 10L) {
+                    _transient.update { it.copy(bannerMessage = "Your Aether Charm is already Tier 10!") }
+                    return
+                }
+                updates["charmTier"] = hero.charmTier + 1L
+            }
+            MasterShopEffect.UPGRADE_COMPANION_GEAR -> {
+                if (activeCreature == null) {
+                    _transient.update { it.copy(errorMessage = "Set an active companion in Beasts before equipping companion gear.") }
+                    return
+                }
+                creatureUpdateFields = mapOf(
+                    "baseAtk" to (activeCreature.baseAtk + 3L).coerceAtMost(999L),
+                    "baseDef" to (activeCreature.baseDef + 3L).coerceAtMost(999L),
+                    "baseSpd" to (activeCreature.baseSpd + 2L).coerceAtMost(999L),
+                    "bond" to (activeCreature.bond + 10L).coerceAtMost(100L)
+                )
+            }
+            MasterShopEffect.ELIXIR_PACK -> {
+                updates["potionsCount"] = (hero.potionsCount + 3L).coerceAtMost(999L)
+            }
+            MasterShopEffect.POWER_SPHERE -> {
+                updates["powerSpheres"] = (hero.powerSpheres + 1L).coerceAtMost(9999L)
+            }
+            MasterShopEffect.MANA_SPHERE -> {
+                updates["manaSpheres"] = (hero.manaSpheres + 1L).coerceAtMost(9999L)
+            }
+            MasterShopEffect.KEY_SPHERE -> {
+                updates["keySpheres"] = (hero.keySpheres + 1L).coerceAtMost(999L)
+            }
+            MasterShopEffect.ABILITY_SPHERE -> {
+                updates["abilitySpheres"] = (hero.abilitySpheres + 1L).coerceAtMost(9999L)
+            }
+        }
+
+        viewModelScope.launch {
+            repository.updateHeroFields(updates).onSuccess {
+                if (creatureUpdateFields != null && activeCreature != null) {
+                    repository.updateCreature(activeCreature.id, creatureUpdateFields)
+                }
+                repository.addJournalEntry(
+                    LogCategory.TOWN,
+                    "Purchased ${item.name}",
+                    "Bought ${item.name} from $masterName for ${item.goldCost}G."
+                )
+                _transient.update {
+                    it.copy(bannerMessage = "Purchased ${item.name} from $masterName!")
+                }
+            }.onFailure { err ->
+                _transient.update { it.copy(errorMessage = err.localizedMessage ?: "Purchase failed.") }
+            }
         }
     }
 
@@ -430,6 +540,8 @@ class RpgViewModel(
             return
         }
         val updates = mutableMapOf<String, Any>("gold" to (hero.gold - recipe.goldCost))
+        var creatureUpdateFields: Map<String, Any>? = null
+
         when (recipe.id) {
             "forge_weapon" -> {
                 if (hero.weaponTier >= 10L) {
@@ -450,17 +562,28 @@ class RpgViewModel(
                 updates["charmTier"] = hero.charmTier + 1L
             }
             "etch_key_sphere" -> updates["keySpheres"] = hero.keySpheres + 1L
+            "upgrade_companion_crest" -> {
+                if (activeCreature == null) {
+                    _transient.update { it.copy(errorMessage = "Summon or select an active companion in Beasts first.") }
+                    return
+                }
+                creatureUpdateFields = mapOf(
+                    "baseAtk" to (activeCreature.baseAtk + 3L).coerceAtMost(999L),
+                    "baseDef" to (activeCreature.baseDef + 3L).coerceAtMost(999L),
+                    "bond" to (activeCreature.bond + 8L).coerceAtMost(100L)
+                )
+            }
             "carve_ability_sphere" -> {
                 updates["abilitySpheres"] = hero.abilitySpheres + 1L
+                if (activeCreature != null) {
+                    creatureUpdateFields = mapOf("bond" to (activeCreature.bond + 5L).coerceAtMost(100L))
+                }
             }
         }
         viewModelScope.launch {
             repository.updateHeroFields(updates).onSuccess {
-                if (recipe.id == "carve_ability_sphere" && activeCreature != null) {
-                    repository.updateCreature(
-                        activeCreature.id,
-                        mapOf("bond" to (activeCreature.bond + 5L).coerceAtMost(100L))
-                    )
+                if (creatureUpdateFields != null && activeCreature != null) {
+                    repository.updateCreature(activeCreature.id, creatureUpdateFields)
                 }
                 _transient.update { it.copy(bannerMessage = "Crafted ${recipe.title}: ${recipe.rewardSummary}") }
             }

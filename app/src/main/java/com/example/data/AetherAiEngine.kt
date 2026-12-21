@@ -274,14 +274,21 @@ class AetherAiEngine {
     suspend fun narrateMasterDemonstration(
         hero: HeroProfile,
         profession: ProfessionType,
-        observationScore: Int
+        observationScore: Int,
+        objectivesAchieved: List<String> = emptyList()
     ): Result<String> = try {
+        val objectiveLine = if (objectivesAchieved.isEmpty()) {
+            "Standard observation completed."
+        } else {
+            "Objectives Mastered: ${objectivesAchieved.joinToString("; ")}"
+        }
         val prompt = """
             Profession: ${profession.displayName}
             Master: ${profession.masterName}
             Hero: ${hero.heroName} (${hero.heroClassEnum().displayName})
             Observation Focus Score: $observationScore/3
-            Write 2-3 vivid sentences where ${profession.masterName} demonstrates a secret ${profession.displayName} technique and comments on how keenly ${hero.heroName} watched.
+            $objectiveLine
+            Write 2-3 vivid sentences where ${profession.masterName} demonstrates a secret ${profession.displayName} technique and comments on the valuable insights ${hero.heroName} gained.
         """.trimIndent()
         Result.success(streamText(prompt))
     } catch (e: CancellationException) {

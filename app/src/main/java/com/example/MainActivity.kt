@@ -22,16 +22,25 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.LocationCity
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Pets
+import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -74,12 +83,15 @@ import com.example.data.AetherAiEngine
 import com.example.data.LocalGuestRpgRepository
 import com.example.data.RpgRepository
 import com.example.data.configureAppCheck
+import com.example.model.SphereGridCatalog
 import com.example.model.UiState
 import com.example.ui.auth.HeroCreationScreen
 import com.example.ui.auth.attemptAutoSignIn
 import com.example.ui.auth.onGoogleSignInClicked
 import com.example.ui.auth.signOut
 import com.example.ui.screens.ActionCombatOverlay
+import com.example.ui.screens.CharacterHubDialog
+import com.example.ui.screens.CharacterHubTab
 import com.example.ui.screens.CreatureSanctuaryScreen
 import com.example.ui.screens.MysteryDungeonScreen
 import com.example.ui.screens.RivalArenaScreen
@@ -199,6 +211,7 @@ fun AppContent() {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AetherguildRoot(
     currentUserId: String,
@@ -331,6 +344,10 @@ private fun AetherguildRoot(
                     )
                 } else {
                     var selectedTab by remember { mutableStateOf(MainTab.TOWN) }
+                    var characterHubTab by remember { mutableStateOf<CharacterHubTab?>(null) }
+                    val heroStats = remember(hero, activeCreature) {
+                        SphereGridCatalog.computeStats(hero, activeCreature)
+                    }
 
                     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                         val useRail = maxWidth >= 680.dp
@@ -390,68 +407,104 @@ private fun AetherguildRoot(
                                 }
 
                                 Column(modifier = Modifier.weight(1f).fillMaxSize()) {
-                                    // Top Hero HUD Bar
+                                    // Top Hero HUD Bar + Character Understanding & Quick Access
                                     Surface(
                                         color = ObsidianSurface,
                                         border = BorderStroke(1.dp, ObsidianOutline),
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
-                                        Row(
+                                        Column(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
+                                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = "${hero.heroName} • Lv.${hero.level} ${hero.heroClassEnum().displayName}",
-                                                    style = MaterialTheme.typography.titleSmall,
-                                                    color = GuildGold
-                                                )
-                                                Text(
-                                                    text = "${if (isGuest) "Guest" else "Cloud"} • ${hero.gold}G • S.Lv ${hero.sphereLevels} • Elixirs ${hero.potionsCount}",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = AetherCyan
-                                                )
-                                            }
-                                            if (transient.aiBusy) {
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                    modifier = Modifier.padding(end = 8.dp)
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .clickable { characterHubTab = CharacterHubTab.SHEET }
+                                                        .testTag("hero_hud_identity")
                                                 ) {
-                                                    CircularProgressIndicator(
-                                                        modifier = Modifier.size(16.dp),
-                                                        strokeWidth = 2.dp,
+                                                    Text(
+                                                        text = "${hero.heroName} • Lv.${hero.level} ${hero.heroClassEnum().displayName}",
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                        color = GuildGold
+                                                    )
+                                                    Text(
+                                                        text = "${if (isGuest) "Guest" else "Cloud"} • ${hero.gold}G • HP ${heroStats.maxHp} • ATK ${heroStats.atk} • MAG ${heroStats.mag}",
+                                                        style = MaterialTheme.typography.labelSmall,
                                                         color = AetherCyan
                                                     )
-                                                    Text("AI", style = MaterialTheme.typography.labelSmall, color = AetherCyan)
+                                                }
+                                                if (transient.aiBusy) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                        modifier = Modifier.padding(end = 8.dp)
+                                                    ) {
+                                                        CircularProgressIndicator(
+                                                            modifier = Modifier.size(16.dp),
+                                                            strokeWidth = 2.dp,
+                                                            color = AetherCyan
+                                                        )
+                                                        Text("AI", style = MaterialTheme.typography.labelSmall, color = AetherCyan)
+                                                    }
+                                                }
+                                                if (isGuest) {
+                                                    TextButton(
+                                                        onClick = triggerGoogleSignIn,
+                                                        modifier = Modifier.testTag("google_sync_button")
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.AccountCircle,
+                                                            contentDescription = "Sign in with Google",
+                                                            tint = GuildGold,
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                        Spacer(Modifier.width(4.dp))
+                                                        Text("Sign in", color = GuildGold)
+                                                    }
+                                                } else {
+                                                    IconButton(
+                                                        onClick = { signOut(credentialManager, scope) },
+                                                        modifier = Modifier.testTag("sign_out_button")
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.AutoMirrored.Rounded.Logout,
+                                                            contentDescription = "Sign out",
+                                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                                        )
+                                                    }
                                                 }
                                             }
-                                            if (isGuest) {
-                                                TextButton(
-                                                    onClick = triggerGoogleSignIn,
-                                                    modifier = Modifier.testTag("google_sync_button")
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.AccountCircle,
-                                                        contentDescription = "Sign in with Google",
-                                                        tint = GuildGold,
-                                                        modifier = Modifier.size(18.dp)
-                                                    )
-                                                    Spacer(Modifier.width(4.dp))
-                                                    Text("Sign in", color = GuildGold)
-                                                }
-                                            } else {
-                                                IconButton(
-                                                    onClick = { signOut(credentialManager, scope) },
-                                                    modifier = Modifier.testTag("sign_out_button")
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.AutoMirrored.Rounded.Logout,
-                                                        contentDescription = "Sign out",
-                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+
+                                            FlowRow(
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                val quickAccessItems = listOf(
+                                                    Triple(CharacterHubTab.SHEET, "Sheet", Icons.Rounded.Person),
+                                                    Triple(CharacterHubTab.SKILLS, "Skills", Icons.Rounded.AutoAwesome),
+                                                    Triple(CharacterHubTab.PROFESSIONS, "Professions", Icons.Rounded.School),
+                                                    Triple(CharacterHubTab.EQUIPMENT, "Equipment", Icons.Rounded.Shield)
+                                                )
+                                                quickAccessItems.forEach { (hubTab, label, icon) ->
+                                                    AssistChip(
+                                                        onClick = { characterHubTab = hubTab },
+                                                        label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                                                        leadingIcon = {
+                                                            Icon(icon, contentDescription = null, modifier = Modifier.size(15.dp), tint = GuildGold)
+                                                        },
+                                                        colors = AssistChipDefaults.assistChipColors(
+                                                            containerColor = ObsidianBg,
+                                                            labelColor = MaterialTheme.colorScheme.onSurface
+                                                        ),
+                                                        modifier = Modifier.testTag("hud_open_${hubTab.name.lowercase()}")
                                                     )
                                                 }
                                             }
@@ -471,8 +524,11 @@ private fun AetherguildRoot(
                                                 onTalkToVillager = { bp, mem, msg ->
                                                     viewModel.talkToVillager(hero, bp, mem, msg)
                                                 },
-                                                onCompleteWatchMaster = { prof, hits ->
-                                                    viewModel.completeWatchMaster(hero, prof, hits)
+                                                onCompleteWatchMaster = { result ->
+                                                    viewModel.completeWatchMaster(hero, result, activeCreature)
+                                                },
+                                                onBuyFromMaster = { item, masterName ->
+                                                    viewModel.buyFromMaster(hero, item, masterName, activeCreature)
                                                 },
                                                 onTrainWithTrainer = { prof ->
                                                     viewModel.trainWithTrainer(hero, prof)
@@ -527,6 +583,19 @@ private fun AetherguildRoot(
                                     }
                                 }
                             }
+                        }
+
+                        characterHubTab?.let { initialHubTab ->
+                            CharacterHubDialog(
+                                hero = hero,
+                                activeCreature = activeCreature,
+                                initialTab = initialHubTab,
+                                onDismiss = { characterHubTab = null },
+                                onOpenSphereGrid = { selectedTab = MainTab.SPHERE_GRID },
+                                onOpenTownProfessions = { selectedTab = MainTab.TOWN },
+                                onTrainWithTrainer = { prof -> viewModel.trainWithTrainer(hero, prof) },
+                                onCraftRecipe = { recipe -> viewModel.craftRecipe(hero, recipe, activeCreature) }
+                            )
                         }
 
                         // AI Game Master Post-Combat Narration Modal

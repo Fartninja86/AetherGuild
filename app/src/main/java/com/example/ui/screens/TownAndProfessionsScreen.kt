@@ -28,7 +28,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Build
@@ -39,6 +41,8 @@ import androidx.compose.material.icons.rounded.HistoryEdu
 import androidx.compose.material.icons.rounded.LocationCity
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.ShoppingBag
+import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
@@ -59,15 +63,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -81,7 +82,9 @@ import com.example.model.AetherCreature
 import com.example.model.CraftRecipe
 import com.example.model.GameWorldCatalog
 import com.example.model.HeroProfile
+import com.example.model.MasterShopItem
 import com.example.model.ProfessionType
+import com.example.model.TownDayPhase
 import com.example.model.VillagerBlueprint
 import com.example.model.VillagerMemory
 import com.example.ui.theme.AetherCyan
@@ -93,7 +96,6 @@ import com.example.ui.theme.ObsidianBg
 import com.example.ui.theme.ObsidianOutline
 import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.ObsidianSurfaceHigh
-import kotlin.math.abs
 
 private enum class TownSubTab(val label: String) {
     VILLAGERS("Cozy Town"),
@@ -112,12 +114,14 @@ fun TownAndProfessionsScreen(
     lastMasterNarration: String?,
     onAdvanceDayPhase: () -> Unit,
     onTalkToVillager: (VillagerBlueprint, VillagerMemory?, String) -> Unit,
-    onCompleteWatchMaster: (ProfessionType, Int) -> Unit,
+    onCompleteWatchMaster: (MasterMiniGameResult) -> Unit,
+    onBuyFromMaster: (MasterShopItem, String) -> Unit,
     onTrainWithTrainer: (ProfessionType) -> Unit,
     onCraftRecipe: (CraftRecipe) -> Unit
 ) {
     var selectedSubTab by remember { mutableStateOf(TownSubTab.VILLAGERS) }
     var activeVillagerDialog by remember { mutableStateOf<VillagerBlueprint?>(null) }
+    var activeMasterShop by remember { mutableStateOf<VillagerBlueprint?>(null) }
     var activeWatchMaster by remember { mutableStateOf<ProfessionType?>(null) }
 
     val dayPhase = hero.dayPhaseEnum()
@@ -262,6 +266,8 @@ fun TownAndProfessionsScreen(
                     val memory = villagers.firstOrNull { it.id == blueprint.id }
                     val affinity = memory?.affinity ?: 10L
                     val routine = blueprint.routineFor(dayPhase, effectiveTier)
+                    val isMasterMerchant = blueprint.sellingPhases.isNotEmpty()
+                    val isSellingNow = blueprint.isSellingIn(dayPhase)
 
                     Card(
                         colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
@@ -306,6 +312,33 @@ fun TownAndProfessionsScreen(
                                 }
                             }
 
+                            if (isMasterMerchant) {
+                                Surface(
+                                    color = ObsidianSurfaceHigh,
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, if (isSellingNow) EmeraldSage else ObsidianOutline)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = if (isSellingNow) "Selling Equipment Now" else blueprint.sellingScheduleLabel(),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (isSellingNow) EmeraldSage else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            text = if (isSellingNow) "OPEN" else "CLOSED",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (isSellingNow) GuildGold else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+
                             Text(
                                 text = memory?.lastDialogue?.ifBlank { blueprint.defaultGreeting } ?: blueprint.defaultGreeting,
                                 style = MaterialTheme.typography.bodyMedium
@@ -327,8 +360,18 @@ fun TownAndProfessionsScreen(
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.End
+                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
                             ) {
+                                if (isMasterMerchant) {
+                                    OutlinedButton(
+                                        onClick = { activeMasterShop = blueprint },
+                                        modifier = Modifier.testTag("visit_master_shop_${blueprint.id}")
+                                    ) {
+                                        Icon(Icons.Rounded.Storefront, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(if (isSellingNow) "Buy Gear" else "Shop Hours")
+                                    }
+                                }
                                 Button(
                                     onClick = { activeVillagerDialog = blueprint },
                                     colors = ButtonDefaults.buttonColors(
@@ -366,6 +409,8 @@ fun TownAndProfessionsScreen(
                     val xp = GameWorldCatalog.professionXpFor(hero, profession)
                     val profLevel = GameWorldCatalog.professionLevel(xp)
                     val levelProgress = (xp % 40L).toFloat() / 40f
+                    val masterBlueprint = GameWorldCatalog.villagers.firstOrNull { it.profession == profession }
+                    val isSellingNow = masterBlueprint?.isSellingIn(dayPhase) == true
 
                     Card(
                         colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
@@ -380,7 +425,7 @@ fun TownAndProfessionsScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Column {
+                                Column(modifier = Modifier.weight(1f)) {
                                     Text(profession.displayName, style = MaterialTheme.typography.titleMedium, color = GuildGold)
                                     Text(profession.specialty, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
@@ -399,7 +444,7 @@ fun TownAndProfessionsScreen(
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Button(
                                     onClick = { activeWatchMaster = profession },
@@ -410,7 +455,7 @@ fun TownAndProfessionsScreen(
                                         .testTag("watch_master_${profession.name.lowercase()}")
                                 ) {
                                     Icon(Icons.Rounded.Visibility, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(6.dp))
+                                    Spacer(Modifier.width(4.dp))
                                     Text("Watch ${profession.masterName.substringAfter(" ")}", maxLines = 1)
                                 }
 
@@ -422,8 +467,24 @@ fun TownAndProfessionsScreen(
                                         .testTag("train_trainer_${profession.name.lowercase()}")
                                 ) {
                                     Icon(Icons.Rounded.School, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(6.dp))
+                                    Spacer(Modifier.width(4.dp))
                                     Text("Trainer (35G)", maxLines = 1)
+                                }
+                            }
+
+                            if (masterBlueprint != null) {
+                                OutlinedButton(
+                                    onClick = { activeMasterShop = masterBlueprint },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("prof_shop_${masterBlueprint.id}")
+                                ) {
+                                    Icon(Icons.Rounded.Storefront, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        if (isSellingNow) "Browse ${masterBlueprint.name}'s Equipment Shop (Open)"
+                                        else "${masterBlueprint.name}'s Shop (${masterBlueprint.sellingScheduleLabel()})"
+                                    )
                                 }
                             }
                         }
@@ -530,21 +591,141 @@ fun TownAndProfessionsScreen(
             blueprint = blueprint,
             memory = memory,
             routine = blueprint.routineFor(dayPhase, effectiveTier),
+            isSellingNow = blueprint.isSellingIn(dayPhase),
             aiBusy = aiBusy,
             onDismiss = { activeVillagerDialog = null },
+            onOpenShop = {
+                activeVillagerDialog = null
+                activeMasterShop = blueprint
+            },
             onSend = { msg -> onTalkToVillager(blueprint, memory, msg) }
         )
     }
 
+    activeMasterShop?.let { master ->
+        MasterShopDialog(
+            master = master,
+            hero = hero,
+            activeCreature = activeCreature,
+            dayPhase = dayPhase,
+            townTier = effectiveTier,
+            onDismiss = { activeMasterShop = null },
+            onBuyItem = { item -> onBuyFromMaster(item, master.name) }
+        )
+    }
+
     activeWatchMaster?.let { profession ->
-        WatchMasterDialog(
+        MasterMiniGameDialog(
             profession = profession,
             onDismiss = { activeWatchMaster = null },
-            onComplete = { hits ->
+            onComplete = { result ->
                 activeWatchMaster = null
-                onCompleteWatchMaster(profession, hits)
+                onCompleteWatchMaster(result)
             }
         )
+    }
+}
+
+@Composable
+private fun MasterShopDialog(
+    master: VillagerBlueprint,
+    hero: HeroProfile,
+    activeCreature: AetherCreature?,
+    dayPhase: TownDayPhase,
+    townTier: Int,
+    onDismiss: () -> Unit,
+    onBuyItem: (MasterShopItem) -> Unit
+) {
+    BackHandler(onBack = onDismiss)
+    val isSellingNow = master.isSellingIn(dayPhase)
+    val wares = GameWorldCatalog.shopItemsForMaster(master.id, townTier)
+
+    Dialog(onDismissRequest = onDismiss) {
+        Card(
+            colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
+            border = BorderStroke(1.5.dp, if (isSellingNow) GuildGold else ObsidianOutline),
+            shape = RoundedCornerShape(22.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("${master.name}'s Wares", style = MaterialTheme.typography.titleLarge, color = GuildGold)
+                        Text(
+                            text = "Your Gold: ${hero.gold}G • ${dayPhase.displayName}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = AetherCyan
+                        )
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Close shop")
+                    }
+                }
+
+                if (!isSellingNow) {
+                    Surface(
+                        color = ObsidianSurfaceHigh,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, EmberCoral)
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("${master.name} is not vending right now.", style = MaterialTheme.typography.titleSmall, color = EmberCoral)
+                            Text(
+                                text = "${master.sellingScheduleLabel()}. Use Pass Time in Town to visit when their stall is open.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                } else {
+                    wares.forEach { item ->
+                        val affordable = hero.gold >= item.goldCost
+                        val needsCompanion = item.effect == com.example.model.MasterShopEffect.UPGRADE_COMPANION_GEAR && activeCreature == null
+                        val maxWeapon = item.effect == com.example.model.MasterShopEffect.UPGRADE_WEAPON && hero.weaponTier >= 10L
+                        val maxCharm = item.effect == com.example.model.MasterShopEffect.UPGRADE_CHARM && hero.charmTier >= 10L
+                        val canBuy = affordable && !needsCompanion && !maxWeapon && !maxCharm
+
+                        Surface(
+                            color = ObsidianSurfaceHigh,
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, ObsidianOutline),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(item.categoryLabel, style = MaterialTheme.typography.labelSmall, color = EmeraldSage)
+                                    Text(item.name, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                                    Text(item.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                Button(
+                                    onClick = { onBuyItem(item) },
+                                    enabled = canBuy,
+                                    colors = ButtonDefaults.buttonColors(containerColor = GuildGold, contentColor = ObsidianBg),
+                                    modifier = Modifier.testTag("buy_master_item_${item.id}")
+                                ) {
+                                    Icon(Icons.Rounded.ShoppingBag, contentDescription = null, modifier = Modifier.size(15.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(if (maxWeapon || maxCharm) "MAX" else "${item.goldCost}G")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -554,8 +735,10 @@ private fun VillagerChatDialog(
     blueprint: VillagerBlueprint,
     memory: VillagerMemory?,
     routine: String,
+    isSellingNow: Boolean,
     aiBusy: Boolean,
     onDismiss: () -> Unit,
+    onOpenShop: () -> Unit,
     onSend: (String) -> Unit
 ) {
     BackHandler(onBack = onDismiss)
@@ -568,7 +751,9 @@ private fun VillagerChatDialog(
             shape = RoundedCornerShape(22.dp)
         ) {
             Column(
-                modifier = Modifier.padding(18.dp),
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Row(
@@ -582,6 +767,19 @@ private fun VillagerChatDialog(
                     }
                     IconButton(onClick = onDismiss) {
                         Icon(Icons.Rounded.Close, contentDescription = "Close dialog")
+                    }
+                }
+
+                if (blueprint.sellingPhases.isNotEmpty()) {
+                    OutlinedButton(
+                        onClick = onOpenShop,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("dialog_open_master_shop")
+                    ) {
+                        Icon(Icons.Rounded.Storefront, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (isSellingNow) "Browse Equipment for Sale (Open)" else "Check Shop Hours")
                     }
                 }
 
@@ -651,100 +849,6 @@ private fun VillagerChatDialog(
                         Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Speak with ${blueprint.name}")
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun WatchMasterDialog(
-    profession: ProfessionType,
-    onDismiss: () -> Unit,
-    onComplete: (Int) -> Unit
-) {
-    BackHandler(onBack = onDismiss)
-    var round by remember { mutableIntStateOf(1) }
-    var hits by remember { mutableIntStateOf(0) }
-
-    val transition = rememberInfiniteTransition(label = "master_focus")
-    val cursor by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1250),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "focus_cursor"
-    )
-
-    Dialog(onDismissRequest = onDismiss) {
-        Card(
-            colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
-            border = BorderStroke(1.dp, AetherCyan),
-            shape = RoundedCornerShape(22.dp)
-        ) {
-            Column(
-                modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text("Watching ${profession.masterName}", style = MaterialTheme.typography.titleLarge, color = GuildGold)
-                Text(
-                    "Observe the Master's craft rhythm ($round / 3). Tap 'Observe Technique' when the cyan spark enters the golden center!",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                Canvas(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(34.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                ) {
-                    drawRect(color = ObsidianSurfaceHigh)
-                    val zoneStart = size.width * 0.38f
-                    val zoneWidth = size.width * 0.24f
-                    drawRect(
-                        color = GuildGold.copy(alpha = 0.38f),
-                        topLeft = Offset(zoneStart, 0f),
-                        size = Size(zoneWidth, size.height)
-                    )
-                    val cx = cursor * size.width
-                    drawCircle(
-                        color = AetherCyan,
-                        radius = 12.dp.toPx(),
-                        center = Offset(cx, size.height / 2f)
-                    )
-                }
-
-                Text("Focused Insights: $hits / 3", style = MaterialTheme.typography.labelMedium, color = EmeraldSage)
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f)) {
-                        Text("Cancel")
-                    }
-                    Button(
-                        onClick = {
-                            val inZone = abs(cursor - 0.5f) <= 0.14f
-                            val nextHits = if (inZone) hits + 1 else hits
-                            if (round >= 3) {
-                                onComplete(nextHits.coerceAtLeast(1))
-                            } else {
-                                hits = nextHits
-                                round++
-                            }
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = AetherCyan, contentColor = ObsidianBg),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("observe_technique_button")
-                    ) {
-                        Text("Observe")
                     }
                 }
             }

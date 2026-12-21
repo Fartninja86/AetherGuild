@@ -17,7 +17,8 @@ data class VillagerBlueprint(
     val afternoonLocation: String,
     val eveningLocation: String,
     val nightLocation: String,
-    val defaultGreeting: String
+    val defaultGreeting: String,
+    val sellingPhases: List<TownDayPhase> = emptyList()
 ) {
     fun routineFor(phase: TownDayPhase, townTier: Int): String {
         val base = when (phase) {
@@ -28,7 +29,44 @@ data class VillagerBlueprint(
         }
         return if (townTier >= 3) "$base (Grand District)" else base
     }
+
+    fun isSellingIn(phase: TownDayPhase): Boolean = sellingPhases.contains(phase)
+
+    fun sellingScheduleLabel(): String = if (sellingPhases.isEmpty()) {
+        "Does not vend equipment"
+    } else {
+        "Sells during: ${sellingPhases.joinToString(", ") { it.displayName }}"
+    }
 }
+
+enum class MasterShopEffect {
+    UPGRADE_WEAPON,
+    UPGRADE_CHARM,
+    UPGRADE_COMPANION_GEAR,
+    ELIXIR_PACK,
+    POWER_SPHERE,
+    MANA_SPHERE,
+    KEY_SPHERE,
+    ABILITY_SPHERE
+}
+
+data class MasterShopItem(
+    val id: String,
+    val masterId: String,
+    val name: String,
+    val categoryLabel: String,
+    val description: String,
+    val goldCost: Long,
+    val effect: MasterShopEffect,
+    val minTownTier: Int = 1
+)
+
+data class GearDisplayInfo(
+    val name: String,
+    val slot: String,
+    val statLine: String,
+    val upgradeHint: String
+)
 
 data class CraftRecipe(
     val id: String,
@@ -118,7 +156,8 @@ object GameWorldCatalog {
             afternoonLocation = "Inspecting Arena Blades at the Armory",
             eveningLocation = "Sharing Cider at the Ember Tavern",
             nightLocation = "Sketching Blueprints by Hearthlight",
-            defaultGreeting = "Good steel sings when you listen before you strike."
+            defaultGreeting = "Good steel sings when you listen before you strike.",
+            sellingPhases = listOf(TownDayPhase.MORNING, TownDayPhase.AFTERNOON, TownDayPhase.EVENING)
         ),
         VillagerBlueprint(
             id = "lyra",
@@ -129,7 +168,8 @@ object GameWorldCatalog {
             afternoonLocation = "Distilling Mana Draughts in the Apothecary",
             eveningLocation = "Reading Lantern Chronicles on the Plaza",
             nightLocation = "Charting Astral Tides in the Observatory",
-            defaultGreeting = "Every herb remembers the soil it grew from—just as Oakhaven remembers you."
+            defaultGreeting = "Every herb remembers the soil it grew from—just as Oakhaven remembers you.",
+            sellingPhases = listOf(TownDayPhase.MORNING, TownDayPhase.AFTERNOON)
         ),
         VillagerBlueprint(
             id = "vesper",
@@ -140,7 +180,8 @@ object GameWorldCatalog {
             afternoonLocation = "Carving Key Spheres in the Scriptorium",
             eveningLocation = "Comparing Clues with Dungeon Runners",
             nightLocation = "Aligning Prism Mirrors under Starlight",
-            defaultGreeting = "A dungeon shifts its stones, yet its logic never lies."
+            defaultGreeting = "A dungeon shifts its stones, yet its logic never lies.",
+            sellingPhases = listOf(TownDayPhase.AFTERNOON, TownDayPhase.EVENING, TownDayPhase.NIGHT)
         ),
         VillagerBlueprint(
             id = "pippa",
@@ -151,7 +192,8 @@ object GameWorldCatalog {
             afternoonLocation = "Training Companion Bonds by the Brook",
             eveningLocation = "Singing Lullabies to Hatchling Wisps",
             nightLocation = "Tending Bioluminescent Nests",
-            defaultGreeting = "Creatures choose their partners by heartbeat, not by force."
+            defaultGreeting = "Creatures choose their partners by heartbeat, not by force.",
+            sellingPhases = listOf(TownDayPhase.MORNING, TownDayPhase.EVENING)
         ),
         VillagerBlueprint(
             id = "kael",
@@ -165,6 +207,186 @@ object GameWorldCatalog {
             defaultGreeting = "Rivals talk loud, hero—let's see how your footwork answers them."
         )
     )
+
+    val masterShopItems: List<MasterShopItem> = listOf(
+        // Master Bram
+        MasterShopItem(
+            id = "bram_weapon_forge",
+            masterId = "bram",
+            name = "Forged Guild Weapon (+1 Tier)",
+            categoryLabel = "Weapon Equipment",
+            description = "Tempers your equipped weapon (+4 ATK).",
+            goldCost = 105L,
+            effect = MasterShopEffect.UPGRADE_WEAPON
+        ),
+        MasterShopItem(
+            id = "bram_steel_ward",
+            masterId = "bram",
+            name = "Hearthsteel Ward Bracer (+1 Charm Tier)",
+            categoryLabel = "Armor & Charm",
+            description = "Reinforces ward gear (+4 MAG, +2 DEF).",
+            goldCost = 120L,
+            effect = MasterShopEffect.UPGRADE_CHARM,
+            minTownTier = 2
+        ),
+        MasterShopItem(
+            id = "bram_power_sphere",
+            masterId = "bram",
+            name = "Anvil-Pressed Power Sphere",
+            categoryLabel = "Sphere Supply",
+            description = "Grants +1 Power Sphere for the Sphere Grid.",
+            goldCost = 55L,
+            effect = MasterShopEffect.POWER_SPHERE
+        ),
+        // Elder Lyra
+        MasterShopItem(
+            id = "lyra_elixir_pack",
+            masterId = "lyra",
+            name = "Apothecary Satchel (+3 Elixirs)",
+            categoryLabel = "Belt Equipment",
+            description = "Stocks +3 Sunlit Elixirs for real-time combat.",
+            goldCost = 45L,
+            effect = MasterShopEffect.ELIXIR_PACK
+        ),
+        MasterShopItem(
+            id = "lyra_dew_talisman",
+            masterId = "lyra",
+            name = "Dew-Crystal Talisman (+1 Charm Tier)",
+            categoryLabel = "Armor & Charm",
+            description = "Upgrades your Aether Charm (+4 MAG, +2 DEF).",
+            goldCost = 115L,
+            effect = MasterShopEffect.UPGRADE_CHARM
+        ),
+        MasterShopItem(
+            id = "lyra_mana_sphere",
+            masterId = "lyra",
+            name = "Distilled Mana Sphere",
+            categoryLabel = "Sphere Supply",
+            description = "Grants +1 Mana Sphere for Magic & Agility nodes.",
+            goldCost = 55L,
+            effect = MasterShopEffect.MANA_SPHERE
+        ),
+        // Archivist Vesper
+        MasterShopItem(
+            id = "vesper_rune_charm",
+            masterId = "vesper",
+            name = "Archivist's Prism Charm (+1 Charm Tier)",
+            categoryLabel = "Armor & Charm",
+            description = "Etches higher ward sigils (+4 MAG, +2 DEF).",
+            goldCost = 105L,
+            effect = MasterShopEffect.UPGRADE_CHARM
+        ),
+        MasterShopItem(
+            id = "vesper_sigil_edge",
+            masterId = "vesper",
+            name = "Runebound Weapon Etching (+1 Weapon Tier)",
+            categoryLabel = "Weapon Equipment",
+            description = "Inscribes luminous edge runes (+4 ATK).",
+            goldCost = 120L,
+            effect = MasterShopEffect.UPGRADE_WEAPON,
+            minTownTier = 2
+        ),
+        MasterShopItem(
+            id = "vesper_key_sphere",
+            masterId = "vesper",
+            name = "Carved Lv.1 Key Sphere",
+            categoryLabel = "Sphere Supply",
+            description = "Unlocks sealed class bridges on the Sphere Grid.",
+            goldCost = 95L,
+            effect = MasterShopEffect.KEY_SPHERE
+        ),
+        // Keeper Pippa
+        MasterShopItem(
+            id = "pippa_beast_harness",
+            masterId = "pippa",
+            name = "Sanctuary Beast Harness",
+            categoryLabel = "Companion Gear",
+            description = "Equips active companion (+3 ATK, +3 DEF, +2 SPD, +10% Bond).",
+            goldCost = 90L,
+            effect = MasterShopEffect.UPGRADE_COMPANION_GEAR
+        ),
+        MasterShopItem(
+            id = "pippa_outrider_blade",
+            masterId = "pippa",
+            name = "Outrider's Hunting Arm (+1 Weapon Tier)",
+            categoryLabel = "Weapon Equipment",
+            description = "Upgrades equipped hero weapon (+4 ATK).",
+            goldCost = 115L,
+            effect = MasterShopEffect.UPGRADE_WEAPON
+        ),
+        MasterShopItem(
+            id = "pippa_ability_sphere",
+            masterId = "pippa",
+            name = "Resonant Ability Sphere",
+            categoryLabel = "Sphere Supply",
+            description = "Grants +1 Ability Sphere for combat skills.",
+            goldCost = 70L,
+            effect = MasterShopEffect.ABILITY_SPHERE
+        )
+    )
+
+    fun shopItemsForMaster(masterId: String, townTier: Int): List<MasterShopItem> =
+        masterShopItems.filter { it.masterId == masterId && townTier >= it.minTownTier }
+
+    fun weaponGearInfo(heroClass: HeroClass, tier: Long): GearDisplayInfo {
+        val t = tier.toInt().coerceIn(1, 10)
+        val bonusAtk = (t - 1) * 4
+        val name = when (heroClass) {
+            HeroClass.AETHERBLADE -> when {
+                t >= 9 -> "Sovereign Aetherblade"
+                t >= 7 -> "Sunsteel Greatsaber"
+                t >= 5 -> "Vanguard Runeblade"
+                t >= 3 -> "Tempered Guild Saber"
+                else -> "Iron Guildblade"
+            }
+            HeroClass.CHRONOMANCER -> when {
+                t >= 9 -> "Eternity Astrolabe"
+                t >= 7 -> "Celestial Pendulum"
+                t >= 5 -> "Prism Star-Staff"
+                t >= 3 -> "Runed Chrono Rod"
+                else -> "Brass Astrolabe Staff"
+            }
+            HeroClass.VERDANT_WARDEN -> when {
+                t >= 9 -> "Worldtree Recurve"
+                t >= 7 -> "Galeheart Longbow"
+                t >= 5 -> "Briarwood Warbow"
+                t >= 3 -> "Sylvan Hunter Bow"
+                else -> "Ashwood Scout Bow"
+            }
+            HeroClass.RUNESMITH -> when {
+                t >= 9 -> "Titanforge Starhammer"
+                t >= 7 -> "Obsidian Maul"
+                t >= 5 -> "Runecore Warhammer"
+                t >= 3 -> "Heavy Hearth Maul"
+                else -> "Iron Foundry Hammer"
+            }
+        }
+        return GearDisplayInfo(
+            name = "$name (Tier $t/10)",
+            slot = "Main Weapon",
+            statLine = if (bonusAtk > 0) "+$bonusAtk ATK in Combat" else "Base Guild Forging (+0 bonus ATK)",
+            upgradeHint = "Blacksmithing: Temper Guild Weapon (+4 ATK/tier)"
+        )
+    }
+
+    fun charmGearInfo(tier: Long): GearDisplayInfo {
+        val t = tier.toInt().coerceIn(1, 10)
+        val bonusMag = (t - 1) * 4
+        val bonusDef = (t - 1) * 2
+        val name = when {
+            t >= 9 -> "Celestial Sovereign Aegis"
+            t >= 7 -> "Astral Prism Mantle"
+            t >= 5 -> "Archivist's Ward Seal"
+            t >= 3 -> "Runed Amber Talisman"
+            else -> "Woven Ward Charm"
+        }
+        return GearDisplayInfo(
+            name = "$name (Tier $t/10)",
+            slot = "Aether Charm & Armor Ward",
+            statLine = if (bonusMag > 0) "+$bonusMag MAG, +$bonusDef DEF" else "Base Protection (+0 bonus MAG/DEF)",
+            upgradeHint = "Rune-Inscription: Inscribe Aether Charm (+4 MAG, +2 DEF/tier)"
+        )
+    }
 
     fun professionLevel(xp: Long): Int = (xp / 40L).toInt() + 1
 
@@ -225,10 +447,18 @@ object GameWorldCatalog {
             rewardSummary = "+1 Key Sphere for Sphere Grid Locks"
         ),
         CraftRecipe(
+            id = "upgrade_companion_crest",
+            title = "Craft Companion Crest (+3 ATK, +3 DEF)",
+            profession = ProfessionType.BEAST_TAMING,
+            requiredProfLevel = 1,
+            goldCost = 60,
+            rewardSummary = "Upgrades active companion gear & +8% Bond"
+        ),
+        CraftRecipe(
             id = "carve_ability_sphere",
             title = "Resonate Ability Sphere",
             profession = ProfessionType.BEAST_TAMING,
-            requiredProfLevel = 1,
+            requiredProfLevel = 2,
             goldCost = 55,
             rewardSummary = "+1 Ability Sphere & +5 Companion Bond"
         )
