@@ -57,9 +57,11 @@ import com.example.model.DungeonRoom
 import com.example.model.DungeonRoomType
 import com.example.model.DungeonRunState
 import com.example.model.GameWorldCatalog
+import com.example.model.GuildQuestCatalog
 import com.example.model.HeroProfile
 import com.example.model.HiddenDungeonTemplate
 import com.example.model.PuzzleKind
+import com.example.model.QuestDungeonTemplate
 import com.example.ui.theme.AetherCyan
 import com.example.ui.theme.AmethystArcane
 import com.example.ui.theme.EmberCoral
@@ -78,6 +80,7 @@ fun MysteryDungeonScreen(
     aiBusy: Boolean,
     onEnterNewDungeon: () -> Unit,
     onEnterHiddenDungeon: (HiddenDungeonTemplate) -> Unit,
+    onEnterQuestDungeon: (QuestDungeonTemplate) -> Unit,
     onReturnToHub: () -> Unit,
     onMoveToRoom: (String) -> Unit,
     onUpdatePuzzle: (String, DungeonPuzzle) -> Unit,
@@ -237,6 +240,84 @@ fun MysteryDungeonScreen(
                                 Text(
                                     if (isUnlocked) "Enter Secret Sanctum (Lv.${hidden.minRecommendedLevel}+)"
                                     else "Gather ${hidden.requiredInsights - collected} More Battle Insight(s)"
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
+                Text(
+                    text = "Guild Expeditions (Unlocked via Guild Quests)",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = GuildGold
+                )
+            }
+
+            val completedQuests = GuildQuestCatalog.completedQuestCount(hero)
+            GuildQuestCatalog.questDungeons.forEach { questDungeon ->
+                item(key = questDungeon.id) {
+                    val isUnlocked = GuildQuestCatalog.isQuestDungeonUnlocked(hero, questDungeon)
+                    val progress = (completedQuests.toFloat() / questDungeon.requiredQuestsCompleted.coerceAtLeast(1)).coerceIn(0f, 1f)
+
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
+                        border = BorderStroke(1.dp, if (isUnlocked) GuildGold else ObsidianOutline)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(questDungeon.name, style = MaterialTheme.typography.titleSmall, color = GuildGold)
+                                    Text(questDungeon.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                if (isUnlocked) {
+                                    Text("SANCTIONED", style = MaterialTheme.typography.labelSmall, color = EmeraldSage)
+                                } else {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Icon(Icons.Rounded.Lock, contentDescription = "Locked", tint = GuildGold, modifier = Modifier.size(15.dp))
+                                        Text("$completedQuests/${questDungeon.requiredQuestsCompleted}", style = MaterialTheme.typography.labelSmall, color = GuildGold)
+                                    }
+                                }
+                            }
+
+                            LinearProgressIndicator(
+                                progress = { progress },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(7.dp)
+                                    .clip(RoundedCornerShape(4.dp)),
+                                color = if (isUnlocked) EmeraldSage else GuildGold,
+                                trackColor = ObsidianSurfaceHigh
+                            )
+
+                            Text(
+                                text = "Exclusive Foes: ${questDungeon.exclusiveMonsters.joinToString(", ")} • ${questDungeon.rewardHighlight}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = AetherCyan
+                            )
+
+                            Button(
+                                onClick = { onEnterQuestDungeon(questDungeon) },
+                                enabled = isUnlocked,
+                                colors = ButtonDefaults.buttonColors(containerColor = GuildGold, contentColor = ObsidianBg),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("enter_quest_dungeon_${questDungeon.id}")
+                            ) {
+                                Icon(if (isUnlocked) Icons.Rounded.Explore else Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    if (isUnlocked) "Enter Guild Dungeon (Lv.${questDungeon.minRecommendedLevel}+)"
+                                    else "Complete ${questDungeon.requiredQuestsCompleted - completedQuests} More Guild Quest(s)"
                                 )
                             }
                         }

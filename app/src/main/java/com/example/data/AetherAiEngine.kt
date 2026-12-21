@@ -5,9 +5,12 @@ import com.example.model.ArenaRivalTemplate
 import com.example.model.CreatureSpecies
 import com.example.model.DungeonPuzzle
 import com.example.model.DungeonRoom
+import com.example.model.GuildQuestTemplate
 import com.example.model.HeroProfile
 import com.example.model.ProfessionType
+import com.example.model.QuestCategory
 import com.example.model.TownDayPhase
+import com.example.model.TownEventTemplate
 import com.example.model.VillagerBlueprint
 import com.example.model.VillagerMemory
 import com.google.firebase.Firebase
@@ -156,6 +159,34 @@ class AetherAiEngine {
         )
     )
 
+    private val randomizedQuestBoardSchema = Schema.obj(
+        properties = mapOf(
+            "quests" to Schema.array(
+                items = Schema.obj(
+                    properties = mapOf(
+                        "kind" to Schema.string(description = "One of: TOWN_MATCH, TOWN_HIDDEN_OBJECTS, TOWN_PATROL_COMBAT, DUNGEON_EXPEDITION"),
+                        "title" to Schema.string(description = "Creative, memorable fantasy quest title under 45 chars"),
+                        "giver" to Schema.string(description = "NPC or Master posting the quest (e.g., Guildmaster Rowan, Elder Lyra, Master Bram, Archivist Vesper, Keeper Pippa, Watch Captain Garret)"),
+                        "description" to Schema.string(description = "2 engaging sentences describing the randomized incident in town or dungeon"),
+                        "sceneTheme" to Schema.string(description = "Either 'Oakhaven Market Plaza' or 'Oakhaven Lantern Harbor'"),
+                        "foeName" to Schema.string(description = "Colorful name of unsavoury town troublemaker if TOWN_PATROL_COMBAT, else empty"),
+                        "foeTitle" to Schema.string(description = "Short troublemaker epithet if TOWN_PATROL_COMBAT, else empty"),
+                        "tacticsHint" to Schema.string(description = "1-sentence combat hint if TOWN_PATROL_COMBAT, else short clue")
+                    )
+                )
+            )
+        )
+    )
+
+    private val randomizedEventSchema = Schema.obj(
+        properties = mapOf(
+            "title" to Schema.string(description = "Vivid town/outskirts event title under 42 chars"),
+            "subtitle" to Schema.string(description = "Short 3-5 word event type tag"),
+            "locationLabel" to Schema.string(description = "Location in or around Oakhaven (e.g., Town Fountain, Harbor Lantern Pier, Outer Watch Gate)"),
+            "description" to Schema.string(description = "2-3 charming sentences describing what is happening and why the hero is invited")
+        )
+    )
+
     private fun jsonModel(modelName: String, level: ThinkingLevel, schema: Schema): GenerativeModel =
         Firebase.ai.generativeModel(
             modelName = modelName,
@@ -181,6 +212,12 @@ class AetherAiEngine {
 
     private val primaryCreatureModel by lazy { jsonModel("gemini-4-hydrogen", ThinkingLevel.LOW, creatureSchema) }
     private val fallbackCreatureModel by lazy { jsonModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL, creatureSchema) }
+
+    private val primaryQuestBoardModel by lazy { jsonModel("gemini-4-hydrogen", ThinkingLevel.LOW, randomizedQuestBoardSchema) }
+    private val fallbackQuestBoardModel by lazy { jsonModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL, randomizedQuestBoardSchema) }
+
+    private val primaryEventModel by lazy { jsonModel("gemini-4-hydrogen", ThinkingLevel.LOW, randomizedEventSchema) }
+    private val fallbackEventModel by lazy { jsonModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL, randomizedEventSchema) }
 
     private suspend fun streamJson(
         primary: GenerativeModel,
@@ -370,6 +407,114 @@ class AetherAiEngine {
         throw e
     } catch (e: Exception) {
         Log.e(TAG, "narrateActionCombatOutcome failed", e)
+        Result.failure(e)
+    }
+
+    suspend fun generateRandomizedQuestBoard(
+        hero: HeroProfile,
+        townTier: Int,
+        completedCount: Int,
+        seed: Long
+    ): Result<List<GuildQuestTemplate>> = try {
+        val lvl = hero.level.toInt().coerceAtLeast(1)
+        val prompt = """
+            Generate 3 randomized, interesting Adventurer's Guild quests for a fantasy RPG town.
+            Hero: ${hero.heroName} (Lv.$lvl ${hero.heroClassEnum().displayName}), Town Tier $townTier, Day Phase: ${hero.dayPhaseEnum().displayName}, Completed Quests: $completedCount, Seed: $seed.
+            Make quest 1 a TOWN_MATCH (sorting/pairing items), quest 2 a TOWN_HIDDEN_OBJECTS (finding hidden clues/objects in Oakhaven Market Plaza or Oakhaven Lantern Harbor), and quest 3 either a TOWN_PATROL_COMBAT (defeating an unsavoury troublemaker in town) or DUNGEON_EXPEDITION.
+            Make every quest feel fresh, varied, and tied to unlocking lodgings or late-game schools/masters!
+        """.trimIndent()
+        val json = streamJson(primaryQuestBoardModel, fallbackQuestBoardModel, prompt)
+        val arr = json.getJSONArray("quests")
+        val uid = (seed % 100000L).toInt().coerceAtLeast(1)
+        val parsed = buildList {
+            for (i in 0 until arr.length().coerceAtMost(3)) {
+                val obj = arr.getJSONObject(i)
+                val kindStr = obj.optString("kind", "TOWN_MATCH").uppercase()
+                val category = when {
+                    kindStr.contains("HIDDEN") -> QuestCategory.TOWN_HIDDEN_OBJECTS
+                    kindStr.contains("PATROL") || kindStr.contains("COMBAT") -> QuestCategory.TOWN_PATROL_COMBAT
+                    kindStr.contains("DUNGEON") -> QuestCategory.DUNGEON_EXPEDITION
+                    else -> QuestCategory.TOWN_MATCH
+                }
+                val isCombat = category == QuestCategory.TOWN_PATROL_COMBAT
+                val isDungeon = category == QuestCategory.DUNGEON_EXPEDITION
+                add(
+                    GuildQuestTemplate(
+                        id = "ai_q_${uid}_$i",
+                        title = obj.optString("title", "Guild Dispatch #${i + 1}").take(52),
+                        giver = obj.optString("giver", "Guildmaster Rowan").take(36),
+                        description = obj.optString("description", "A fresh Guild notice awaits your skill.").take(240),
+                        category = category,
+                        requiresGuildMember = true,
+                        requiredQuestsCompleted = 0,
+                        rewardGold = 65L + lvl * 14L + i * 10L,
+                        rewardAp = 22L + lvl * 4L + i * 4L,
+                        rewardXp = 35L + lvl * 7L + i * 6L,
+                        rewardSphereSummary = when {
+                            isCombat -> "+1 Power Sphere"
+                            isDungeon -> "+1 Key Sphere"
+                            else -> ""
+                        },
+                        rewardPowerSpheres = if (isCombat) 1L else 0L,
+                        rewardKeySpheres = if (isDungeon) 1L else 0L,
+                        isAiGenerated = true,
+                        unlockHint = "Completing Guild quests unlocks Lodgings & Late-Game Master Schools",
+                        pairCount = if (i % 2 == 0) 6 else 5,
+                        sceneTheme = obj.optString("sceneTheme", "Oakhaven Market Plaza")
+                            .let { if (it.contains("Harbor", ignoreCase = true)) "Oakhaven Lantern Harbor" else "Oakhaven Market Plaza" },
+                        targetFoeName = obj.optString("foeName", "Back-Alley Ruffian").ifBlank { "Back-Alley Ruffian" }.take(34),
+                        targetFoeTitle = obj.optString("foeTitle", "Town Troublemaker").ifBlank { "Town Troublemaker" }.take(36),
+                        foeHp = 130 + lvl * 28,
+                        foeAtk = 12 + lvl * 3,
+                        foeDef = 6 + lvl * 2,
+                        foeSpeed = 134f + (i * 4f),
+                        tacticsHint = obj.optString("tacticsHint", "Dash clear of the red ring and counterattack!").take(140)
+                    )
+                )
+            }
+        }
+        require(parsed.isNotEmpty()) { "Empty AI quest array" }
+        Result.success(parsed)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.e(TAG, "generateRandomizedQuestBoard failed", e)
+        Result.failure(e)
+    }
+
+    suspend fun generateRandomizedTownEvent(
+        hero: HeroProfile,
+        townTier: Int,
+        completedCount: Int,
+        seed: Long
+    ): Result<TownEventTemplate> = try {
+        val lvl = hero.level.toInt().coerceAtLeast(1)
+        val prompt = """
+            Generate 1 randomized, lively town or outskirts event for Aetherguild.
+            Hero: ${hero.heroName} (Lv.$lvl ${hero.heroClassEnum().displayName}), Town Tier: $townTier, Time of Day: ${hero.dayPhaseEnum().displayName}, Completed Quests: $completedCount, Seed: $seed.
+            Make it feel cozy, unexpected, and rewarding (e.g., lantern markets, wandering troubadours, scholar fairs, frontier watch parades, creature gatherings).
+        """.trimIndent()
+        val json = streamJson(primaryEventModel, fallbackEventModel, prompt)
+        val uid = (seed % 100000L).toInt().coerceAtLeast(1)
+        Result.success(
+            TownEventTemplate(
+                id = "ai_evt_$uid",
+                title = json.optString("title", "Oakhaven Twilight Gathering").take(50),
+                subtitle = json.optString("subtitle", "AI Dynamic Town Event").take(40),
+                description = json.optString("description", "Townsfolk gather for a spontaneous celebration.").take(240),
+                locationLabel = json.optString("locationLabel", "Oakhaven Square").take(48),
+                requiredQuestsCompleted = 0,
+                rewardGold = 75L + lvl * 14L,
+                rewardAp = 25L + lvl * 5L,
+                rewardManaSpheres = 1L,
+                rewardAbilitySpheres = if (completedCount >= 2) 1L else 0L,
+                isAiGenerated = true
+            )
+        )
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.e(TAG, "generateRandomizedTownEvent failed", e)
         Result.failure(e)
     }
 }

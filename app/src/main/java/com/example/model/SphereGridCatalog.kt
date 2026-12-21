@@ -854,6 +854,21 @@ object SphereGridCatalog {
             multiplier += 0.08f
         }
 
+        // Personal Guild Lodgings & Late-Game Master School bonuses (unlocked via Quests)
+        GuildQuestCatalog.highestUnlockedLodging(profile)?.let { lodging ->
+            hp += lodging.hpBonus
+            atk += lodging.atkBonus
+            mag += lodging.magBonus
+            def += lodging.defBonus
+        }
+        GuildQuestCatalog.unlockedSchools(profile).forEach { school ->
+            multiplier += school.skillPowerBonus
+            beastMultBonus += school.beastAssistBonus
+            if (school.beastAssistBonus > 0f) {
+                beastHealBonus += 0.05f
+            }
+        }
+
         activeCreature?.let { creature ->
             val bondBonus = (creature.bond / 20).toInt()
             atk += (creature.baseAtk / 5).toInt() + bondBonus
@@ -869,7 +884,7 @@ object SphereGridCatalog {
             spd = spd,
             unlockedAbilities = abilities.toList(),
             highestSkillTitle = highestTitle,
-            skillPowerMultiplier = multiplier.coerceAtMost(3.15f),
+            skillPowerMultiplier = multiplier.coerceAtMost(3.40f),
             skillHealPercent = maxHealPct,
             hasBeastResonanceBoost = profile.unlockedNodeIds.contains("apex_tamer"),
             beastAssistMultiplierBonus = beastMultBonus,

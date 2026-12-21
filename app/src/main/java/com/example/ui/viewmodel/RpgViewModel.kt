@@ -17,20 +17,27 @@ import com.example.model.DungeonRoom
 import com.example.model.DungeonRoomType
 import com.example.model.DungeonRunState
 import com.example.model.GameWorldCatalog
+import com.example.model.GuildQuestCatalog
+import com.example.model.GuildQuestTemplate
 import com.example.model.HeroClass
 import com.example.model.HeroProfile
 import com.example.model.HiddenDungeonTemplate
+import com.example.model.LodgingTierTemplate
 import com.example.model.LogCategory
+import com.example.model.MasterSchoolTemplate
 import com.example.model.MasterShopEffect
 import com.example.model.MasterShopItem
 import com.example.model.MysteryDungeonGenerator
 import com.example.model.ProfessionType
 import com.example.ui.screens.MasterMiniGameResult
 import com.example.model.PuzzleKind
+import com.example.model.QuestCategory
+import com.example.model.QuestDungeonTemplate
 import com.example.model.SkillUpgradeOption
 import com.example.model.SphereGridCatalog
 import com.example.model.SphereNode
 import com.example.model.SphereNodeType
+import com.example.model.TownEventTemplate
 import com.example.model.UiState
 import com.example.model.VillagerBlueprint
 import com.example.model.VillagerMemory
@@ -82,6 +89,18 @@ sealed interface ActiveCombatSession {
         override val foeAttackIntervalMs: Long = rival.attackIntervalMs,
         override val tacticsHint: String = aiIntro?.tacticalRead ?: rival.tacticsStyle
     ) : ActiveCombatSession
+
+    data class TownBrawl(
+        val questId: String,
+        override val foeName: String,
+        override val foeTitle: String,
+        override val foeMaxHp: Int,
+        override val foeAtk: Int,
+        override val foeDef: Int,
+        override val foeSpeed: Float,
+        override val foeAttackIntervalMs: Long = 1400L,
+        override val tacticsHint: String
+    ) : ActiveCombatSession
 }
 
 data class BattleOutcomeSummary(
@@ -110,7 +129,9 @@ data class RpgTransientState(
     val activeCombat: ActiveCombatSession? = null,
     val lastBattleSummary: BattleOutcomeSummary? = null,
     val lastMasterNarration: String? = null,
-    val rivalIntros: Map<String, AiRivalIntro> = emptyMap()
+    val rivalIntros: Map<String, AiRivalIntro> = emptyMap(),
+    val dynamicQuests: List<GuildQuestTemplate> = emptyList(),
+    val dynamicEvents: List<TownEventTemplate> = emptyList()
 )
 
 class RpgViewModel(
@@ -728,6 +749,304 @@ class RpgViewModel(
         requestAiFlavorForRoom(run, run.rooms[run.currentRoomId]!!)
     }
 
+    fun enterQuestUnlockedDungeon(hero: HeroProfile, template: QuestDungeonTemplate) {
+        if (!GuildQuestCatalog.isQuestDungeonUnlocked(hero, template)) {
+            val have = GuildQuestCatalog.completedQuestCount(hero)
+            _transient.update {
+                it.copy(errorMessage = "Complete ${template.requiredQuestsCompleted - have} more Guild Quest(s) to unlock ${template.name}.")
+            }
+            return
+        }
+        val run = MysteryDungeonGenerator.generateQuestRun(template, hero.level.toInt())
+        _transient.update {
+            it.copy(
+                activeDungeon = run,
+                errorMessage = null,
+                bannerMessage = "Entered Guild Expedition: ${template.name}!"
+            )
+        }
+        requestAiFlavorForRoom(run, run.rooms[run.currentRoomId]!!)
+    }
+
+    // --- Adventurer's Guild Quests & Town Events ---
+    fun acceptGuildQuest(hero: HeroProfile, quest: GuildQuestTemplate) {
+        if (!GuildQuestCatalog.isQuestEligible(hero, quest)) {
+            _transient.update { it.copy(errorMessage = "You do not yet meet the Guild requirements for ${quest.title}.") }
+            return
+        }
+        if (GuildQuestCatalog.isQuestActive(hero, quest.id)) {
+            _transient.update { it.copy(bannerMessage = "${quest.title} is already in your Active Quests.") }
+            return
+        }
+        val updatedTokens = (hero.unlockedNodeIds + GuildQuestCatalog.activeToken(quest.id)).distinct().take(120)
+        viewModelScope.launch {
+            repository.updateHeroFields(mapOf("unlockedNodeIds" to updatedTokens)).onSuccess {
+                repository.addJournalEntry(
+                    LogCategory.TOWN,
+                    "Accepted: ${quest.title}",
+                    "${quest.giver} posted this contract at the Oakhaven Adventurer's Guild."
+                )
+                _transient.update {
+                    it.copy(bannerMessage = "Signed up for ${quest.title}! Check Active Quests.")
+                }
+            }.onFailure { err ->
+                _transient.update { it.copy(errorMessage = err.localizedMessage ?: "Could not accept quest.") }
+            }
+        }
+    }
+
+    fun completeGuildQuest(
+        hero: HeroProfile,
+        quest: GuildQuestTemplate,
+        bonusGold: Long = 0L,
+        bonusAp: Long = 0L
+    ) {
+        if (GuildQuestCatalog.isQuestCompleted(hero, quest.id)) return
+        val wasGuildMember = GuildQuestCatalog.isGuildMember(hero)
+        val priorCompleted = GuildQuestCatalog.completedQuestCount(hero)
+
+        val cleaned = hero.unlockedNodeIds.filterNot { it == GuildQuestCatalog.activeToken(quest.id) }
+        val additions = buildList {
+            add(GuildQuestCatalog.doneToken(quest.id))
+            if (quest.category == QuestCategory.BEGINNER_TRIAL) {
+                add(GuildQuestCatalog.TOKEN_GUILD_MEMBER)
+            }
+        }
+        val updatedTokens = (cleaned + additions).distinct().take(120)
+
+        val totalGold = quest.rewardGold + bonusGold
+        val totalAp = quest.rewardAp + bonusAp
+        val newXp = hero.xp + quest.rewardXp
+        val newLevel = computeLevelFromXp(hero.level, newXp)
+        val gainedSlv = (newLevel - hero.level).coerceAtLeast(0L)
+
+        val updates = mapOf(
+            "gold" to (hero.gold + totalGold),
+            "ap" to (hero.ap + totalAp),
+            "xp" to newXp,
+            "level" to newLevel,
+            "sphereLevels" to (hero.sphereLevels + gainedSlv),
+            "abilitySpheres" to (hero.abilitySpheres + quest.rewardAbilitySpheres).coerceAtMost(9999L),
+            "powerSpheres" to (hero.powerSpheres + quest.rewardPowerSpheres).coerceAtMost(9999L),
+            "keySpheres" to (hero.keySpheres + quest.rewardKeySpheres).coerceAtMost(999L),
+            "unlockedNodeIds" to updatedTokens
+        )
+
+        viewModelScope.launch {
+            repository.updateHeroFields(updates).onSuccess {
+                val newCompleted = priorCompleted + 1
+                val updatedHero = hero.copy(level = newLevel, unlockedNodeIds = updatedTokens)
+                syncTownTierIfNeeded(updatedHero, villagersState.value)
+
+                val milestoneUnlock = buildString {
+                    if (!wasGuildMember && quest.category == QuestCategory.BEGINNER_TRIAL) {
+                        append(" Official Guild Membership unlocked!")
+                    }
+                    val unlockedEvents = GuildQuestCatalog.townEvents.filter { it.requiredQuestsCompleted == newCompleted }
+                    val unlockedDungeons = GuildQuestCatalog.questDungeons.filter { it.requiredQuestsCompleted == newCompleted }
+                    if (unlockedEvents.isNotEmpty() || unlockedDungeons.isNotEmpty()) {
+                        append(" Unlocked: ")
+                        append((unlockedEvents.map { it.title } + unlockedDungeons.map { it.name }).joinToString(", "))
+                        append("!")
+                    }
+                }
+
+                repository.addJournalEntry(
+                    LogCategory.TOWN,
+                    "Quest Completed: ${quest.title}",
+                    "Earned +${totalGold}G, +${totalAp} AP, +${quest.rewardXp} XP.$milestoneUnlock"
+                )
+                _transient.update {
+                    it.copy(
+                        bannerMessage = "Completed ${quest.title}: +${totalGold}G, +${totalAp} AP!$milestoneUnlock"
+                    )
+                }
+            }.onFailure { err ->
+                _transient.update { it.copy(errorMessage = err.localizedMessage ?: "Quest completion failed.") }
+            }
+        }
+    }
+
+    fun startTownQuestCombat(quest: GuildQuestTemplate) {
+        _transient.update {
+            it.copy(
+                activeCombat = ActiveCombatSession.TownBrawl(
+                    questId = quest.id,
+                    foeName = quest.targetFoeName.ifBlank { "Town Troublemaker" },
+                    foeTitle = quest.targetFoeTitle.ifBlank { "Oakhaven Menace" },
+                    foeMaxHp = quest.foeHp,
+                    foeAtk = quest.foeAtk,
+                    foeDef = quest.foeDef,
+                    foeSpeed = quest.foeSpeed,
+                    tacticsHint = quest.tacticsHint.ifBlank { "Dash clear of the red attack ring and counterattack!" }
+                )
+            )
+        }
+    }
+
+    fun triggerTownEvent(hero: HeroProfile, event: TownEventTemplate) {
+        if (!GuildQuestCatalog.isTownEventUnlocked(hero, event)) {
+            val need = event.requiredQuestsCompleted - GuildQuestCatalog.completedQuestCount(hero)
+            _transient.update { it.copy(errorMessage = "Complete $need more Guild Quest(s) to unlock ${event.title}.") }
+            return
+        }
+        if (GuildQuestCatalog.isTownEventClaimed(hero, event.id)) {
+            _transient.update { it.copy(bannerMessage = "You already celebrated ${event.title}!") }
+            return
+        }
+        val updatedTokens = (hero.unlockedNodeIds + GuildQuestCatalog.eventDoneToken(event.id)).distinct().take(120)
+        viewModelScope.launch {
+            repository.updateHeroFields(
+                mapOf(
+                    "gold" to (hero.gold + event.rewardGold),
+                    "ap" to (hero.ap + event.rewardAp),
+                    "manaSpheres" to (hero.manaSpheres + event.rewardManaSpheres).coerceAtMost(9999L),
+                    "keySpheres" to (hero.keySpheres + event.rewardKeySpheres).coerceAtMost(999L),
+                    "abilitySpheres" to (hero.abilitySpheres + event.rewardAbilitySpheres).coerceAtMost(9999L),
+                    "unlockedNodeIds" to updatedTokens
+                )
+            ).onSuccess {
+                repository.addJournalEntry(
+                    LogCategory.TOWN,
+                    "Town Event: ${event.title}",
+                    "${event.description} (+${event.rewardGold}G, +${event.rewardAp} AP)"
+                )
+                _transient.update {
+                    it.copy(bannerMessage = "${event.title} celebrated! +${event.rewardGold}G, +${event.rewardAp} AP!")
+                }
+            }
+        }
+    }
+
+    fun refreshRandomizedQuestsAndEvents(hero: HeroProfile) {
+        if (_transient.value.aiBusy) return
+        val townTier = GameWorldCatalog.computeTownTier(hero, villagersState.value).coerceAtLeast(hero.townTier.toInt())
+        val completedCount = GuildQuestCatalog.completedQuestCount(hero)
+        val seed = System.currentTimeMillis()
+
+        viewModelScope.launch {
+            _transient.update {
+                it.copy(
+                    aiBusy = true,
+                    aiStatusMessage = "AI Game Master scripting randomized Guild quests & town events...",
+                    errorMessage = null
+                )
+            }
+            val questResult = aiEngine.generateRandomizedQuestBoard(hero, townTier, completedCount, seed)
+            val eventResult = aiEngine.generateRandomizedTownEvent(hero, townTier, completedCount, seed + 17L)
+
+            val freshQuests = questResult.getOrElse {
+                GuildQuestCatalog.buildRandomizedFallbackQuests(hero, seed)
+            }
+            val freshEvent = eventResult.getOrElse {
+                GuildQuestCatalog.buildRandomizedFallbackEvent(hero, seed + 17L)
+            }
+
+            // Keep any dynamic quests the player has already accepted so active progress isn't lost
+            val preservedActive = _transient.value.dynamicQuests.filter { GuildQuestCatalog.isQuestActive(hero, it.id) }
+            val mergedQuests = (preservedActive + freshQuests).distinctBy { it.id }
+
+            // Keep up to 3 latest dynamic events (keeping unclaimed/recent ones)
+            val mergedEvents = (listOf(freshEvent) + _transient.value.dynamicEvents)
+                .distinctBy { it.id }
+                .take(3)
+
+            val usedAi = questResult.isSuccess || eventResult.isSuccess
+            _transient.update {
+                it.copy(
+                    dynamicQuests = mergedQuests,
+                    dynamicEvents = mergedEvents,
+                    aiBusy = false,
+                    aiStatusMessage = null,
+                    bannerMessage = if (usedAi) {
+                        "AI scripted ${freshQuests.size} randomized Guild quests & event '${freshEvent.title}'!"
+                    } else {
+                        "Rolled ${freshQuests.size} randomized Guild quests & event '${freshEvent.title}'!"
+                    }
+                )
+            }
+        }
+    }
+
+    fun restAtLodgings(hero: HeroProfile, lodging: LodgingTierTemplate) {
+        if (!GuildQuestCatalog.isLodgingUnlocked(hero, lodging)) {
+            val need = lodging.requiredQuestsCompleted - GuildQuestCatalog.completedQuestCount(hero)
+            _transient.update { it.copy(errorMessage = "Complete $need more Guild Quest(s) to unlock ${lodging.name}.") }
+            return
+        }
+        if (hero.gold < lodging.goldRestCost) {
+            _transient.update { it.copy(errorMessage = "Upkeep & rest at ${lodging.name} requires ${lodging.goldRestCost}G.") }
+            return
+        }
+        viewModelScope.launch {
+            repository.updateHeroFields(
+                mapOf(
+                    "gold" to (hero.gold - lodging.goldRestCost),
+                    "ap" to (hero.ap + lodging.restApReward),
+                    "potionsCount" to (hero.potionsCount + lodging.restElixirsReward).coerceAtMost(999L),
+                    "sphereLevels" to (hero.sphereLevels + lodging.restSphereLevelReward)
+                )
+            ).onSuccess {
+                repository.addJournalEntry(
+                    LogCategory.TOWN,
+                    "Rested at ${lodging.name}",
+                    "Gained +${lodging.restApReward} AP, +${lodging.restElixirsReward} Elixir(s)" +
+                        if (lodging.restSphereLevelReward > 0) " and +${lodging.restSphereLevelReward} Sphere Level." else "."
+                )
+                _transient.update {
+                    it.copy(
+                        bannerMessage = "Rested at ${lodging.name}: +${lodging.restApReward} AP, +${lodging.restElixirsReward} Elixir(s)!"
+                    )
+                }
+            }
+        }
+    }
+
+    fun trainAtMasterSchool(hero: HeroProfile, school: MasterSchoolTemplate) {
+        if (!GuildQuestCatalog.isSchoolUnlocked(hero, school)) {
+            val need = school.requiredQuestsCompleted - GuildQuestCatalog.completedQuestCount(hero)
+            _transient.update { it.copy(errorMessage = "Complete $need more Guild Quest(s) to gain admission to ${school.schoolName}.") }
+            return
+        }
+        if (hero.level < school.minHeroLevel) {
+            _transient.update { it.copy(errorMessage = "${school.schoolName} requires Hero Lv.${school.minHeroLevel}+.") }
+            return
+        }
+        if (hero.gold < school.tuitionGoldCost) {
+            _transient.update { it.copy(errorMessage = "${school.schoolName} tuition costs ${school.tuitionGoldCost}G.") }
+            return
+        }
+        val xpField = professionXpFieldName(school.linkedProfession)
+        val currentProfXp = GameWorldCatalog.professionXpFor(hero, school.linkedProfession)
+        val newXp = hero.xp + 35L
+        val newLevel = computeLevelFromXp(hero.level, newXp)
+        val gainedSlv = (newLevel - hero.level).coerceAtLeast(0L)
+
+        viewModelScope.launch {
+            repository.updateHeroFields(
+                mapOf(
+                    "gold" to (hero.gold - school.tuitionGoldCost),
+                    xpField to (currentProfXp + school.rewardProfessionXp),
+                    "ap" to (hero.ap + school.rewardAp),
+                    "xp" to newXp,
+                    "level" to newLevel,
+                    "sphereLevels" to (hero.sphereLevels + gainedSlv)
+                )
+            ).onSuccess {
+                repository.addJournalEntry(
+                    LogCategory.TOWN,
+                    "Studied at ${school.schoolName}",
+                    "${school.masterName} instructed you in late-game ${school.linkedProfession.displayName} (+${school.rewardProfessionXp} Prof XP, +${school.rewardAp} AP)."
+                )
+                _transient.update {
+                    it.copy(
+                        bannerMessage = "${school.masterName} trained you at ${school.schoolName}: +${school.rewardProfessionXp} ${school.linkedProfession.displayName} XP & +${school.rewardAp} AP!"
+                    )
+                }
+            }
+        }
+    }
+
     fun clearActiveDungeon() {
         _transient.update { it.copy(activeDungeon = null) }
     }
@@ -997,11 +1316,18 @@ class RpgViewModel(
                         val apReward = ((if (session.isBoss) 45L else 18L) * if (run.isHiddenDungeon) 2L else 1L)
                         val xpReward = ((if (session.isBoss) 85L else 35L) * if (run.isHiddenDungeon) 2L else 1L)
 
-                        totalGoldEarned = goldReward
-                        totalApEarned = apReward
-                        totalXpEarned = xpReward
+                        val activeExpeditionQuest = GuildQuestCatalog.activeQuests(hero, _transient.value.dynamicQuests)
+                            .firstOrNull { it.category == QuestCategory.DUNGEON_EXPEDITION }
+                        val expeditionGold = activeExpeditionQuest?.rewardGold ?: 0L
+                        val expeditionAp = activeExpeditionQuest?.rewardAp ?: 0L
+                        val expeditionXp = activeExpeditionQuest?.rewardXp ?: 0L
+                        val expeditionKey = activeExpeditionQuest?.rewardKeySpheres ?: 0L
 
-                        val newXp = hero.xp + xpReward
+                        totalGoldEarned = goldReward + expeditionGold
+                        totalApEarned = apReward + expeditionAp
+                        totalXpEarned = xpReward + expeditionXp
+
+                        val newXp = hero.xp + totalXpEarned
                         val newLevel = computeLevelFromXp(hero.level, newXp)
                         val gainedSlv = (newLevel - hero.level).coerceAtLeast(0L) + if (session.isBoss) 1L else 0L
 
@@ -1017,15 +1343,21 @@ class RpgViewModel(
                             )
                         }
 
-                        val newUnlocked = (hero.unlockedNodeIds + listOfNotNull(
+                        val baseUnlocked = if (activeExpeditionQuest != null) {
+                            hero.unlockedNodeIds.filterNot { it == GuildQuestCatalog.activeToken(activeExpeditionQuest.id) } +
+                                GuildQuestCatalog.doneToken(activeExpeditionQuest.id)
+                        } else {
+                            hero.unlockedNodeIds
+                        }
+                        val newUnlocked = (baseUnlocked + listOfNotNull(
                             roll.droppedClassSkill?.id,
                             roll.droppedBeastSkill?.id,
                             roll.grantedInsightTag
                         )).distinct().take(120)
 
                         val updates = mutableMapOf<String, Any>(
-                            "gold" to (hero.gold + goldReward),
-                            "ap" to (hero.ap + apReward),
+                            "gold" to (hero.gold + totalGoldEarned),
+                            "ap" to (hero.ap + totalApEarned),
                             "xp" to newXp,
                             "level" to newLevel,
                             "sphereLevels" to (hero.sphereLevels + gainedSlv),
@@ -1033,7 +1365,7 @@ class RpgViewModel(
                             "powerSpheres" to (hero.powerSpheres + 1L + roll.extraPowerSpheres).coerceAtMost(9999L),
                             "manaSpheres" to (hero.manaSpheres + roll.extraManaSpheres).coerceAtMost(9999L),
                             "abilitySpheres" to (hero.abilitySpheres + roll.extraAbilitySpheres + if (session.isBoss) 1L else 0L).coerceAtMost(9999L),
-                            "keySpheres" to (hero.keySpheres + roll.extraKeySpheres + if (session.isBoss) 1L else 0L).coerceAtMost(999L),
+                            "keySpheres" to (hero.keySpheres + expeditionKey + roll.extraKeySpheres + if (session.isBoss) 1L else 0L).coerceAtMost(999L),
                             "unlockedNodeIds" to newUnlocked
                         )
                         if (roll.weaponTierUp && hero.weaponTier < 10L) {
@@ -1049,7 +1381,8 @@ class RpgViewModel(
                         repository.updateHeroFields(updates).onSuccess {
                             val updatedHero = hero.copy(
                                 level = newLevel,
-                                dungeonsCleared = if (session.isBoss) hero.dungeonsCleared + 1L else hero.dungeonsCleared
+                                dungeonsCleared = if (session.isBoss) hero.dungeonsCleared + 1L else hero.dungeonsCleared,
+                                unlockedNodeIds = newUnlocked
                             )
                             syncTownTierIfNeeded(updatedHero, villagersState.value)
                         }
@@ -1125,6 +1458,67 @@ class RpgViewModel(
                         )
                     }
                 }
+                is ActiveCombatSession.TownBrawl -> {
+                    val quest = (GuildQuestCatalog.quests + _transient.value.dynamicQuests).firstOrNull { it.id == session.questId }
+                    if (victory) {
+                        val roll = BattleLootCatalog.rollMonsterLoot(
+                            hero = hero,
+                            foeName = session.foeName,
+                            isBoss = false,
+                            isArena = false,
+                            creatures = creaturesState.value
+                        )
+                        lootRoll = roll
+                        val questGold = quest?.rewardGold ?: 65L
+                        val questAp = quest?.rewardAp ?: 20L
+                        val questXp = quest?.rewardXp ?: 35L
+                        totalGoldEarned = questGold + roll.bonusGold
+                        totalApEarned = questAp
+                        totalXpEarned = questXp
+
+                        val newXp = hero.xp + totalXpEarned
+                        val newLevel = computeLevelFromXp(hero.level, newXp)
+                        val gainedSlv = (newLevel - hero.level).coerceAtLeast(0L)
+
+                        val filteredTokens = hero.unlockedNodeIds.filterNot {
+                            quest != null && it == GuildQuestCatalog.activeToken(quest.id)
+                        }
+                        val newUnlocked = (filteredTokens + listOfNotNull(
+                            quest?.let { GuildQuestCatalog.doneToken(it.id) },
+                            roll.droppedClassSkill?.id,
+                            roll.droppedBeastSkill?.id,
+                            roll.grantedInsightTag
+                        )).distinct().take(120)
+
+                        val updates = mutableMapOf<String, Any>(
+                            "gold" to (hero.gold + totalGoldEarned),
+                            "ap" to (hero.ap + totalApEarned),
+                            "xp" to newXp,
+                            "level" to newLevel,
+                            "sphereLevels" to (hero.sphereLevels + gainedSlv),
+                            "powerSpheres" to (hero.powerSpheres + (quest?.rewardPowerSpheres ?: 0L) + roll.extraPowerSpheres).coerceAtMost(9999L),
+                            "manaSpheres" to (hero.manaSpheres + roll.extraManaSpheres).coerceAtMost(9999L),
+                            "abilitySpheres" to (hero.abilitySpheres + (quest?.rewardAbilitySpheres ?: 0L) + roll.extraAbilitySpheres).coerceAtMost(9999L),
+                            "keySpheres" to (hero.keySpheres + (quest?.rewardKeySpheres ?: 0L) + roll.extraKeySpheres).coerceAtMost(999L),
+                            "potionsCount" to (newPotions + roll.extraElixirs).coerceAtMost(999L),
+                            "unlockedNodeIds" to newUnlocked
+                        )
+                        if (roll.weaponTierUp && hero.weaponTier < 10L) {
+                            updates["weaponTier"] = hero.weaponTier + 1L
+                        }
+                        if (roll.charmTierUp && hero.charmTier < 10L) {
+                            updates["charmTier"] = hero.charmTier + 1L
+                        }
+
+                        repository.updateHeroFields(updates).onSuccess {
+                            val updatedHero = hero.copy(level = newLevel, unlockedNodeIds = newUnlocked)
+                            syncTownTierIfNeeded(updatedHero, villagersState.value)
+                        }
+                        applyBeastSkillDropToCreature(roll)
+                    } else {
+                        repository.updateHeroFields(mapOf("potionsCount" to newPotions))
+                    }
+                }
             }
 
             val aiNarration = aiEngine.narrateActionCombatOutcome(
@@ -1136,7 +1530,7 @@ class RpgViewModel(
                 companionName = activeCreature?.customName
             ).getOrElse {
                 if (victory) {
-                    "${hero.heroName} triumphed over ${session.foeName} and gathered the fallen guardian's spoils."
+                    "${hero.heroName} triumphed over ${session.foeName} and restored peace."
                 } else {
                     "${hero.heroName} broke away from ${session.foeName} to recover and regroup."
                 }
@@ -1188,7 +1582,11 @@ class RpgViewModel(
             }
 
             repository.addJournalEntry(
-                category = if (session is ActiveCombatSession.ArenaDuel) LogCategory.ARENA else LogCategory.DUNGEON,
+                category = when (session) {
+                    is ActiveCombatSession.ArenaDuel -> LogCategory.ARENA
+                    is ActiveCombatSession.TownBrawl -> LogCategory.TOWN
+                    is ActiveCombatSession.DungeonBattle -> LogCategory.DUNGEON
+                },
                 title = "${if (victory) "Victory" else "Retreat"} vs ${session.foeName}",
                 narration = aiNarration
             )

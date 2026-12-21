@@ -521,6 +521,8 @@ private fun AetherguildRoot(
                                                 activeCreature = activeCreature,
                                                 aiBusy = transient.aiBusy,
                                                 lastMasterNarration = transient.lastMasterNarration,
+                                                dynamicQuests = transient.dynamicQuests,
+                                                dynamicEvents = transient.dynamicEvents,
                                                 onAdvanceDayPhase = { viewModel.advanceDayPhase(hero) },
                                                 onTalkToVillager = { bp, mem, msg ->
                                                     viewModel.talkToVillager(hero, bp, mem, msg)
@@ -536,6 +538,30 @@ private fun AetherguildRoot(
                                                 },
                                                 onCraftRecipe = { recipe ->
                                                     viewModel.craftRecipe(hero, recipe, activeCreature)
+                                                },
+                                                onRefreshAiQuests = {
+                                                    viewModel.refreshRandomizedQuestsAndEvents(hero)
+                                                },
+                                                onAcceptGuildQuest = { quest ->
+                                                    viewModel.acceptGuildQuest(hero, quest)
+                                                },
+                                                onCompleteGuildQuest = { quest, bonusGold, bonusAp ->
+                                                    viewModel.completeGuildQuest(hero, quest, bonusGold, bonusAp)
+                                                },
+                                                onStartTownQuestCombat = { quest ->
+                                                    viewModel.startTownQuestCombat(quest)
+                                                },
+                                                onOpenDungeonTab = {
+                                                    selectedTab = MainTab.DUNGEON
+                                                },
+                                                onTriggerTownEvent = { event ->
+                                                    viewModel.triggerTownEvent(hero, event)
+                                                },
+                                                onRestAtLodgings = { lodging ->
+                                                    viewModel.restAtLodgings(hero, lodging)
+                                                },
+                                                onTrainAtMasterSchool = { school ->
+                                                    viewModel.trainAtMasterSchool(hero, school)
                                                 }
                                             )
 
@@ -555,6 +581,7 @@ private fun AetherguildRoot(
                                                 aiBusy = transient.aiBusy,
                                                 onEnterNewDungeon = { viewModel.enterNewDungeon(hero) },
                                                 onEnterHiddenDungeon = { template -> viewModel.enterHiddenDungeon(hero, template) },
+                                                onEnterQuestDungeon = { template -> viewModel.enterQuestUnlockedDungeon(hero, template) },
                                                 onReturnToHub = { viewModel.clearActiveDungeon() },
                                                 onMoveToRoom = { roomId -> viewModel.moveToDungeonRoom(roomId) },
                                                 onUpdatePuzzle = { roomId, puzzle ->

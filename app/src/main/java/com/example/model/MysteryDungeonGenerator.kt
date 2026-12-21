@@ -110,6 +110,23 @@ object MysteryDungeonGenerator {
         )
     }
 
+    fun generateQuestRun(
+        template: QuestDungeonTemplate,
+        heroLevel: Int,
+        seed: Long = System.currentTimeMillis()
+    ): DungeonRunState {
+        val floor = maxOf(template.minRecommendedLevel, heroLevel)
+        return generateRun(
+            floorNumber = floor,
+            seed = seed,
+            overrideTheme = template.name,
+            customFoeNames = template.exclusiveMonsters,
+            isHidden = true,
+            hiddenId = template.id,
+            goldMultiplier = template.bonusGoldMultiplier
+        )
+    }
+
     fun generateRun(
         floorNumber: Int,
         seed: Long = System.currentTimeMillis(),

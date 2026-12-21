@@ -2,12 +2,14 @@ package com.example
 
 import com.example.model.AetherCreature
 import com.example.model.BattleLootCatalog
+import com.example.model.GuildQuestCatalog
 import com.example.model.HeroClass
 import com.example.model.HeroProfile
 import com.example.model.MysteryDungeonGenerator
 import com.example.model.SphereGridCatalog
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.random.Random
@@ -111,5 +113,45 @@ class ExampleUnitTest {
       rng = Random(7)
     )
     assertTrue(roll.bonusGold > 0L)
+  }
+
+  @Test
+  fun guildQuestsUnlockLodgingsMasterSchoolsTownEventsAndDungeons() {
+    val visitor = HeroProfile(userId = "u4", unlockedNodeIds = listOf("ab_start"))
+    assertFalse(GuildQuestCatalog.isGuildMember(visitor))
+    assertEquals(0, GuildQuestCatalog.completedQuestCount(visitor))
+    assertEquals(null, GuildQuestCatalog.highestUnlockedLodging(visitor))
+    assertTrue(GuildQuestCatalog.unlockedSchools(visitor).isEmpty())
+
+    val seasonedHero = visitor.copy(
+      unlockedNodeIds = listOf(
+        "ab_start",
+        GuildQuestCatalog.TOKEN_GUILD_MEMBER,
+        GuildQuestCatalog.doneToken("q_beginner_initiate"),
+        GuildQuestCatalog.doneToken("q_town_match_apothecary"),
+        GuildQuestCatalog.doneToken("q_town_hidden_plaza"),
+        GuildQuestCatalog.doneToken("ai_q_99_0")
+      )
+    )
+    assertTrue(GuildQuestCatalog.isGuildMember(seasonedHero))
+    assertEquals(4, GuildQuestCatalog.completedQuestCount(seasonedHero))
+    assertEquals("Oakhaven Private Quarters", GuildQuestCatalog.highestUnlockedLodging(seasonedHero)?.name)
+    assertEquals(2, GuildQuestCatalog.unlockedSchools(seasonedHero).size)
+    assertTrue(GuildQuestCatalog.isTownEventUnlocked(seasonedHero, GuildQuestCatalog.townEvents.last()))
+    assertTrue(GuildQuestCatalog.isQuestDungeonUnlocked(seasonedHero, GuildQuestCatalog.questDungeons.last()))
+
+    val baseStats = SphereGridCatalog.computeStats(visitor, null)
+    val seasonedStats = SphereGridCatalog.computeStats(seasonedHero, null)
+    assertTrue(seasonedStats.maxHp > baseStats.maxHp)
+    assertTrue(seasonedStats.skillPowerMultiplier > baseStats.skillPowerMultiplier)
+
+    val dynamicQuests = GuildQuestCatalog.buildRandomizedFallbackQuests(seasonedHero, seed = 12345L)
+    assertEquals(3, dynamicQuests.size)
+    val dynamicEvent = GuildQuestCatalog.buildRandomizedFallbackEvent(seasonedHero, seed = 12345L)
+    assertTrue(dynamicEvent.isAiGenerated)
+
+    val guildRun = MysteryDungeonGenerator.generateQuestRun(GuildQuestCatalog.questDungeons.first(), heroLevel = 3, seed = 9L)
+    assertNotNull(guildRun)
+    assertEquals("Smuggler's Under-Catacombs", guildRun.themeName)
   }
 }
