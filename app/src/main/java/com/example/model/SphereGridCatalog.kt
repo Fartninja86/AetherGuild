@@ -81,6 +81,115 @@ data class ComputedHeroStats(
     val emberBurnDamageBonus: Int = 0
 )
 
+data class BaseTreeCompletionStatus(
+    val unlockedNodes: Int,
+    val totalNodes: Int,
+    val unlockedUpgrades: Int,
+    val totalUpgrades: Int,
+    val isMaxLevel99: Boolean,
+    val isTreeComplete: Boolean,
+    val canAscend: Boolean
+)
+
+enum class AscensionClass(
+    val id: String,
+    val displayName: String,
+    val pathTitle: String,
+    val pathFocus: String,
+    val description: String,
+    val originNodeId: String,
+    val apexAbility: String,
+    val recommendedFrom: HeroClass,
+    val bonusHp: Int,
+    val bonusAtk: Int,
+    val bonusMag: Int,
+    val bonusDef: Int,
+    val bonusSpd: Int,
+    val bonusSkillPower: Float,
+    val cooldownScale: Float = 1f,
+    val lifestealPct: Float = 0f,
+    val periodicRegenPct: Float = 0f,
+    val dashShockwaveMult: Float = 0f,
+    val beastAssistBonus: Float = 0f
+) {
+    ASTRAL_VALKYRIE(
+        id = "astral_valkyrie",
+        displayName = "Astral Valkyrie",
+        pathTitle = "Path of Radiant Blade & Skyward Precision",
+        pathFocus = "High-Crit Bursts, Lifesteal Strikes & Dash Shockwaves",
+        description = "Transcends mortal bladework into starlit aerial fury. Evolves your Sphere Grid into a high-tempo Precision & Lifesteal constellation.",
+        originNodeId = "asc_av_origin",
+        apexAbility = "Celestial Severance",
+        recommendedFrom = HeroClass.AETHERBLADE,
+        bonusHp = 120,
+        bonusAtk = 22,
+        bonusMag = 10,
+        bonusDef = 12,
+        bonusSpd = 16,
+        bonusSkillPower = 0.25f,
+        lifestealPct = 0.08f,
+        dashShockwaveMult = 0.35f
+    ),
+    ETERNAL_ARCHON(
+        id = "eternal_archon",
+        displayName = "Eternal Archon",
+        pathTitle = "Path of Cosmic Weaving & Time Mastery",
+        pathFocus = "Overwhelming Arcane Power, Faster Cooldowns & Siphon",
+        description = "Commands woven starlight and fractured time. Evolves your Sphere Grid into a Cooldown Acceleration & Cosmic Magic constellation.",
+        originNodeId = "asc_ea_origin",
+        apexAbility = "Infinity Singularity",
+        recommendedFrom = HeroClass.CHRONOMANCER,
+        bonusHp = 100,
+        bonusAtk = 10,
+        bonusMag = 26,
+        bonusDef = 10,
+        bonusSpd = 14,
+        bonusSkillPower = 0.28f,
+        cooldownScale = 0.84f
+    ),
+    SYLVAN_SOVEREIGN(
+        id = "sylvan_sovereign",
+        displayName = "Sylvan Sovereign",
+        pathTitle = "Path of Primal Beasts & Living Renewal",
+        pathFocus = "Spirit Companion Dominance, Continuous Regen & Hybrid Force",
+        description = "Unites hero and Aetherkin as twin monarchs of the wild. Evolves your Sphere Grid into a Beast Resonance & Living Renewal constellation.",
+        originNodeId = "asc_ss_origin",
+        apexAbility = "Worldtree Convergence",
+        recommendedFrom = HeroClass.VERDANT_WARDEN,
+        bonusHp = 150,
+        bonusAtk = 16,
+        bonusMag = 18,
+        bonusDef = 14,
+        bonusSpd = 12,
+        bonusSkillPower = 0.22f,
+        periodicRegenPct = 0.03f,
+        beastAssistBonus = 0.40f
+    ),
+    CELESTIAL_ARTIFICER(
+        id = "celestial_artificer",
+        displayName = "Celestial Artificer",
+        pathTitle = "Path of Mythic Forge & Unbreakable Bulwark",
+        pathFocus = "Fortress Defense, Seismic Dash Shockwaves & Titan Strikes",
+        description = "Reforges mortal armor into living star-iron. Evolves your Sphere Grid into an Indomitable Bulwark & Runic Shockwave constellation.",
+        originNodeId = "asc_ca_origin",
+        apexAbility = "Starforge Cataclysm",
+        recommendedFrom = HeroClass.RUNESMITH,
+        bonusHp = 180,
+        bonusAtk = 20,
+        bonusMag = 12,
+        bonusDef = 24,
+        bonusSpd = 8,
+        bonusSkillPower = 0.24f,
+        dashShockwaveMult = 0.45f
+    );
+
+    val token: String get() = "asc_cls_$id"
+
+    companion object {
+        fun fromId(id: String?): AscensionClass? = entries.firstOrNull { it.id == id }
+    }
+}
+
 object SphereGridCatalog {
     val nodes: List<SphereNode> = listOf(
         // Central Nexus
@@ -759,12 +868,92 @@ object SphereGridCatalog {
         )
     )
 
-    private val nodeMap = nodes.associateBy { it.id }
+    val evolvedNodes: List<SphereNode> = listOf(
+        // 1. Astral Valkyrie Evolved Skill Tree
+        SphereNode("asc_av_origin", "Valkyrie Dawn", SphereNodeType.START, "Astral Valkyrie", 0f, 0.72f, hpBonus = 30, atkBonus = 8, spdBonus = 4, unlockedAbility = "Skyward Lunge", abilityDescription = "Ascended dash-slash dealing 2.1x ATK + 8% lifesteal.", neighbors = listOf("asc_av_str_1", "asc_av_agi_1"), requiredLevel = 99),
+        SphereNode("asc_av_str_1", "Starsteel Edge", SphereNodeType.STRENGTH, "Astral Valkyrie", -0.45f, 0.45f, atkBonus = 10, neighbors = listOf("asc_av_origin", "asc_av_skill_1", "asc_av_crit"), requiredLevel = 99),
+        SphereNode("asc_av_agi_1", "Zephyr Wing", SphereNodeType.AGILITY, "Astral Valkyrie", 0.45f, 0.45f, spdBonus = 8, atkBonus = 4, neighbors = listOf("asc_av_origin", "asc_av_skill_1", "asc_av_vit"), requiredLevel = 99),
+        SphereNode("asc_av_skill_1", "Radiant Flurry", SphereNodeType.SKILL, "Astral Valkyrie", 0f, 0.28f, atkBonus = 8, spdBonus = 6, unlockedAbility = "Radiant Flurry", abilityDescription = "Five-fold starlight blade combo healing 14% HP on strike.", neighbors = listOf("asc_av_str_1", "asc_av_agi_1", "asc_av_lock"), requiredLevel = 99),
+        SphereNode("asc_av_crit", "Comet Fang", SphereNodeType.STRENGTH, "Astral Valkyrie", -0.62f, -0.02f, atkBonus = 12, magBonus = 6, neighbors = listOf("asc_av_str_1", "asc_av_paragon"), requiredLevel = 99),
+        SphereNode("asc_av_vit", "Skyward Aegis", SphereNodeType.VITALITY, "Astral Valkyrie", 0.62f, -0.02f, hpBonus = 55, defBonus = 8, neighbors = listOf("asc_av_agi_1", "asc_av_paragon"), requiredLevel = 99),
+        SphereNode("asc_av_lock", "Celestial Gate", SphereNodeType.LOCK_LV2, "Astral Valkyrie", 0f, -0.08f, atkBonus = 6, spdBonus = 4, neighbors = listOf("asc_av_skill_1", "asc_av_paragon", "asc_av_apex"), requiredLevel = 99),
+        SphereNode("asc_av_paragon", "Valkyrie Crest", SphereNodeType.PARAGON, "Astral Valkyrie", 0f, -0.42f, hpBonus = 45, atkBonus = 16, spdBonus = 8, unlockedAbility = "Seraphic Dive", abilityDescription = "High-altitude astral dive dealing 2.3x ATK & shockwave.", neighbors = listOf("asc_av_crit", "asc_av_vit", "asc_av_lock", "asc_av_apex"), requiredLevel = 99),
+        SphereNode("asc_av_apex", "Apex: Severance", SphereNodeType.NEXUS, "Astral Valkyrie", 0f, -0.76f, hpBonus = 70, atkBonus = 22, magBonus = 12, spdBonus = 10, unlockedAbility = "Celestial Severance", abilityDescription = "Ultimate Ascended Valkyrie burst (2.5x ATK+MAG + 15% Lifesteal).", neighbors = listOf("asc_av_lock", "asc_av_paragon"), requiredLevel = 99),
+
+        // 2. Eternal Archon Evolved Skill Tree
+        SphereNode("asc_ea_origin", "Archon Awakening", SphereNodeType.START, "Eternal Archon", 0f, 0.72f, hpBonus = 25, magBonus = 10, spdBonus = 4, unlockedAbility = "Chrono Prism", abilityDescription = "Refracted starlight beam dealing 2.1x MAG & reducing cooldowns.", neighbors = listOf("asc_ea_mag_1", "asc_ea_agi_1"), requiredLevel = 99),
+        SphereNode("asc_ea_mag_1", "Astral Wellspring", SphereNodeType.MAGIC, "Eternal Archon", -0.45f, 0.45f, magBonus = 12, neighbors = listOf("asc_ea_origin", "asc_ea_skill_1", "asc_ea_pulse"), requiredLevel = 99),
+        SphereNode("asc_ea_agi_1", "Haste Continuum", SphereNodeType.AGILITY, "Eternal Archon", 0.45f, 0.45f, spdBonus = 9, magBonus = 4, neighbors = listOf("asc_ea_origin", "asc_ea_skill_1", "asc_ea_ward"), requiredLevel = 99),
+        SphereNode("asc_ea_skill_1", "Starfall Cascade", SphereNodeType.SKILL, "Eternal Archon", 0f, 0.28f, magBonus = 10, spdBonus = 5, unlockedAbility = "Starfall Cascade", abilityDescription = "Rain cosmic bolts restoring 22% HP while shattering guard.", neighbors = listOf("asc_ea_mag_1", "asc_ea_agi_1", "asc_ea_lock"), requiredLevel = 99),
+        SphereNode("asc_ea_pulse", "Void Resonance", SphereNodeType.MAGIC, "Eternal Archon", -0.62f, -0.02f, magBonus = 14, atkBonus = 5, neighbors = listOf("asc_ea_mag_1", "asc_ea_paragon"), requiredLevel = 99),
+        SphereNode("asc_ea_ward", "Timeless Ward", SphereNodeType.VITALITY, "Eternal Archon", 0.62f, -0.02f, hpBonus = 50, defBonus = 9, neighbors = listOf("asc_ea_agi_1", "asc_ea_paragon"), requiredLevel = 99),
+        SphereNode("asc_ea_lock", "Infinity Seal", SphereNodeType.LOCK_LV2, "Eternal Archon", 0f, -0.08f, magBonus = 8, spdBonus = 4, neighbors = listOf("asc_ea_skill_1", "asc_ea_paragon", "asc_ea_apex"), requiredLevel = 99),
+        SphereNode("asc_ea_paragon", "Archon Crown", SphereNodeType.PARAGON, "Eternal Archon", 0f, -0.42f, hpBonus = 40, magBonus = 18, spdBonus = 8, unlockedAbility = "Astral Overclock", abilityDescription = "Surges arcane tempo (+2.35x MAG + rapid skill cadence).", neighbors = listOf("asc_ea_pulse", "asc_ea_ward", "asc_ea_lock", "asc_ea_apex"), requiredLevel = 99),
+        SphereNode("asc_ea_apex", "Apex: Singularity", SphereNodeType.NEXUS, "Eternal Archon", 0f, -0.76f, hpBonus = 60, magBonus = 26, defBonus = 10, spdBonus = 10, unlockedAbility = "Infinity Singularity", abilityDescription = "Ultimate Ascended Archon cataclysm (2.6x MAG + 28% HP recovery).", neighbors = listOf("asc_ea_lock", "asc_ea_paragon"), requiredLevel = 99),
+
+        // 3. Sylvan Sovereign Evolved Skill Tree
+        SphereNode("asc_ss_origin", "Sovereign Bloom", SphereNodeType.START, "Sylvan Sovereign", 0f, 0.72f, hpBonus = 40, atkBonus = 6, magBonus = 6, unlockedAbility = "Verdant Crown", abilityDescription = "Living pulse restoring 18% HP and rallying your companion.", neighbors = listOf("asc_ss_vit_1", "asc_ss_mag_1"), requiredLevel = 99),
+        SphereNode("asc_ss_vit_1", "Ancient Heartwood", SphereNodeType.VITALITY, "Sylvan Sovereign", -0.45f, 0.45f, hpBonus = 65, defBonus = 6, neighbors = listOf("asc_ss_origin", "asc_ss_skill_1", "asc_ss_fang"), requiredLevel = 99),
+        SphereNode("asc_ss_mag_1", "Spirit Tide", SphereNodeType.MAGIC, "Sylvan Sovereign", 0.45f, 0.45f, magBonus = 10, spdBonus = 5, neighbors = listOf("asc_ss_origin", "asc_ss_skill_1", "asc_ss_gale"), requiredLevel = 99),
+        SphereNode("asc_ss_skill_1", "Primal Chorus", SphereNodeType.SKILL, "Sylvan Sovereign", 0f, 0.28f, atkBonus = 8, magBonus = 8, unlockedAbility = "Primal Chorus", abilityDescription = "Twin hero-and-beast tempest boosting Companion Assist power.", neighbors = listOf("asc_ss_vit_1", "asc_ss_mag_1", "asc_ss_lock"), requiredLevel = 99),
+        SphereNode("asc_ss_fang", "Apex Pack Bond", SphereNodeType.STRENGTH, "Sylvan Sovereign", -0.62f, -0.02f, atkBonus = 12, hpBonus = 30, neighbors = listOf("asc_ss_vit_1", "asc_ss_paragon"), requiredLevel = 99),
+        SphereNode("asc_ss_gale", "Sanctuary Gale", SphereNodeType.AGILITY, "Sylvan Sovereign", 0.62f, -0.02f, spdBonus = 9, magBonus = 7, neighbors = listOf("asc_ss_mag_1", "asc_ss_paragon"), requiredLevel = 99),
+        SphereNode("asc_ss_lock", "Worldroot Seal", SphereNodeType.LOCK_LV2, "Sylvan Sovereign", 0f, -0.08f, hpBonus = 40, defBonus = 6, neighbors = listOf("asc_ss_skill_1", "asc_ss_paragon", "asc_ss_apex"), requiredLevel = 99),
+        SphereNode("asc_ss_paragon", "Grove Monarch", SphereNodeType.PARAGON, "Sylvan Sovereign", 0f, -0.42f, hpBonus = 70, atkBonus = 12, magBonus = 12, unlockedAbility = "Mythic Beast Surge", abilityDescription = "Commands sovereign Aetherkin harmony (+35% HP heal & burst).", neighbors = listOf("asc_ss_fang", "asc_ss_gale", "asc_ss_lock", "asc_ss_apex"), requiredLevel = 99),
+        SphereNode("asc_ss_apex", "Apex: Worldtree", SphereNodeType.NEXUS, "Sylvan Sovereign", 0f, -0.76f, hpBonus = 95, atkBonus = 16, magBonus = 18, defBonus = 12, unlockedAbility = "Worldtree Convergence", abilityDescription = "Ultimate Sovereign convergence (2.4x ATK+MAG + +65% Companion Surge).", neighbors = listOf("asc_ss_lock", "asc_ss_paragon"), requiredLevel = 99),
+
+        // 4. Celestial Artificer Evolved Skill Tree
+        SphereNode("asc_ca_origin", "Starforge Ignition", SphereNodeType.START, "Celestial Artificer", 0f, 0.72f, hpBonus = 45, atkBonus = 7, defBonus = 8, unlockedAbility = "Mythic Bastion", abilityDescription = "Ignites astral armor & unleashes a shockwave counter.", neighbors = listOf("asc_ca_str_1", "asc_ca_vit_1"), requiredLevel = 99),
+        SphereNode("asc_ca_str_1", "Titan Anvil", SphereNodeType.STRENGTH, "Celestial Artificer", -0.45f, 0.45f, atkBonus = 12, neighbors = listOf("asc_ca_origin", "asc_ca_skill_1", "asc_ca_rune"), requiredLevel = 99),
+        SphereNode("asc_ca_vit_1", "Astral Bulwark", SphereNodeType.VITALITY, "Celestial Artificer", 0.45f, 0.45f, hpBonus = 70, defBonus = 10, neighbors = listOf("asc_ca_origin", "asc_ca_skill_1", "asc_ca_core"), requiredLevel = 99),
+        SphereNode("asc_ca_skill_1", "Runic Overdrive", SphereNodeType.SKILL, "Celestial Artificer", 0f, 0.28f, atkBonus = 8, defBonus = 8, unlockedAbility = "Runic Overdrive", abilityDescription = "Explosive hammer ring dealing 2.1x ATK & restoring 20% HP.", neighbors = listOf("asc_ca_str_1", "asc_ca_vit_1", "asc_ca_lock"), requiredLevel = 99),
+        SphereNode("asc_ca_rune", "Solar Hammer", SphereNodeType.STRENGTH, "Celestial Artificer", -0.62f, -0.02f, atkBonus = 14, magBonus = 6, neighbors = listOf("asc_ca_str_1", "asc_ca_paragon"), requiredLevel = 99),
+        SphereNode("asc_ca_core", "Star-Iron Plate", SphereNodeType.VITALITY, "Celestial Artificer", 0.62f, -0.02f, hpBonus = 80, defBonus = 12, neighbors = listOf("asc_ca_vit_1", "asc_ca_paragon"), requiredLevel = 99),
+        SphereNode("asc_ca_lock", "Crucible Seal", SphereNodeType.LOCK_LV2, "Celestial Artificer", 0f, -0.08f, defBonus = 10, atkBonus = 6, neighbors = listOf("asc_ca_skill_1", "asc_ca_paragon", "asc_ca_apex"), requiredLevel = 99),
+        SphereNode("asc_ca_paragon", "Grand Forgewarden", SphereNodeType.PARAGON, "Celestial Artificer", 0f, -0.42f, hpBonus = 85, atkBonus = 15, defBonus = 14, unlockedAbility = "Astral Crucible", abilityDescription = "Forges radiant shockwaves across the arena (2.3x ATK+DEF).", neighbors = listOf("asc_ca_rune", "asc_ca_core", "asc_ca_lock", "asc_ca_apex"), requiredLevel = 99),
+        SphereNode("asc_ca_apex", "Apex: Starforge", SphereNodeType.NEXUS, "Celestial Artificer", 0f, -0.76f, hpBonus = 120, atkBonus = 20, defBonus = 20, magBonus = 10, unlockedAbility = "Starforge Cataclysm", abilityDescription = "Ultimate Artificer detonation (2.5x ATK+DEF + unbreakable ward).", neighbors = listOf("asc_ca_lock", "asc_ca_paragon"), requiredLevel = 99)
+    )
+
+    private val baseNodeMap = nodes.associateBy { it.id }
+    private val evolvedNodeMap = evolvedNodes.associateBy { it.id }
+    private val nodeMap = baseNodeMap + evolvedNodeMap
     private val upgradesByParent = skillUpgrades.groupBy { it.parentNodeId }
 
     fun findNode(id: String): SphereNode? = nodeMap[id]
 
     fun upgradesForNode(nodeId: String): List<SkillUpgradeOption> = upgradesByParent[nodeId].orEmpty()
+
+    fun evolvedNodesFor(ascensionClass: AscensionClass): List<SphereNode> =
+        evolvedNodes.filter { it.branch == ascensionClass.displayName }
+
+    fun ascensionClassFor(profile: HeroProfile): AscensionClass? {
+        val raw = profile.unlockedNodeIds
+            .firstOrNull { it.startsWith("asc_cls_") }
+            ?.removePrefix("asc_cls_")
+        return AscensionClass.fromId(raw)
+    }
+
+    fun displayClassTitle(profile: HeroProfile): String =
+        ascensionClassFor(profile)?.displayName ?: profile.heroClassEnum().displayName
+
+    fun baseTreeCompletion(profile: HeroProfile): BaseTreeCompletionStatus {
+        val unlockedNodes = nodes.count { profile.unlockedNodeIds.contains(it.id) }
+        val unlockedUpgrades = skillUpgrades.count { profile.unlockedNodeIds.contains(it.id) }
+        val isMaxLevel = profile.level >= 99L
+        val isComplete = unlockedNodes == nodes.size && unlockedUpgrades == skillUpgrades.size
+        val alreadyAscended = ascensionClassFor(profile) != null
+        return BaseTreeCompletionStatus(
+            unlockedNodes = unlockedNodes,
+            totalNodes = nodes.size,
+            unlockedUpgrades = unlockedUpgrades,
+            totalUpgrades = skillUpgrades.size,
+            isMaxLevel99 = isMaxLevel,
+            isTreeComplete = isComplete,
+            canAscend = isMaxLevel && isComplete && !alreadyAscended
+        )
+    }
+
+    fun isBaseTreeComplete(profile: HeroProfile): Boolean = baseTreeCompletion(profile).isTreeComplete
 
     fun computeStats(
         profile: HeroProfile,
@@ -775,13 +964,14 @@ object SphereGridCatalog {
         val heroClass = profile.heroClassEnum()
         val race = HeroRace.fromTokens(profile.unlockedNodeIds, "${profile.userId}:${profile.heroName}:${profile.heroClass}")
         var hp = heroClass.baseHp + race.hpBonus + (profile.level.toInt() - 1) * 14
-        var atk = heroClass.baseAtk + race.atkBonus + (profile.level.toInt() - 1) * 2 + (profile.weaponTier.toInt() - 1) * 4
-        var mag = heroClass.baseMag + race.magBonus + (profile.level.toInt() - 1) * 2 + (profile.charmTier.toInt() - 1) * 4
-        var def = heroClass.baseDef + race.defBonus + (profile.level.toInt() - 1) * 2 + (profile.charmTier.toInt() - 1) * 2
+        var atk = heroClass.baseAtk + race.atkBonus + (profile.level.toInt() - 1) * 2 + GameWorldCatalog.weaponBonusAtk(profile.weaponTier)
+        var mag = heroClass.baseMag + race.magBonus + (profile.level.toInt() - 1) * 2 + GameWorldCatalog.charmBonusMag(profile.charmTier)
+        var def = heroClass.baseDef + race.defBonus + (profile.level.toInt() - 1) * 2 + GameWorldCatalog.charmBonusDef(profile.charmTier)
         var spd = heroClass.baseSpd + race.spdBonus + (profile.level.toInt() - 1)
         val abilities = linkedSetOf(heroClass.primaryAbility)
 
         var multiplier = 1.15f
+        var evolvedMultiplierBonus = 0f
         var highestTier = 1
         var highestTitle = heroClass.primaryAbility
         var maxHealPct = 0f
@@ -798,7 +988,18 @@ object SphereGridCatalog {
                 spd += node.spdBonus
                 node.unlockedAbility?.let {
                     abilities.add(it)
-                    if (node.type == SphereNodeType.PARAGON) {
+                    val isEvolved = node.id.startsWith("asc_")
+                    if (isEvolved) {
+                        val evolvedAdd = when (node.type) {
+                            SphereNodeType.NEXUS -> 0.30f
+                            SphereNodeType.PARAGON -> 0.20f
+                            SphereNodeType.SKILL -> 0.12f
+                            else -> 0.08f
+                        }
+                        evolvedMultiplierBonus += evolvedAdd
+                        highestTitle = it
+                        highestTier = maxOf(highestTier, 5)
+                    } else if (node.type == SphereNodeType.PARAGON) {
                         multiplier = maxOf(multiplier, 1.85f)
                         highestTitle = it
                         highestTier = maxOf(highestTier, 3)
@@ -810,8 +1011,11 @@ object SphereGridCatalog {
                     } else {
                         highestTitle = it
                     }
-                    if (it.contains("Mending") || it.contains("Aegis") || it.contains("Chrono")) {
-                        maxHealPct = maxOf(maxHealPct, 0.20f)
+                    if (it.contains("Mending") || it.contains("Aegis") || it.contains("Chrono") ||
+                        it.contains("Radiant Flurry") || it.contains("Starfall") || it.contains("Verdant") ||
+                        it.contains("Runic Overdrive") || it.contains("Mythic Beast")
+                    ) {
+                        maxHealPct = maxOf(maxHealPct, 0.22f)
                     }
                 }
             } else {
@@ -857,12 +1061,12 @@ object SphereGridCatalog {
         // Late-tier Equipment Quality Synergy bonus when forging/inscribing reaches high tiers (5+)
         if (profile.weaponTier >= 5L) {
             atk += ((profile.weaponTier - 4L) * 2L).toInt()
-            multiplier += 0.08f
+            multiplier += 0.08f + GameWorldCatalog.qualityForTier(profile.weaponTier).ordinal * 0.06f
         }
         if (profile.charmTier >= 5L) {
             mag += ((profile.charmTier - 4L) * 2L).toInt()
             def += (profile.charmTier - 4L).toInt()
-            multiplier += 0.08f
+            multiplier += 0.08f + GameWorldCatalog.qualityForTier(profile.charmTier).ordinal * 0.06f
         }
 
         // Personal Guild Lodgings & Late-Game Master School bonuses (unlocked via Quests)
@@ -894,28 +1098,56 @@ object SphereGridCatalog {
         def += guildRank.defBonus
         spd += guildRank.spdBonus
 
-        // Equipped Gear Perk bonuses & combat passive modifiers
+        // Enrolled Academy house bonuses
+        AcademyCatalog.selectedAcademy(profile)?.let { house ->
+            hp += house.bonusHp
+            atk += house.bonusAtk
+            mag += house.bonusMag
+            def += house.bonusDef
+            spd += house.bonusSpd
+        }
+
+        // Ascension Higher Class passive bonuses & Evolved Skill Tree modifiers
         var cooldownScale = 1f
         var lifestealPct = 0f
         var periodicRegenPct = 0f
         var dashShockwaveMult = 0f
         var emberBurnBonus = 0
+        val ascension = ascensionClassFor(profile)
+        if (ascension != null) {
+            hp += ascension.bonusHp
+            atk += ascension.bonusAtk
+            mag += ascension.bonusMag
+            def += ascension.bonusDef
+            spd += ascension.bonusSpd
+            evolvedMultiplierBonus += ascension.bonusSkillPower
+            beastMultBonus += ascension.beastAssistBonus
+            cooldownScale = minOf(cooldownScale, ascension.cooldownScale)
+            lifestealPct += ascension.lifestealPct
+            periodicRegenPct += ascension.periodicRegenPct
+            dashShockwaveMult += ascension.dashShockwaveMult
+        }
+
+        // Equipped Gear Perk bonuses & combat passive modifiers
         equippedPerk?.let { perk ->
             hp += perk.hpBonus
             atk += perk.atkBonus
             mag += perk.magBonus
             def += perk.defBonus
             spd += perk.spdBonus
-            cooldownScale = perk.cooldownScale
-            lifestealPct = perk.lifestealOnHitPct
-            periodicRegenPct = perk.periodicRegenPct
-            dashShockwaveMult = perk.dashShockwaveMultiplier
-            emberBurnBonus = perk.emberBurnDamageBonus
+            cooldownScale *= perk.cooldownScale
+            lifestealPct += perk.lifestealOnHitPct
+            periodicRegenPct += perk.periodicRegenPct
+            dashShockwaveMult += perk.dashShockwaveMultiplier
+            emberBurnBonus += perk.emberBurnDamageBonus
             if (perk.beastBoostBonus > 0f) {
                 beastMultBonus += perk.beastBoostBonus
                 beastHealBonus += 0.08f
             }
         }
+
+        val cappedBaseMultiplier = multiplier.coerceAtMost(3.40f)
+        val totalSkillPowerMultiplier = (cappedBaseMultiplier + evolvedMultiplierBonus).coerceAtMost(4.50f)
 
         return ComputedHeroStats(
             maxHp = hp,
@@ -925,12 +1157,12 @@ object SphereGridCatalog {
             spd = spd,
             unlockedAbilities = abilities.toList(),
             highestSkillTitle = highestTitle,
-            skillPowerMultiplier = multiplier.coerceAtMost(3.40f),
+            skillPowerMultiplier = totalSkillPowerMultiplier,
             skillHealPercent = maxHealPct,
-            hasBeastResonanceBoost = profile.unlockedNodeIds.contains("apex_tamer"),
+            hasBeastResonanceBoost = profile.unlockedNodeIds.contains("apex_tamer") || ascension == AscensionClass.SYLVAN_SOVEREIGN,
             beastAssistMultiplierBonus = beastMultBonus,
             beastAssistHealBonus = beastHealBonus,
-            cooldownScale = cooldownScale,
+            cooldownScale = cooldownScale.coerceIn(0.60f, 1.0f),
             lifestealOnHitPct = lifestealPct,
             periodicRegenPct = periodicRegenPct,
             dashShockwaveMultiplier = dashShockwaveMult,
@@ -965,9 +1197,12 @@ object SphereGridCatalog {
             add("Charm Tier ${node.minCharmTier}+ (now Tier ${profile.charmTier})")
         }
         node.requiredProfession?.let { prof ->
-            val currentProfLv = GameWorldCatalog.professionLevel(GameWorldCatalog.professionXpFor(profile, prof))
+            val currentXp = GameWorldCatalog.professionXpFor(profile, prof)
+            val currentProfLv = GameWorldCatalog.professionLevel(currentXp)
             if (currentProfLv < node.minProfessionLevel) {
-                add("${prof.displayName} Lv.${node.minProfessionLevel}+ (now Lv.$currentProfLv)")
+                val reqLabel = GameWorldCatalog.professionReqLabel(node.minProfessionLevel)
+                val nowLabel = GameWorldCatalog.professionRatingLabel(currentXp)
+                add("${prof.displayName} $reqLabel+ (now $nowLabel)")
             }
         }
     }
@@ -1009,7 +1244,8 @@ object SphereGridCatalog {
         upg.requiredProfession?.let { prof ->
             val currentProfLv = GameWorldCatalog.professionLevel(GameWorldCatalog.professionXpFor(profile, prof))
             if (currentProfLv < upg.minProfessionLevel) {
-                add("${prof.displayName} Lv.${upg.minProfessionLevel}+")
+                val reqLabel = GameWorldCatalog.professionReqLabel(upg.minProfessionLevel)
+                add("${prof.displayName} $reqLabel+")
             }
         }
     }
@@ -1032,4 +1268,391 @@ object SphereGridCatalog {
         if (upg.abilitySphereCost > 0) add("${upg.abilitySphereCost} Ability")
         if (upg.keySphereCost > 0) add("${upg.keySphereCost} Key")
     }.joinToString(" + ")
+
+    data class SkillPlatformRating(
+        val totalScore: Int,
+        val overallRating: StageRating,
+        val dummyTrialRating: StageRating?,
+        val startingStageRoll: StartingStageRoll,
+        val nextRating: StageRating?,
+        val stepProgress: Float,
+        val pointsToNextStep: Int,
+        val combatPowerScore: Int,
+        val skillRepertoireScore: Int,
+        val tacticalReadinessScore: Int,
+        val unlockedSkillCount: Int,
+        val guildAppraisalNote: String,
+        val nextMilestoneTip: String
+    )
+
+    data class BattleSkillEntry(
+        val id: String,
+        val name: String,
+        val description: String,
+        val spCost: Int,
+        val powerMultiplier: Float,
+        val healPercent: Float,
+        val usesMagicStat: Boolean,
+        val ratingEval: SkillStageEvaluation,
+        val animationStyle: BattleAnimationStyle,
+        val isBasicAttack: Boolean = false,
+        val isBeastCommand: Boolean = false
+    )
+
+    fun evaluateSkillPlatform(
+        profile: HeroProfile,
+        activeCreature: AetherCreature?,
+        equippedPerk: GearPerkId? = null,
+        guildRank: GuildRank = GuildRank.INITIATE
+    ): SkillPlatformRating {
+        val stats = computeStats(profile, activeCreature, equippedPerk, guildRank)
+        val dummyRating = GuildQuestCatalog.recordedCombatRating(profile)
+        val startRoll = StageRatingCatalog.resolveStartingStage(profile)
+
+        val combatPowerScore = (
+            (stats.atk + stats.mag) * 2 +
+                stats.def +
+                (stats.maxHp / 8) +
+                (stats.skillPowerMultiplier * 45f).toInt()
+            ).coerceAtLeast(20)
+
+        val gridSkills = nodes.count { profile.unlockedNodeIds.contains(it.id) && it.unlockedAbility != null }
+        val evolutions = skillUpgrades.count { profile.unlockedNodeIds.contains(it.id) }
+        val evolvedArts = evolvedNodes.count { profile.unlockedNodeIds.contains(it.id) && it.unlockedAbility != null }
+        val classDrops = BattleLootCatalog.unlockedClassSkills(profile).size
+        val beastDrops = BattleLootCatalog.unlockedBeastSkills(profile).size
+        val profAdvancementRanks = ProfessionType.entries.sumOf { prof ->
+            (GameWorldCatalog.professionLevel(GameWorldCatalog.professionXpFor(profile, prof)) - 1).coerceAtLeast(0)
+        }
+        val unlockedSkillCount = stats.unlockedAbilities.size.coerceAtLeast(1)
+
+        val startRankBonus = ((startRoll.rating.rank - 1) * 8).coerceIn(0, 56)
+        val skillRepertoireScore = (
+            gridSkills * 26 +
+                evolutions * 42 +
+                evolvedArts * 52 +
+                classDrops * 38 +
+                beastDrops * 30 +
+                profAdvancementRanks * 10 +
+                startRankBonus
+            ).coerceAtLeast(15)
+
+        val equipQualityScore = GameWorldCatalog.qualityForTier(profile.weaponTier).ordinal * 32 +
+            GameWorldCatalog.qualityForTier(profile.charmTier).ordinal * 32 +
+            profile.weaponTier.toInt() * 4 +
+            profile.charmTier.toInt() * 4
+        val companionScore = activeCreature?.let { 25 + (it.bond.toInt() / 4) } ?: 0
+        val perkScore = if (equippedPerk != null) 30 else 0
+        val trialBonus = dummyRating?.let { 18 + it.rank * 6 } ?: 0
+        val tacticalReadinessScore = (equipQualityScore + companionScore + perkScore + trialBonus).coerceAtLeast(10)
+
+        val totalScore = combatPowerScore + skillRepertoireScore + tacticalReadinessScore
+        val overallRating = StageRatingCatalog.forPlatformScore(totalScore)
+        val nextRating = overallRating.nextRating()
+        val stepProgress = StageRatingCatalog.platformStepProgress(totalScore, overallRating.rank)
+        val pointsToNextStep = StageRatingCatalog.pointsToNextPlatformStep(totalScore, overallRating.rank)
+
+        val appraisalNote = when {
+            !GuildQuestCatalog.isGuildMember(profile) && !GuildQuestCatalog.isBeginnerSupplyDone(profile) ->
+                "Guildmaster Rowan: Complete Supply Sorting & the Training Dummy Combat Test to certify your Stage rating."
+            !GuildQuestCatalog.isGuildMember(profile) ->
+                "Guildmaster Rowan: Supplies sorted! Defeat the Training Dummy to certify your ${overallRating.fullLabel} rating."
+            overallRating.stage == MasteryStage.SSS ->
+                "Guildmaster Rowan: Mythic ${overallRating.fullLabel} mastery across $unlockedSkillCount skills — pinnacle of the Guild."
+            overallRating.stage == MasteryStage.SS || overallRating.stage == MasteryStage.S ->
+                "Guildmaster Rowan: Champion ${overallRating.fullLabel} form ($unlockedSkillCount active skills) — cleared for Celestial & Spire runs."
+            overallRating.stage == MasteryStage.A || overallRating.stage == MasteryStage.B ->
+                "Guildmaster Rowan: Vanguard ${overallRating.fullLabel} combatant — reliable for Arena Rivals and Deep Sanctums."
+            overallRating.stage == MasteryStage.C || overallRating.stage == MasteryStage.D ->
+                "Guildmaster Rowan: Steadily climbing at ${overallRating.fullLabel} — awaken more evolutions and temper gear to reach B."
+            else ->
+                "Guildmaster Rowan: Promising recruit at ${overallRating.fullLabel} — train on the Sphere Grid, raise professions, and spar the Dummy."
+        }
+
+        val nextMilestoneTip = when {
+            dummyRating == null ->
+                "Take the Guild Training Dummy Combat Test to certify your combat evaluation."
+            nextRating == null ->
+                "SSS • Peak achieved! Continue uncapped leveling and Celestial forging."
+            overallRating.subLevel == MasterySubLevel.PEAK ->
+                "Earn +$pointsToNextStep rating pts to break through Peak into ${nextRating.fullLabel}!"
+            else ->
+                "Earn +$pointsToNextStep rating pts to advance from ${overallRating.subLevel.label} to ${nextRating.shortLabel}."
+        }
+
+        return SkillPlatformRating(
+            totalScore = totalScore,
+            overallRating = overallRating,
+            dummyTrialRating = dummyRating,
+            startingStageRoll = startRoll,
+            nextRating = nextRating,
+            stepProgress = stepProgress,
+            pointsToNextStep = pointsToNextStep,
+            combatPowerScore = combatPowerScore,
+            skillRepertoireScore = skillRepertoireScore,
+            tacticalReadinessScore = tacticalReadinessScore,
+            unlockedSkillCount = unlockedSkillCount,
+            guildAppraisalNote = appraisalNote,
+            nextMilestoneTip = nextMilestoneTip
+        )
+    }
+
+    fun maxStageRankForNode(node: SphereNode): Int {
+        if (node.id.startsWith("asc_")) return StageRatingCatalog.MAX_STAGE_RANK // SSS • Peak
+        return when (node.type) {
+            SphereNodeType.START -> 16    // C • Peak (starter arts hit a ceiling mid-game)
+            SphereNodeType.SKILL -> 22    // A • Mid
+            SphereNodeType.NEXUS -> 28    // S • Peak
+            SphereNodeType.PARAGON -> 32  // SS • Peak
+            else -> 18                    // B • Mid
+        }
+    }
+
+    fun maxStageRankForUpgrade(upg: SkillUpgradeOption): Int = when {
+        upg.tier >= 4 -> 36 // SSS • Peak
+        upg.tier == 3 -> 28 // S • Peak
+        else -> 24          // A • Peak
+    }
+
+    fun evaluateIndividualSkill(
+        profile: HeroProfile,
+        baseRank: Int,
+        maxStageRank: Int = 20,
+        linkedProfession: ProfessionType? = null
+    ): SkillStageEvaluation {
+        val startRoll = StageRatingCatalog.resolveStartingStage(profile)
+        val effectiveMaxRank = (maxStageRank + startRoll.affinity.bonusSkillCapSteps)
+            .coerceIn(baseRank.coerceAtLeast(1), StageRatingCatalog.MAX_STAGE_RANK)
+
+        val levelGain = ((profile.level.toInt() - 1) / 3).coerceIn(0, 18)
+        val gearGain = GameWorldCatalog.qualityForTier(profile.weaponTier).ordinal +
+            GameWorldCatalog.qualityForTier(profile.charmTier).ordinal
+        val profGain = linkedProfession?.let {
+            (GameWorldCatalog.professionLevel(GameWorldCatalog.professionXpFor(profile, it)) - 1) / 2
+        } ?: 0
+        val dummyGain = (GuildQuestCatalog.recordedCombatRating(profile)?.rank ?: 0) / 6
+        val startOffset = (startRoll.rating.rank - 1) / 2
+
+        val rawGrowth = levelGain + gearGain + profGain + dummyGain + startOffset
+        val scaledGrowth = (rawGrowth * startRoll.affinity.growthMultiplier).toInt()
+        val rawRank = (baseRank + scaledGrowth).coerceAtLeast(1)
+        val clampedRank = rawRank.coerceAtMost(effectiveMaxRank)
+
+        val currentRating = StageRatingCatalog.fromRank(clampedRank)
+        val maxRating = StageRatingCatalog.fromRank(effectiveMaxRank)
+        val isAtMax = clampedRank >= effectiveMaxRank
+
+        val note = if (isAtMax) {
+            if (effectiveMaxRank >= StageRatingCatalog.MAX_STAGE_RANK) {
+                "Pinnacle SSS • Peak reached."
+            } else {
+                "Skill limit reached — evolve or learn higher-tier arts to break past ${maxRating.shortLabel}."
+            }
+        } else {
+            "Cap ${maxRating.shortLabel} (${effectiveMaxRank - clampedRank} step(s) left)"
+        }
+
+        return SkillStageEvaluation(
+            currentRating = currentRating,
+            maxRating = maxRating,
+            isAtMaxCap = isAtMax,
+            efficiencyNote = note
+        )
+    }
+
+    fun rateIndividualSkill(
+        profile: HeroProfile,
+        baseRank: Int,
+        linkedProfession: ProfessionType? = null
+    ): StageRating = evaluateIndividualSkill(
+        profile = profile,
+        baseRank = baseRank,
+        maxStageRank = StageRatingCatalog.MAX_STAGE_RANK,
+        linkedProfession = linkedProfession
+    ).currentRating
+
+    fun animationStyleForSkill(title: String, heroClass: HeroClass): BattleAnimationStyle {
+        val lower = title.lowercase()
+        return when {
+            lower.contains("basic strike") -> BattleAnimationStyle.BASIC_STRIKE
+            lower.contains("heal") || lower.contains("mend") || lower.contains("sanctuary") ||
+                lower.contains("bloom") || lower.contains("alkahest") || lower.contains("transmut") -> BattleAnimationStyle.HEAL_BLOOM
+            lower.contains("bastion") || lower.contains("aegis") || lower.contains("guard") ||
+                lower.contains("bulwark") || lower.contains("citadel") -> BattleAnimationStyle.GUARD_STANCE
+            lower.contains("nova") || lower.contains("cataclysm") || lower.contains("singularity") ||
+                lower.contains("surge") || lower.contains("omni") || lower.contains("severance") -> BattleAnimationStyle.ASTRAL_NOVA
+            lower.contains("chrono") || lower.contains("prism") || lower.contains("echo") ||
+                lower.contains("starfall") || lower.contains("refract") || lower.contains("rift") -> BattleAnimationStyle.CHRONO_BOLT
+            lower.contains("briar") || lower.contains("gale") || lower.contains("tempest") ||
+                lower.contains("storm") || lower.contains("chorus") || lower.contains("worldtree") -> BattleAnimationStyle.VERDANT_GALE
+            lower.contains("anvil") || lower.contains("seismic") || lower.contains("crucible") ||
+                lower.contains("forge") || lower.contains("hammer") || lower.contains("overdrive") -> BattleAnimationStyle.RUNE_METEOR
+            lower.contains("breaker") || lower.contains("sunder") || lower.contains("titan") ||
+                lower.contains("dive") || lower.contains("lunge") -> BattleAnimationStyle.HEAVY_SUNDER
+            lower.contains("beast") || lower.contains("roar") || lower.contains("pack") -> BattleAnimationStyle.BEAST_ASSIST
+            heroClass == HeroClass.CHRONOMANCER -> BattleAnimationStyle.CHRONO_BOLT
+            heroClass == HeroClass.VERDANT_WARDEN -> BattleAnimationStyle.VERDANT_GALE
+            heroClass == HeroClass.RUNESMITH -> BattleAnimationStyle.RUNE_METEOR
+            else -> BattleAnimationStyle.SLASH_ARC
+        }
+    }
+
+    fun buildBattleSkills(
+        profile: HeroProfile,
+        activeCreature: AetherCreature? = null
+    ): List<BattleSkillEntry> {
+        val heroClass = profile.heroClassEnum()
+        val entries = mutableListOf<BattleSkillEntry>()
+        val usedNames = mutableSetOf<String>()
+
+        // Always include the hero's primary class skill
+        val primaryName = heroClass.primaryAbility
+        val primaryEval = evaluateIndividualSkill(
+            profile = profile,
+            baseRank = 1,
+            maxStageRank = 16 // C • Peak cap for starter skill
+        )
+        entries.add(
+            BattleSkillEntry(
+                id = "primary_${heroClass.name.lowercase()}",
+                name = primaryName,
+                description = "Signature ${heroClass.displayName} technique.",
+                spCost = 6,
+                powerMultiplier = 1.45f + (primaryEval.currentRating.rank * 0.03f),
+                healPercent = if (heroClass == HeroClass.VERDANT_WARDEN) 0.12f else 0f,
+                usesMagicStat = heroClass == HeroClass.CHRONOMANCER || heroClass == HeroClass.VERDANT_WARDEN,
+                ratingEval = primaryEval,
+                animationStyle = animationStyleForSkill(primaryName, heroClass)
+            )
+        )
+        usedNames.add(primaryName.lowercase())
+
+        // Unlocked Sphere Grid nodes with abilities (base + evolved ascension arts)
+        val unlockedNodes = (nodes + evolvedNodes).filter {
+            profile.unlockedNodeIds.contains(it.id) && it.unlockedAbility != null
+        }
+        unlockedNodes.forEach { node ->
+            val name = node.unlockedAbility ?: return@forEach
+            if (!usedNames.add(name.lowercase())) return@forEach
+            val isEvolved = node.id.startsWith("asc_")
+            val baseRank = when {
+                isEvolved && node.type == SphereNodeType.NEXUS -> 24
+                isEvolved && node.type == SphereNodeType.PARAGON -> 20
+                isEvolved -> 16
+                node.type == SphereNodeType.PARAGON -> 14
+                node.type == SphereNodeType.NEXUS -> 10
+                node.type == SphereNodeType.SKILL -> 5
+                else -> 1
+            }
+            val maxRank = maxStageRankForNode(node)
+            val eval = evaluateIndividualSkill(profile, baseRank, maxRank, node.requiredProfession)
+            val spCost = when {
+                isEvolved && node.type == SphereNodeType.NEXUS -> 22
+                isEvolved -> 16
+                node.type == SphereNodeType.PARAGON -> 18
+                node.type == SphereNodeType.NEXUS -> 14
+                node.type == SphereNodeType.SKILL -> 9
+                else -> 6
+            }
+            val baseMult = when {
+                isEvolved && node.type == SphereNodeType.NEXUS -> 2.55f
+                isEvolved && node.type == SphereNodeType.PARAGON -> 2.25f
+                isEvolved -> 1.95f
+                node.type == SphereNodeType.PARAGON -> 2.05f
+                node.type == SphereNodeType.NEXUS -> 1.85f
+                node.type == SphereNodeType.SKILL -> 1.65f
+                else -> 1.45f
+            }
+            val healPct = when {
+                name.contains("Alchemical", true) || name.contains("Transmutation", true) -> 0.30f
+                name.contains("Mending", true) || name.contains("Convergence", true) -> 0.28f
+                name.contains("Starfall", true) || name.contains("Mythic", true) -> 0.22f
+                name.contains("Chrono", true) || name.contains("Radiant", true) || name.contains("Runic Overdrive", true) -> 0.14f
+                else -> 0f
+            }
+            entries.add(
+                BattleSkillEntry(
+                    id = node.id,
+                    name = name,
+                    description = node.abilityDescription ?: node.title,
+                    spCost = spCost,
+                    powerMultiplier = baseMult + (eval.currentRating.rank * 0.025f),
+                    healPercent = healPct,
+                    usesMagicStat = node.magBonus >= node.atkBonus && (heroClass == HeroClass.CHRONOMANCER || name.contains("Astral", true) || name.contains("Chrono", true) || name.contains("Bloom", true) || name.contains("Starfall", true) || name.contains("Singularity", true)),
+                    ratingEval = eval,
+                    animationStyle = animationStyleForSkill(name, heroClass)
+                )
+            )
+        }
+
+        // High-tier skill evolutions (Tier II / III / IV)
+        skillUpgrades.filter { profile.unlockedNodeIds.contains(it.id) }.forEach { upg ->
+            if (!usedNames.add(upg.title.lowercase())) return@forEach
+            val baseRank = when {
+                upg.tier >= 4 -> 18
+                upg.tier == 3 -> 12
+                else -> 7
+            }
+            val eval = evaluateIndividualSkill(profile, baseRank, maxStageRankForUpgrade(upg), upg.requiredProfession)
+            entries.add(
+                BattleSkillEntry(
+                    id = upg.id,
+                    name = upg.title,
+                    description = upg.description,
+                    spCost = 8 + upg.tier * 3,
+                    powerMultiplier = 1.55f + upg.combatPowerMultiplierBonus + (eval.currentRating.rank * 0.025f),
+                    healPercent = upg.healsPercentOnCast,
+                    usesMagicStat = upg.magBonus > upg.atkBonus,
+                    ratingEval = eval,
+                    animationStyle = animationStyleForSkill(upg.title, heroClass)
+                )
+            )
+        }
+
+        // Battle-acquired class skill drops
+        BattleLootCatalog.unlockedClassSkills(profile).forEach { drop ->
+            if (!usedNames.add(drop.title.lowercase())) return@forEach
+            val eval = evaluateIndividualSkill(profile, baseRank = 10, maxStageRank = 30)
+            entries.add(
+                BattleSkillEntry(
+                    id = drop.id,
+                    name = drop.title,
+                    description = drop.description,
+                    spCost = 11,
+                    powerMultiplier = 1.65f + drop.powerMultiplierBonus + (eval.currentRating.rank * 0.02f),
+                    healPercent = drop.healsPercentOnCast,
+                    usesMagicStat = drop.magBonus > drop.atkBonus,
+                    ratingEval = eval,
+                    animationStyle = animationStyleForSkill(drop.title, heroClass)
+                )
+            )
+        }
+
+        // Companion beast technique (if active beast)
+        activeCreature?.let { beast ->
+            val eval = evaluateIndividualSkill(
+                profile = profile,
+                baseRank = 3 + (beast.bond.toInt() / 20),
+                maxStageRank = 26,
+                linkedProfession = ProfessionType.BEAST_TAMING
+            )
+            entries.add(
+                BattleSkillEntry(
+                    id = "beast_${beast.id}",
+                    name = "${beast.customName}: ${beast.abilityName}",
+                    description = "${beast.element.lowercase().replaceFirstChar { it.uppercase() }} spirit assist & healing surge.",
+                    spCost = 0,
+                    powerMultiplier = 1.50f + (beast.bond / 120f) + (eval.currentRating.rank * 0.02f),
+                    healPercent = 0.14f,
+                    usesMagicStat = true,
+                    ratingEval = eval,
+                    animationStyle = BattleAnimationStyle.BEAST_ASSIST,
+                    isBeastCommand = true
+                )
+            )
+        }
+
+        return entries.sortedByDescending { it.ratingEval.currentRating.rank }
+    }
 }
+

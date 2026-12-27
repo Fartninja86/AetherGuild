@@ -46,17 +46,17 @@ service cloud.firestore {
       return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
              data.heroName is string && data.heroName.size() >= 1 && data.heroName.size() <= 32 &&
              data.heroClass is string && isValidHeroClass(data.heroClass) &&
-             data.level is int && data.level >= 1 && data.level <= 99 &&
-             data.xp is int && data.xp >= 0 && data.xp <= 10000000 &&
-             data.ap is int && data.ap >= 0 && data.ap <= 10000000 &&
-             data.sphereLevels is int && data.sphereLevels >= 0 && data.sphereLevels <= 999 &&
+             data.level is int && data.level >= 1 &&
+             data.xp is int && data.xp >= 0 && data.xp <= 1000000000 &&
+             data.ap is int && data.ap >= 0 && data.ap <= 100000000 &&
+             data.sphereLevels is int && data.sphereLevels >= 0 && data.sphereLevels <= 1000000 &&
              data.gold is int && data.gold >= 0 && data.gold <= 100000000 &&
-             data.powerSpheres is int && data.powerSpheres >= 0 && data.powerSpheres <= 9999 &&
-             data.manaSpheres is int && data.manaSpheres >= 0 && data.manaSpheres <= 9999 &&
-             data.abilitySpheres is int && data.abilitySpheres >= 0 && data.abilitySpheres <= 9999 &&
-             data.keySpheres is int && data.keySpheres >= 0 && data.keySpheres <= 999 &&
+             data.powerSpheres is int && data.powerSpheres >= 0 && data.powerSpheres <= 99999 &&
+             data.manaSpheres is int && data.manaSpheres >= 0 && data.manaSpheres <= 99999 &&
+             data.abilitySpheres is int && data.abilitySpheres >= 0 && data.abilitySpheres <= 99999 &&
+             data.keySpheres is int && data.keySpheres >= 0 && data.keySpheres <= 9999 &&
              data.activeNodeId is string && data.activeNodeId.size() >= 1 && data.activeNodeId.size() <= 64 &&
-             data.unlockedNodeIds is list && data.unlockedNodeIds.size() >= 1 && data.unlockedNodeIds.size() <= 120 &&
+             data.unlockedNodeIds is list && data.unlockedNodeIds.size() >= 1 && data.unlockedNodeIds.size() <= 160 &&
              data.unlockedNodeIds[0] is string &&
              data.townTier is int && data.townTier >= 1 && data.townTier <= 4 &&
              data.townDayPhase is string && isValidDayPhase(data.townDayPhase) &&
@@ -69,8 +69,8 @@ service cloud.firestore {
              data.runeXp is int && data.runeXp >= 0 && data.runeXp <= 1000000 &&
              data.tamingXp is int && data.tamingXp >= 0 && data.tamingXp <= 1000000 &&
              data.potionsCount is int && data.potionsCount >= 0 && data.potionsCount <= 999 &&
-             data.weaponTier is int && data.weaponTier >= 1 && data.weaponTier <= 10 &&
-             data.charmTier is int && data.charmTier >= 1 && data.charmTier <= 10 &&
+             data.weaponTier is int && data.weaponTier >= 1 && data.weaponTier <= 70 &&
+             data.charmTier is int && data.charmTier >= 1 && data.charmTier <= 70 &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -96,11 +96,11 @@ service cloud.firestore {
              data.element is string && isValidElement(data.element) &&
              data.lore is string && data.lore.size() >= 1 && data.lore.size() <= 600 &&
              data.personality is string && data.personality.size() >= 1 && data.personality.size() <= 100 &&
-             data.level is int && data.level >= 1 && data.level <= 99 &&
+             data.level is int && data.level >= 1 &&
              data.bond is int && data.bond >= 0 && data.bond <= 100 &&
-             data.baseAtk is int && data.baseAtk >= 1 && data.baseAtk <= 999 &&
-             data.baseDef is int && data.baseDef >= 1 && data.baseDef <= 999 &&
-             data.baseSpd is int && data.baseSpd >= 1 && data.baseSpd <= 999 &&
+             data.baseAtk is int && data.baseAtk >= 1 && data.baseAtk <= 1000000 &&
+             data.baseDef is int && data.baseDef >= 1 && data.baseDef <= 1000000 &&
+             data.baseSpd is int && data.baseSpd >= 1 && data.baseSpd <= 1000000 &&
              data.abilityName is string && data.abilityName.size() >= 1 && data.abilityName.size() <= 50 &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;

@@ -36,5 +36,6 @@ interface RpgDataSource {
 
     suspend fun addCreature(creature: AetherCreature): Result<String>
     suspend fun updateCreature(creatureId: String, fields: Map<String, Any>): Result<Unit>
+    suspend fun deleteCreature(creatureId: String): Result<Unit>
     suspend fun addJournalEntry(category: LogCategory, title: String, narration: String): Result<Unit>
 }

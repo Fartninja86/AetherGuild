@@ -32,6 +32,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,6 +50,8 @@ import com.example.data.AiRivalIntro
 import com.example.model.ArenaRivalTemplate
 import com.example.model.GameWorldCatalog
 import com.example.model.HeroProfile
+import com.example.ui.components.DismissibleHintBanner
+import com.example.ui.components.GameHintIds
 import com.example.ui.theme.AetherCyan
 import com.example.ui.theme.EmberCoral
 import com.example.ui.theme.EmeraldSage
@@ -60,6 +66,9 @@ fun RivalArenaScreen(
     hero: HeroProfile,
     rivalIntros: Map<String, AiRivalIntro>,
     aiBusy: Boolean,
+    showArenaHint: Boolean = true,
+    animationsEnabled: Boolean = true,
+    onDismissArenaHint: () -> Unit = {},
     onScoutRival: (ArenaRivalTemplate) -> Unit,
     onStartDuel: (ArenaRivalTemplate) -> Unit
 ) {
@@ -106,11 +115,25 @@ fun RivalArenaScreen(
             }
         }
 
+        item {
+            DismissibleHintBanner(
+                hintId = GameHintIds.ARENA_DUELS,
+                text = "Scout any rival with AI Taunt & Read first, or challenge duels marked Ready to earn fast Gold, AP & Arena Rating.",
+                visible = showArenaHint,
+                animationsEnabled = animationsEnabled,
+                onDismiss = { _ -> onDismissArenaHint() }
+            )
+        }
+
         items(GameWorldCatalog.arenaRivals, key = { it.id }) { rival ->
             val intro = rivalIntros[rival.id]
+            val recommendedLv = (rival.hp / 120L).coerceAtLeast(1L)
+            val isReady = hero.level * 120L >= rival.hp / 2L
+            var showTactics by remember(rival.id) { mutableStateOf(false) }
+
             Card(
                 colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
-                border = BorderStroke(1.dp, ObsidianOutline)
+                border = BorderStroke(1.dp, if (isReady) EmeraldSage.copy(alpha = 0.55f) else ObsidianOutline)
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
@@ -121,18 +144,52 @@ fun RivalArenaScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(rival.name, style = MaterialTheme.typography.titleMedium, color = GuildGold)
                             Text("${rival.title} • HP ${rival.hp} • ATK ${rival.atk}", style = MaterialTheme.typography.bodySmall, color = EmberCoral)
                         }
-                        Text(
-                            text = "+${rival.rewardGold}G / +${rival.rewardAp} AP",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = EmeraldSage
-                        )
+                        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Surface(
+                                color = if (isReady) EmeraldSage.copy(alpha = 0.16f) else ObsidianSurfaceHigh,
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, if (isReady) EmeraldSage else ObsidianOutline)
+                            ) {
+                                Text(
+                                    text = if (isReady) "Ready" else "Lv.$recommendedLv+ Suggested",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (isReady) EmeraldSage else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                            Text(
+                                text = "+${rival.rewardGold}G / +${rival.rewardAp} AP",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = EmeraldSage
+                            )
+                        }
                     }
 
-                    Text(rival.tacticsStyle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (showTactics) rival.tacticsStyle else "Telegraphed Colosseum Bout",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedButton(
+                            onClick = { showTactics = !showTactics },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("toggle_rival_tactics_${rival.id}")
+                        ) {
+                            Text(if (showTactics) "Hide Tactics" else "Show Tactics", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
 
                     if (intro != null) {
                         Surface(
@@ -156,6 +213,7 @@ fun RivalArenaScreen(
                             enabled = !aiBusy,
                             modifier = Modifier
                                 .weight(1f)
+                                .height(48.dp)
                                 .testTag("scout_rival_${rival.id}")
                         ) {
                             Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -167,6 +225,7 @@ fun RivalArenaScreen(
                             colors = ButtonDefaults.buttonColors(containerColor = GuildGold, contentColor = ObsidianBg),
                             modifier = Modifier
                                 .weight(1f)
+                                .height(48.dp)
                                 .testTag("duel_rival_${rival.id}")
                         ) {
                             Icon(Icons.Rounded.Security, contentDescription = null, modifier = Modifier.size(16.dp))

@@ -43,7 +43,7 @@ class ExampleUnitTest {
     assertFalse(SphereGridCatalog.canUnlockUpgrade(lowHero, upgrade))
     assertTrue(missing.any { it.contains("Lv.4") })
     assertTrue(missing.any { it.contains("Weapon Tier 3") })
-    assertTrue(missing.any { it.contains("Blacksmithing Lv.2") })
+    assertTrue(missing.any { it.contains("Blacksmithing F • Mid+") })
 
     val readyHero = lowHero.copy(
       level = 5L,
@@ -407,4 +407,875 @@ class ExampleUnitTest {
       assertTrue("SFX $kind should not hard-clip", peak < 32760)
     }
   }
+
+  @Test
+  fun townActivityAdvisorAndTabCountsSurfaceNextSteps() {
+    val beginner = HeroProfile(
+      userId = "u_adv_1",
+      heroName = "Rook",
+      heroClass = HeroClass.AETHERBLADE.name,
+      level = 1L,
+      gold = 120L,
+      ap = 40L,
+      unlockedNodeIds = listOf("ab_start")
+    )
+    val beginnerItems = com.example.model.TownActivityAdvisor.buildTownDirectory(
+      hero = beginner,
+      villagers = emptyList(),
+      activeCreature = null,
+      dynamicQuests = emptyList(),
+      dynamicEvents = emptyList(),
+      endgameState = com.example.data.EndgameProgressionState()
+    )
+    assertTrue(beginnerItems.any { it.id == "town_guild_join" && it.isReadyNow })
+    assertTrue(beginnerItems.any { it.kind == com.example.model.TownActionKind.PROFESSION_WATCH })
+
+    val counts = com.example.model.TownActivityAdvisor.computeTabCounts(
+      hero = beginner,
+      villagers = emptyList(),
+      creatures = emptyList(),
+      dynamicQuests = emptyList(),
+      dynamicEvents = emptyList(),
+      endgameState = com.example.data.EndgameProgressionState()
+    )
+    assertTrue(counts.townReadyCount >= 1)
+    assertTrue(counts.gridReadyCount >= 1)
+    assertTrue(counts.dungeonReadyCount >= 1)
+  }
+
+  @Test
+  fun dismissibleHintStateRespectsGlobalToggleAndIndividualDismissals() {
+    val initial = com.example.data.EndgameProgressionState()
+    assertTrue(initial.shouldShowHint("hint_grid_nav"))
+    assertTrue(initial.shouldShowHint("hint_town_overview"))
+
+    val singleDismissed = initial.copy(dismissedHintIds = setOf("hint_grid_nav"))
+    assertFalse(singleDismissed.shouldShowHint("hint_grid_nav"))
+    assertTrue(singleDismissed.shouldShowHint("hint_town_overview"))
+
+    val allMuted = initial.copy(hintsEnabled = false)
+    assertFalse(allMuted.shouldShowHint("hint_town_overview"))
+  }
+
+  @Test
+  fun maxLevel99CompleteSkillTreeUnlocksHigherClassAndEvolvedSkillGrid() {
+    val allOriginIds = SphereGridCatalog.nodes.map { it.id } + SphereGridCatalog.skillUpgrades.map { it.id }
+
+    // Lv.98 with complete grid still cannot ascend
+    val lv98Hero = HeroProfile(
+      userId = "u_asc_1",
+      heroName = "Aria",
+      heroClass = HeroClass.AETHERBLADE.name,
+      level = 98L,
+      weaponTier = 5L,
+      charmTier = 5L,
+      unlockedNodeIds = allOriginIds
+    )
+    val status98 = SphereGridCatalog.baseTreeCompletion(lv98Hero)
+    assertTrue(status98.isTreeComplete)
+    assertFalse(status98.canAscend)
+
+    // Lv.99 with incomplete grid also cannot ascend
+    val lv99Incomplete = lv98Hero.copy(
+      level = 99L,
+      unlockedNodeIds = SphereGridCatalog.nodes.map { it.id }
+    )
+    assertFalse(SphereGridCatalog.baseTreeCompletion(lv99Incomplete).canAscend)
+
+    // Lv.99 + all Origin nodes + all Evolutions -> eligible to ascend!
+    val lv99Ready = lv98Hero.copy(level = 99L)
+    val status99 = SphereGridCatalog.baseTreeCompletion(lv99Ready)
+    assertTrue(status99.isMaxLevel99)
+    assertTrue(status99.isTreeComplete)
+    assertTrue(status99.canAscend)
+
+    val chosenAscension = com.example.model.AscensionClass.ASTRAL_VALKYRIE
+    val ascendedHero = lv99Ready.copy(
+      unlockedNodeIds = lv99Ready.unlockedNodeIds + listOf(
+        "asc_cls_${chosenAscension.id}",
+        chosenAscension.originNodeId
+      ),
+      activeNodeId = chosenAscension.originNodeId
+    )
+    assertEquals(chosenAscension, SphereGridCatalog.ascensionClassFor(ascendedHero))
+    assertEquals("Astral Valkyrie", SphereGridCatalog.displayClassTitle(ascendedHero))
+
+    val evolvedNodes = SphereGridCatalog.evolvedNodesFor(chosenAscension)
+    assertEquals(9, evolvedNodes.size)
+
+    val preEvolveStats = SphereGridCatalog.computeStats(lv99Ready, null)
+    val originEvolvedStats = SphereGridCatalog.computeStats(ascendedHero, null)
+    assertTrue(originEvolvedStats.maxHp > preEvolveStats.maxHp)
+    assertTrue(originEvolvedStats.atk > preEvolveStats.atk)
+
+    // Unlocking the full evolved grid pushes power even further
+    val maxedAscended = ascendedHero.copy(
+      unlockedNodeIds = ascendedHero.unlockedNodeIds + evolvedNodes.map { it.id }
+    )
+    val fullEvolvedStats = SphereGridCatalog.computeStats(maxedAscended, null)
+    assertTrue(fullEvolvedStats.skillPowerMultiplier > originEvolvedStats.skillPowerMultiplier)
+    assertTrue(fullEvolvedStats.atk > originEvolvedStats.atk)
+    assertTrue(fullEvolvedStats.maxHp > originEvolvedStats.maxHp)
+    assertTrue(fullEvolvedStats.unlockedAbilities.contains("Celestial Severance"))
+  }
+
+  @Test
+  fun dungeonBiomesDifferentiateForestAndStoneFloorplans() {
+    assertEquals(
+      com.example.model.DungeonBiome.FOREST_GROVE,
+      MysteryDungeonGenerator.biomeForTheme("Verdant Obelisk Depths")
+    )
+    assertEquals(
+      com.example.model.DungeonBiome.AMBER_CLOCKWORK,
+      MysteryDungeonGenerator.biomeForTheme("Vault of Shifting Amber")
+    )
+    assertEquals(
+      com.example.model.DungeonBiome.FROST_CAVERN,
+      MysteryDungeonGenerator.biomeForTheme("Frost-Etched Prism Hollow")
+    )
+    assertEquals(
+      com.example.model.DungeonBiome.EMBER_CRUCIBLE,
+      MysteryDungeonGenerator.biomeForTheme("Crucible of the Emberwyrm")
+    )
+    assertEquals(
+      com.example.model.DungeonBiome.MIRROR_LABYRINTH,
+      MysteryDungeonGenerator.biomeForTheme("Moonwell Mirror Labyrinth")
+    )
+    assertEquals(
+      com.example.model.DungeonBiome.ASTRAL_SPIRE,
+      MysteryDungeonGenerator.biomeForTheme("Obsidian Endless Spire")
+    )
+    assertEquals(
+      com.example.model.DungeonBiome.STONE_CATACOMBS,
+      MysteryDungeonGenerator.biomeForTheme("Smuggler's Under-Catacombs")
+    )
+
+    val forestSpots = MysteryDungeonGenerator.buildShrineClueSpots("r_1_2", 2, com.example.model.DungeonBiome.FOREST_GROVE)
+    val stoneSpots = MysteryDungeonGenerator.buildShrineClueSpots("r_1_2", 2, com.example.model.DungeonBiome.STONE_CATACOMBS)
+    assertEquals(5, forestSpots.size)
+    assertEquals(3, forestSpots.count { it.hasClue })
+    assertEquals(5, stoneSpots.size)
+    assertEquals(3, stoneSpots.count { it.hasClue })
+    assertNotEquals(forestSpots.map { it.label }, stoneSpots.map { it.label })
+  }
+
+  @Test
+  fun uncappedLevelsBeyond99ScaleStatsAndPreserveAscension() {
+    val allOriginIds = SphereGridCatalog.nodes.map { it.id } + SphereGridCatalog.skillUpgrades.map { it.id }
+    val lv99Hero = HeroProfile(
+      userId = "u_uncap_99",
+      heroName = "Vex",
+      heroClass = HeroClass.CHRONOMANCER.name,
+      level = 99L,
+      unlockedNodeIds = allOriginIds
+    )
+    val lv150Hero = lv99Hero.copy(level = 150L)
+
+    val status150 = SphereGridCatalog.baseTreeCompletion(lv150Hero)
+    assertTrue(status150.isMaxLevel99)
+    assertTrue(status150.isTreeComplete)
+    assertTrue(status150.canAscend)
+
+    val stats99 = SphereGridCatalog.computeStats(lv99Hero, null)
+    val stats150 = SphereGridCatalog.computeStats(lv150Hero, null)
+    assertTrue("Expected uncapped Lv.150 HP > Lv.99 HP", stats150.maxHp > stats99.maxHp)
+    assertTrue("Expected uncapped Lv.150 MAG > Lv.99 MAG", stats150.mag > stats99.mag)
+  }
+
+  @Test
+  fun equipmentStartsAtCommonAndTriggersBreakthroughQuestsAcross70Tiers() {
+    val starter = HeroProfile(userId = "u_eq_1", weaponTier = 1L, charmTier = 1L)
+    val starterWeapon = com.example.model.GameWorldCatalog.weaponGearInfo(HeroClass.AETHERBLADE, starter.weaponTier)
+    assertEquals(com.example.model.EquipmentQuality.COMMON, starterWeapon.quality)
+    assertEquals(1, starterWeapon.subTier)
+    assertEquals(70, starterWeapon.maxTotalTier)
+    assertFalse(starterWeapon.awaitingQualityQuest)
+    assertTrue(com.example.model.GameWorldCatalog.canDirectUpgradeGear(starter.weaponTier))
+    assertEquals(null, com.example.model.GameWorldCatalog.breakthroughQuestFor(com.example.model.EquipmentSlot.WEAPON, starter.weaponTier))
+
+    // Reaching Common Tier 10/10 blocks direct upgrades and triggers the Uncommon breakthrough quest
+    val cappedCommon = starter.copy(weaponTier = 10L, charmTier = 20L)
+    assertTrue(com.example.model.GameWorldCatalog.isAtQualityCap(cappedCommon.weaponTier))
+    assertFalse(com.example.model.GameWorldCatalog.canDirectUpgradeGear(cappedCommon.weaponTier))
+    val weaponQuest = com.example.model.GameWorldCatalog.breakthroughQuestFor(
+      com.example.model.EquipmentSlot.WEAPON,
+      cappedCommon.weaponTier
+    )
+    assertNotNull(weaponQuest)
+    assertEquals(com.example.model.EquipmentQuality.COMMON, weaponQuest!!.fromQuality)
+    assertEquals(com.example.model.EquipmentQuality.UNCOMMON, weaponQuest.toQuality)
+
+    val charmQuest = com.example.model.GameWorldCatalog.breakthroughQuestFor(
+      com.example.model.EquipmentSlot.CHARM,
+      cappedCommon.charmTier
+    )
+    assertNotNull(charmQuest)
+    assertEquals(com.example.model.EquipmentQuality.UNCOMMON, charmQuest!!.fromQuality)
+    assertEquals(com.example.model.EquipmentQuality.RARE, charmQuest.toQuality)
+
+    // TownActivityAdvisor surfaces both triggered Quality Breakthrough Quests
+    val directory = com.example.model.TownActivityAdvisor.buildTownDirectory(
+      hero = cappedCommon,
+      villagers = emptyList(),
+      activeCreature = null,
+      dynamicQuests = emptyList(),
+      dynamicEvents = emptyList(),
+      endgameState = com.example.data.EndgameProgressionState()
+    )
+    val qActions = directory.filter { it.kind == com.example.model.TownActionKind.QUALITY_QUEST }
+    assertEquals(2, qActions.size)
+
+    // Completing quest enters Uncommon Tier 1/10 (rank 11), and ceiling is Celestial Tier 10/10 (rank 70)
+    val uncommonWeapon = com.example.model.GameWorldCatalog.weaponGearInfo(HeroClass.AETHERBLADE, 11L)
+    assertEquals(com.example.model.EquipmentQuality.UNCOMMON, uncommonWeapon.quality)
+    assertEquals(1, uncommonWeapon.subTier)
+    assertTrue(com.example.model.GameWorldCatalog.canDirectUpgradeGear(11L))
+
+    val celestialWeapon = com.example.model.GameWorldCatalog.weaponGearInfo(HeroClass.AETHERBLADE, 70L)
+    assertEquals(com.example.model.EquipmentQuality.CELESTIAL, celestialWeapon.quality)
+    assertEquals(10, celestialWeapon.subTier)
+    assertTrue(com.example.model.GameWorldCatalog.isMaxEquipmentTier(70L))
+    assertFalse(com.example.model.GameWorldCatalog.isAtQualityCap(70L))
+    assertFalse(com.example.model.GameWorldCatalog.canDirectUpgradeGear(70L))
+  }
+
+  @Test
+  fun hiddenObjectCatalogBuildsDetailedLeveledScenesWithDecoysAndDistinctShapes() {
+    val themes = listOf(
+      "Oakhaven Lantern Harbor" to com.example.model.HiddenSceneTheme.HARBOR,
+      "Oakhaven Market Plaza" to com.example.model.HiddenSceneTheme.MARKET_PLAZA,
+      "Scriptorium Archive" to com.example.model.HiddenSceneTheme.ARCHIVE
+    )
+    themes.forEach { (title, expectedTheme) ->
+      val boardLv1 = com.example.model.HiddenObjectCatalog.buildBoard("q_$title", title, heroLevel = 1)
+      val boardLv5 = com.example.model.HiddenObjectCatalog.buildBoard("q_$title", title, heroLevel = 5)
+      val boardLv12 = com.example.model.HiddenObjectCatalog.buildBoard("q_$title", title, heroLevel = 12)
+
+      assertEquals(expectedTheme, boardLv1.theme)
+      assertEquals(6, boardLv1.targets.size)
+      assertEquals(7, boardLv5.targets.size)
+      assertEquals(8, boardLv12.targets.size)
+      assertEquals(5, boardLv1.maxFocus)
+      assertEquals(4, boardLv12.maxFocus)
+
+      // Targets must have distinct shapes so silhouette & clue identification is unambiguous
+      assertEquals(boardLv12.targets.size, boardLv12.targets.map { it.shape }.toSet().size)
+
+      // Every scene has plenty of decoy props cleanly separated from target hitzones
+      assertTrue("Expected >= 10 decoys for $title, found ${boardLv12.decoys.size}", boardLv12.decoys.size >= 10)
+      boardLv12.decoys.forEach { decoy ->
+        assertFalse(decoy.isTarget)
+        boardLv12.targets.forEach { target ->
+          val dist = kotlin.math.hypot(
+            (target.xFraction - decoy.xFraction).toDouble(),
+            (target.yFraction - decoy.yFraction).toDouble()
+          )
+          assertTrue("Decoy ${decoy.id} too close ($dist) to target ${target.id}", dist >= 0.095)
+        }
+      }
+    }
+  }
+
+  @Test
+  fun beginnerGuildQuestSplitIntoSupplyAndCombatTestWithSkillPlatformRating() {
+    val starter = HeroProfile(
+      userId = "u_skill_1",
+      heroName = "Kael",
+      heroClass = HeroClass.AETHERBLADE.name,
+      level = 1L,
+      weaponTier = 1L,
+      charmTier = 1L,
+      unlockedNodeIds = listOf("ab_start")
+    )
+    assertFalse(GuildQuestCatalog.isBeginnerSupplyDone(starter))
+    assertEquals(null, GuildQuestCatalog.recordedCombatRating(starter))
+
+    val starterRating = SphereGridCatalog.evaluateSkillPlatform(starter, null)
+    assertEquals(null, starterRating.dummyTrialRating)
+    assertEquals(1, starterRating.unlockedSkillCount)
+    assertEquals(com.example.model.MasteryStage.F, starterRating.overallRating.stage)
+
+    // Combat Test StageRating progression (clean win boosts sub-levels above base score)
+    val flawlessTrial = GuildQuestCatalog.computeCombatTestRating(
+      remainingHp = 95,
+      maxHp = 100,
+      potionsUsed = 0,
+      heroLevel = 1,
+      platformScore = starterRating.totalScore
+    )
+    val bruisedTrial = GuildQuestCatalog.computeCombatTestRating(
+      remainingHp = 20,
+      maxHp = 100,
+      potionsUsed = 2,
+      heroLevel = 1,
+      platformScore = starterRating.totalScore
+    )
+    assertTrue(flawlessTrial.rank > bruisedTrial.rank)
+    assertEquals(com.example.model.MasterySubLevel.PEAK, flawlessTrial.subLevel)
+
+    // Completing Part 1 keeps membership false until Part 2 (Dummy Combat Test) is passed
+    val supplyDoneHero = starter.copy(
+      unlockedNodeIds = starter.unlockedNodeIds + listOf(
+        GuildQuestCatalog.activeToken("q_beginner_initiate"),
+        GuildQuestCatalog.TOKEN_BEGINNER_SUPPLY_DONE
+      )
+    )
+    assertTrue(GuildQuestCatalog.isBeginnerSupplyDone(supplyDoneHero))
+    assertFalse(GuildQuestCatalog.isGuildMember(supplyDoneHero))
+
+    val peakSss = com.example.model.StageRatingCatalog.fromStage(
+      com.example.model.MasteryStage.SSS,
+      com.example.model.MasterySubLevel.PEAK
+    )
+    // Advanced hero with Sphere Grid evolutions, drops, Epic gear, and SSS Peak Dummy appraisal
+    val veteranHero = supplyDoneHero.copy(
+      level = 8L,
+      weaponTier = 35L,
+      charmTier = 32L,
+      blacksmithXp = 180L,
+      unlockedNodeIds = listOf(
+        "ab_start", "ab_str_1", "ab_skill_1", "ab_str_2", "apex_forgemaster",
+        "upg_breaker_titan", "drop_skill_ab_phantom", "drop_skill_ab_crimson_vow", "beast_skill_cinder_roar",
+        GuildQuestCatalog.TOKEN_GUILD_MEMBER,
+        GuildQuestCatalog.doneToken("q_beginner_initiate"),
+        GuildQuestCatalog.skillEvalToken(peakSss)
+      )
+    )
+    assertEquals(peakSss, GuildQuestCatalog.recordedCombatRating(veteranHero))
+    val veteranRating = SphereGridCatalog.evaluateSkillPlatform(
+      profile = veteranHero,
+      activeCreature = AetherCreature(id = "c_vet", customName = "Sol", bond = 80L),
+      equippedPerk = com.example.model.GearPerkId.CHRONO_GALVANIZER,
+      guildRank = com.example.model.GuildRank.VANGUARD
+    )
+    assertTrue(veteranRating.totalScore > starterRating.totalScore)
+    assertTrue(veteranRating.unlockedSkillCount >= 6)
+    assertTrue(veteranRating.overallRating.rank > starterRating.overallRating.rank)
+  }
+
+  @Test
+  fun stageRatingLadderMapsFToSSSWithFourSubLevelsPerStage() {
+    val all = com.example.model.StageRatingCatalog.allRatings
+    assertEquals(36, all.size) // 9 stages (F, E, D, C, B, A, S, SS, SSS) x 4 sub-levels
+    assertEquals("F • Low", all.first().shortLabel)
+    assertEquals("SSS • Peak", all.last().shortLabel)
+
+    // Verify F • Low -> Mid -> Late -> Peak -> E • Low progression
+    assertEquals("F • Low", com.example.model.StageRatingCatalog.forProfessionXp(0L).shortLabel)
+    assertEquals("F • Mid", com.example.model.StageRatingCatalog.forProfessionXp(40L).shortLabel)
+    assertEquals("F • Late", com.example.model.StageRatingCatalog.forProfessionXp(80L).shortLabel)
+    assertEquals("F • Peak", com.example.model.StageRatingCatalog.forProfessionXp(120L).shortLabel)
+    assertEquals("E • Low", com.example.model.StageRatingCatalog.forProfessionXp(160L).shortLabel)
+
+    // Peak sub-level summary explicitly indicates advancing to next letter stage
+    val fPeak = com.example.model.StageRatingCatalog.fromStage(
+      com.example.model.MasteryStage.F,
+      com.example.model.MasterySubLevel.PEAK
+    )
+    assertEquals("E • Low", fPeak.nextRating()?.shortLabel)
+    assertTrue(fPeak.nextAdvanceSummary().contains("Stage E"))
+
+    // Legacy token compatibility maps cleanly into the new ladder
+    val legacyHero = HeroProfile(
+      userId = "u_legacy",
+      unlockedNodeIds = listOf("skill_eval_S")
+    )
+    assertEquals("S • Low", GuildQuestCatalog.recordedCombatRating(legacyHero)?.shortLabel)
+  }
+
+  @Test
+  fun randomStartingStageRollsVaryAndPersistSafely() {
+    val rolls = (1L..30L).map { seed -> com.example.model.StageRatingCatalog.rollStartingStage(seed) }
+    assertTrue("Expected rolls to stay within F..E stage range", rolls.all { it.rating.rank in 1..8 })
+    assertTrue("Expected variety across starting stage ranks", rolls.map { it.rating.rank }.toSet().size >= 3)
+    assertTrue("Expected variety across starting affinities", rolls.map { it.affinity }.toSet().size >= 3)
+
+    val chosenRoll = com.example.model.StartingStageRoll(
+      rating = com.example.model.StageRatingCatalog.fromStage(
+        com.example.model.MasteryStage.E,
+        com.example.model.MasterySubLevel.MID
+      ),
+      affinity = com.example.model.StartingStageAffinity.HIDDEN_PRODIGY
+    )
+    val tokens = com.example.model.StageRatingCatalog.buildStartingStageTokens(listOf("ab_start"), chosenRoll)
+    val hero = HeroProfile(userId = "u_roll", heroName = "Finn", unlockedNodeIds = tokens)
+    val resolved = com.example.model.StageRatingCatalog.resolveStartingStage(hero)
+    assertEquals(chosenRoll.rating, resolved.rating)
+    assertEquals(chosenRoll.affinity, resolved.affinity)
+
+    // Legacy hero with no tokens resolves deterministically inside Stage F
+    val legacy = HeroProfile(userId = "u_old", heroName = "Bram", unlockedNodeIds = listOf("ab_start"))
+    val legA = com.example.model.StageRatingCatalog.resolveStartingStage(legacy)
+    val legB = com.example.model.StageRatingCatalog.resolveStartingStage(legacy)
+    assertEquals(legA, legB)
+    assertEquals(com.example.model.MasteryStage.F, legA.rating.stage)
+  }
+
+  @Test
+  fun skillsRespectMaximumStageCapsAndMapToDistinctBattleAnimations() {
+    val maxedHero = HeroProfile(
+      userId = "u_cap_test",
+      heroName = "Sera",
+      heroClass = HeroClass.AETHERBLADE.name,
+      level = 99L,
+      weaponTier = 55L,
+      charmTier = 55L,
+      blacksmithXp = 600L,
+      unlockedNodeIds = listOf(
+        "ab_start", "ab_str_1", "ab_skill_1", "ab_str_2", "nx_core", "apex_forgemaster",
+        "upg_breaker_titan", "asc_cls_astral_valkyrie", "asc_av_apex",
+        com.example.model.StageRatingCatalog.PREFIX_INIT_STAGE + "4",
+        com.example.model.StageRatingCatalog.PREFIX_INIT_AFFINITY + "steady"
+      )
+    )
+    val starterCap = SphereGridCatalog.evaluateIndividualSkill(maxedHero, baseRank = 1, maxStageRank = 16)
+    assertTrue("Starter skill should hit its C • Peak ceiling at Lv.99", starterCap.isAtMaxCap)
+    assertEquals(16, starterCap.currentRating.rank)
+    assertEquals("C • Peak", starterCap.maxRating.shortLabel)
+
+    val apexNode = SphereGridCatalog.findNode("asc_av_apex")!!
+    val apexMax = SphereGridCatalog.maxStageRankForNode(apexNode)
+    assertEquals(36, apexMax) // SSS • Peak ceiling for ascended apex arts
+    assertTrue(apexMax > SphereGridCatalog.maxStageRankForNode(SphereGridCatalog.findNode("ab_start")!!))
+
+    val beast = AetherCreature(id = "c_b", customName = "Spark", element = "EMBER", abilityName = "Ember Dash", bond = 60L)
+    val battleSkills = SphereGridCatalog.buildBattleSkills(maxedHero, beast)
+    assertTrue(battleSkills.size >= 5)
+    assertTrue(battleSkills.any { it.isBeastCommand && it.animationStyle == com.example.model.BattleAnimationStyle.BEAST_ASSIST })
+    assertTrue("Expected at least 3 distinct battle animation styles", battleSkills.map { it.animationStyle }.toSet().size >= 3)
+  }
+
+  @Test
+  fun academyQuizMatchesAllHousesAndGatesGuildUntilGraduation() {
+    val solarisAnswers = mapOf(
+      "q_door" to "door_force",
+      "q_evening" to "eve_forge",
+      "q_rival" to "rival_charge",
+      "q_relic" to "relic_weapon",
+      "q_legacy" to "leg_champion"
+    )
+    val lyceumAnswers = mapOf(
+      "q_door" to "door_glyphs",
+      "q_evening" to "eve_observatory",
+      "q_rival" to "rival_read",
+      "q_relic" to "relic_inscribe",
+      "q_legacy" to "leg_sage"
+    )
+    val verdantAnswers = mapOf(
+      "q_door" to "door_nature",
+      "q_evening" to "eve_greenhouse",
+      "q_rival" to "rival_team",
+      "q_relic" to "relic_brew",
+      "q_legacy" to "leg_warden"
+    )
+    assertEquals(com.example.model.AcademyHouse.SOLARIS_VANGUARD, com.example.model.AcademyCatalog.scoreQuiz(solarisAnswers))
+    assertEquals(com.example.model.AcademyHouse.AETHER_LYCEUM, com.example.model.AcademyCatalog.scoreQuiz(lyceumAnswers))
+    assertEquals(com.example.model.AcademyHouse.VERDANT_COLLEGIUM, com.example.model.AcademyCatalog.scoreQuiz(verdantAnswers))
+
+    val freshHero = HeroProfile(userId = "u_acad_1", heroName = "Mira", unlockedNodeIds = listOf("ab_start"))
+    assertTrue(com.example.model.AcademyCatalog.needsAcademySorting(freshHero))
+    assertFalse(com.example.model.AcademyCatalog.shouldShowAcademyTutorial(freshHero))
+    assertFalse(com.example.model.AcademyCatalog.isGuildUnlocked(freshHero))
+
+    val enrolledTokens = com.example.model.AcademyCatalog.buildEnrollTokens(
+      freshHero.unlockedNodeIds,
+      com.example.model.AcademyHouse.SOLARIS_VANGUARD
+    )
+    val enrolledHero = freshHero.copy(unlockedNodeIds = enrolledTokens)
+    assertFalse(com.example.model.AcademyCatalog.needsAcademySorting(enrolledHero))
+    assertTrue(com.example.model.AcademyCatalog.shouldShowAcademyTutorial(enrolledHero))
+    assertFalse(com.example.model.AcademyCatalog.isGuildUnlocked(enrolledHero))
+
+    // Academy passive stat bonuses are reflected in SphereGridCatalog.computeStats
+    val baseStats = SphereGridCatalog.computeStats(freshHero, null)
+    val enrolledStats = SphereGridCatalog.computeStats(enrolledHero, null)
+    assertTrue(enrolledStats.maxHp > baseStats.maxHp)
+    assertTrue(enrolledStats.atk > baseStats.atk)
+
+    // Complete all 6 lessons and graduate -> Guild unlocked!
+    var stepTokens = enrolledHero.unlockedNodeIds
+    com.example.model.AcademyTutorialStep.entries.forEach { step ->
+      stepTokens = com.example.model.AcademyCatalog.buildStepDoneTokens(stepTokens, step)
+    }
+    val allDoneStatus = com.example.model.AcademyCatalog.tutorialStatus(enrolledHero.copy(unlockedNodeIds = stepTokens))
+    assertTrue(allDoneStatus.allLessonsDone)
+    assertEquals(6, allDoneStatus.totalSteps)
+
+    val graduatedHero = enrolledHero.copy(
+      unlockedNodeIds = com.example.model.AcademyCatalog.buildGraduationTokens(stepTokens)
+    )
+    assertTrue(com.example.model.AcademyCatalog.isGraduated(graduatedHero))
+    assertTrue(com.example.model.AcademyCatalog.isGuildUnlocked(graduatedHero))
+    assertFalse(com.example.model.AcademyCatalog.shouldShowAcademyTutorial(graduatedHero))
+
+    // Legacy Guild members keep full Guild access and skip Academy sorting
+    val legacyMember = HeroProfile(
+      userId = "u_legacy_guild",
+      unlockedNodeIds = listOf("ab_start", GuildQuestCatalog.TOKEN_GUILD_MEMBER)
+    )
+    assertFalse(com.example.model.AcademyCatalog.needsAcademySorting(legacyMember))
+    assertTrue(com.example.model.AcademyCatalog.isGuildUnlocked(legacyMember))
+  }
+
+  @Test
+  fun beastMergeGrantsDoubleResonanceForSameSpeciesAndScalesCrossTypes() {
+    val primaryEmber = AetherCreature(
+      id = "b1", speciesId = "ember_fox", customName = "Cinder", epithet = "Wild Spark",
+      element = "EMBER", level = 3L, bond = 40L, baseAtk = 14L, baseDef = 10L, baseSpd = 12L
+    )
+    val sameSpeciesDonor = AetherCreature(
+      id = "b2", speciesId = "ember_fox", customName = "Flare", epithet = "Wild Spark",
+      element = "EMBER", level = 3L, bond = 20L, baseAtk = 14L, baseDef = 10L, baseSpd = 12L
+    )
+    val sameElementDonor = AetherCreature(
+      id = "b3", speciesId = "lava_drake", customName = "Pyre", epithet = "Scale Pup",
+      element = "EMBER", level = 3L, bond = 20L, baseAtk = 14L, baseDef = 10L, baseSpd = 12L
+    )
+    val crossTypeDonor = AetherCreature(
+      id = "b4", speciesId = "tide_otter", customName = "Ripple", epithet = "Stream Scout",
+      element = "TIDE", level = 3L, bond = 20L, baseAtk = 14L, baseDef = 10L, baseSpd = 12L
+    )
+
+    val sameSpeciesPreview = com.example.model.AcademyCatalog.computeBeastMerge(primaryEmber, sameSpeciesDonor)
+    val sameElementPreview = com.example.model.AcademyCatalog.computeBeastMerge(primaryEmber, sameElementDonor)
+    val crossTypePreview = com.example.model.AcademyCatalog.computeBeastMerge(primaryEmber, crossTypeDonor)
+
+    assertTrue(sameSpeciesPreview.sameSpecies)
+    assertTrue(sameSpeciesPreview.newEpithet.contains("[Resonant]"))
+    assertTrue(sameSpeciesPreview.atkGain > sameElementPreview.atkGain)
+    assertTrue(sameElementPreview.atkGain > crossTypePreview.atkGain)
+    assertTrue(sameSpeciesPreview.bondGain > sameElementPreview.bondGain)
+    assertTrue(sameElementPreview.bondGain > crossTypePreview.bondGain)
+    assertTrue(sameSpeciesPreview.tamingXpGain > crossTypePreview.tamingXpGain)
+  }
+
+  @Test
+  fun academyEnforcesSequentialQuestsAndTailorsGraduationPrizeToDevelopment() {
+    val enrolledHero = HeroProfile(
+      userId = "u_seq_1",
+      heroName = "Pip",
+      unlockedNodeIds = com.example.model.AcademyCatalog.buildEnrollTokens(
+        listOf("ab_start"),
+        com.example.model.AcademyHouse.SOLARIS_VANGUARD
+      )
+    )
+    assertEquals(3, com.example.model.AcademyCatalog.uiTourCards.size)
+    assertTrue(com.example.model.AcademyTeacher.NAME.contains("Barnaby Quibble"))
+
+    val initialStatus = com.example.model.AcademyCatalog.tutorialStatus(enrolledHero)
+    assertTrue(initialStatus.isStepUnlocked(com.example.model.AcademyTutorialStep.EXPLORE_UI))
+    assertFalse(initialStatus.isStepUnlocked(com.example.model.AcademyTutorialStep.BEGINNER_PROFESSION))
+    assertFalse(initialStatus.isStepUnlocked(com.example.model.AcademyTutorialStep.BEGINNER_ARENA))
+
+    val afterUiHero = enrolledHero.copy(
+      unlockedNodeIds = com.example.model.AcademyCatalog.buildStepDoneTokens(
+        enrolledHero.unlockedNodeIds,
+        com.example.model.AcademyTutorialStep.EXPLORE_UI
+      )
+    )
+    val step2Status = com.example.model.AcademyCatalog.tutorialStatus(afterUiHero)
+    assertTrue(step2Status.isStepUnlocked(com.example.model.AcademyTutorialStep.BEGINNER_PROFESSION))
+    assertFalse(step2Status.isStepUnlocked(com.example.model.AcademyTutorialStep.SPHERE_GRID_LESSON))
+
+    // Tailored graduation prize adapts to each hero's development path
+    val smithHero = afterUiHero.copy(blacksmithXp = 40L, weaponTier = 1L)
+    val smithPrize = com.example.model.AcademyCatalog.computeGraduationPrize(smithHero)
+    assertEquals(com.example.model.AcademyPrizeArchetype.FORGE_SPARK, smithPrize.archetype)
+    assertEquals(1L, smithPrize.weaponTierBoost)
+
+    val alchHero = afterUiHero.copy(alchemyXp = 45L)
+    val alchPrize = com.example.model.AcademyCatalog.computeGraduationPrize(alchHero)
+    assertEquals(com.example.model.AcademyPrizeArchetype.ALCHEMIST_SATCHEL, alchPrize.archetype)
+    assertTrue(alchPrize.potions >= 4L)
+
+    val runeHero = afterUiHero.copy(runeXp = 50L, charmTier = 1L)
+    val runePrize = com.example.model.AcademyCatalog.computeGraduationPrize(runeHero)
+    assertEquals(com.example.model.AcademyPrizeArchetype.RUNE_CHEAT_SHEET, runePrize.archetype)
+    assertEquals(1L, runePrize.charmTierBoost)
+
+    val tamerHero = afterUiHero.copy(tamingXp = 30L)
+    val bondedBeast = AetherCreature(id = "cb", customName = "Moss", bond = 60L)
+    val tamerPrize = com.example.model.AcademyCatalog.computeGraduationPrize(tamerHero, listOf(bondedBeast))
+    assertEquals(com.example.model.AcademyPrizeArchetype.TAMER_CHAOS_KIT, tamerPrize.archetype)
+    assertTrue(tamerPrize.activeCreatureBondBoost > 0L)
+  }
+
+  @Test
+  fun academyTeacherReactsDifferentlyByCompletionSpeedAndPersistsPaceTokens() {
+    val uiStep = com.example.model.AcademyTutorialStep.EXPLORE_UI
+    assertEquals(com.example.model.AcademyPaceTier.BLITZ, com.example.model.AcademyCatalog.classifyStepPace(uiStep, 8))
+    assertEquals(com.example.model.AcademyPaceTier.STEADY, com.example.model.AcademyCatalog.classifyStepPace(uiStep, 30))
+    assertEquals(com.example.model.AcademyPaceTier.SLOW, com.example.model.AcademyCatalog.classifyStepPace(uiStep, 90))
+
+    // Every tutorial step has 3 distinct funny lines across BLITZ / STEADY / SLOW
+    com.example.model.AcademyTutorialStep.entries.forEach { step ->
+      val fast = step.reactionFor(com.example.model.AcademyPaceTier.BLITZ, 5).speech
+      val steady = step.reactionFor(com.example.model.AcademyPaceTier.STEADY, step.fastMaxSec + 5).speech
+      val slow = step.reactionFor(com.example.model.AcademyPaceTier.SLOW, step.steadyMaxSec + 30).speech
+      assertNotEquals("Step $step fast vs steady should differ", fast, steady)
+      assertNotEquals("Step $step steady vs slow should differ", steady, slow)
+      assertNotEquals("Step $step fast vs slow should differ", fast, slow)
+    }
+
+    // Pace tokens persist cleanly inside HeroProfile.unlockedNodeIds and feed overallPace
+    var tokens = com.example.model.AcademyCatalog.buildEnrollTokens(
+      listOf("ab_start"),
+      com.example.model.AcademyHouse.AETHER_LYCEUM
+    )
+    tokens = com.example.model.AcademyCatalog.buildStepDoneTokens(
+      tokens,
+      com.example.model.AcademyTutorialStep.EXPLORE_UI,
+      com.example.model.AcademyPaceTier.BLITZ
+    )
+    tokens = com.example.model.AcademyCatalog.buildStepDoneTokens(
+      tokens,
+      com.example.model.AcademyTutorialStep.BEGINNER_PROFESSION,
+      com.example.model.AcademyPaceTier.BLITZ
+    )
+    val fastHero = HeroProfile(userId = "u_fast", unlockedNodeIds = tokens)
+    val fastStatus = com.example.model.AcademyCatalog.tutorialStatus(fastHero)
+    assertEquals(com.example.model.AcademyPaceTier.BLITZ, fastStatus.stepPaces[com.example.model.AcademyTutorialStep.EXPLORE_UI])
+    assertEquals(com.example.model.AcademyPaceTier.BLITZ, fastStatus.overallPace)
+
+    val prize = com.example.model.AcademyCatalog.computeGraduationPrize(fastHero)
+    val blitzSpeech = com.example.model.AcademyCatalog.overallGraduationSpeech(prize, com.example.model.AcademyPaceTier.BLITZ)
+    val slowSpeech = com.example.model.AcademyCatalog.overallGraduationSpeech(prize, com.example.model.AcademyPaceTier.SLOW)
+    assertNotEquals(blitzSpeech, slowSpeech)
+  }
+
+  @Test
+  fun guildCastHasDistinctVoicesOpinionatedResponsesAndRuleBasedSummons() {
+    val cast = com.example.model.GuildCastCatalog.characters
+    assertEquals(5, cast.size)
+
+    // Every character must have a distinct voice profile (rate + pitch combo)
+    val voiceKeys = cast.map { "${it.voiceProfile.speechRate}:${it.voiceProfile.pitch}" }.toSet()
+    assertEquals("Every Guild character must have a unique voice profile", 5, voiceKeys.size)
+
+    // Grandmaster Rowan Vance carries the sovereign aura
+    val rowan = com.example.model.GuildCastCatalog.profileFor(com.example.model.GuildCharacterId.ROWAN_VANCE)
+    assertTrue(rowan.auraEnabled)
+    assertTrue(cast.filterNot { it.id == rowan.id }.none { it.auraEnabled })
+
+    // Opinionated registration line differs between BLITZ and SLOW Academy arrivals
+    val blitzTokens = com.example.model.AcademyCatalog.buildStepDoneTokens(
+      com.example.model.AcademyCatalog.buildEnrollTokens(listOf("ab_start"), com.example.model.AcademyHouse.SOLARIS_VANGUARD),
+      com.example.model.AcademyTutorialStep.EXPLORE_UI,
+      com.example.model.AcademyPaceTier.BLITZ
+    )
+    val slowTokens = com.example.model.AcademyCatalog.buildStepDoneTokens(
+      com.example.model.AcademyCatalog.buildEnrollTokens(listOf("ab_start"), com.example.model.AcademyHouse.SOLARIS_VANGUARD),
+      com.example.model.AcademyTutorialStep.EXPLORE_UI,
+      com.example.model.AcademyPaceTier.SLOW
+    )
+    val blitzArriver = HeroProfile(userId = "g1", heroName = "Kai", unlockedNodeIds = blitzTokens)
+    val slowArriver = HeroProfile(userId = "g2", heroName = "Kai", unlockedNodeIds = slowTokens)
+
+    val evelynBlitz = com.example.model.GuildCastCatalog.opinionatedRegistrationLine(
+      com.example.model.GuildCharacterId.EVELYN_MERCER,
+      blitzArriver
+    )
+    val evelynSlow = com.example.model.GuildCastCatalog.opinionatedRegistrationLine(
+      com.example.model.GuildCharacterId.EVELYN_MERCER,
+      slowArriver
+    )
+    assertNotEquals(evelynBlitz, evelynSlow)
+
+    // Intake summons fires for unregistered arrivals and clears once claimed
+    val intakeSummons = com.example.model.GuildCastCatalog.evaluateGuildSummons(blitzArriver, emptyList())
+    assertTrue(intakeSummons.any { it.id == "evelyn_intake" })
+    val afterIntake = blitzArriver.copy(
+      unlockedNodeIds = com.example.model.GuildCastCatalog.buildSummonDoneTokens(blitzArriver.unlockedNodeIds, "evelyn_intake")
+    )
+    assertFalse(com.example.model.GuildCastCatalog.evaluateGuildSummons(afterIntake, emptyList()).any { it.id == "evelyn_intake" })
+
+    // Stage S combat rating vs Stage F produces different opinionated remarks
+    val stageS = com.example.model.StageRatingCatalog.fromStage(com.example.model.MasteryStage.S, com.example.model.MasterySubLevel.MID)
+    val stageF = com.example.model.StageRatingCatalog.fromStage(com.example.model.MasteryStage.F, com.example.model.MasterySubLevel.LOW)
+    val prodigy = HeroProfile(
+      userId = "g3",
+      heroName = "Nova",
+      level = 4L,
+      weaponTier = 10L, // at Common quality cap -> triggers Garruk!
+      blacksmithXp = 0L,
+      dungeonsCleared = 1L,
+      unlockedNodeIds = listOf(
+        "ab_start",
+        GuildQuestCatalog.TOKEN_GUILD_MEMBER,
+        GuildQuestCatalog.TOKEN_BEGINNER_SUPPLY_DONE,
+        GuildQuestCatalog.doneToken("q_beginner_initiate"),
+        GuildQuestCatalog.doneToken("q_town_match_apothecary"),
+        GuildQuestCatalog.skillEvalToken(stageS)
+      )
+    )
+    val rookie = prodigy.copy(
+      dungeonsCleared = 0L,
+      unlockedNodeIds = listOf(
+        "ab_start",
+        GuildQuestCatalog.TOKEN_GUILD_MEMBER,
+        GuildQuestCatalog.TOKEN_BEGINNER_SUPPLY_DONE,
+        GuildQuestCatalog.skillEvalToken(stageF)
+      )
+    )
+    assertNotEquals(
+      com.example.model.GuildCastCatalog.opinionatedRegistrationLine(com.example.model.GuildCharacterId.EVELYN_MERCER, prodigy),
+      com.example.model.GuildCastCatalog.opinionatedRegistrationLine(com.example.model.GuildCharacterId.EVELYN_MERCER, rookie)
+    )
+
+    // Prodigy triggers Seraphina test audit, Lyra honors summons, Garruk cap warning, and Rowan Sovereign Audience
+    val prodigySummons = com.example.model.GuildCastCatalog.evaluateGuildSummons(prodigy, emptyList()).map { it.id }.toSet()
+    assertTrue(prodigySummons.contains("seraphina_audit"))
+    assertTrue(prodigySummons.contains("lyra_combat_summons"))
+    assertTrue(prodigySummons.contains("garruk_forge_call"))
+    assertTrue(prodigySummons.contains("rowan_sovereign_audience"))
+
+    // All 5 Guild characters + Professor Quibble produce distinct, circumstance-aware unhinged jokes
+    val guildJokes = cast.map {
+      com.example.model.GuildCastCatalog.unhingedJoke(it.id, prodigy, emptyList(), variantSeed = 0)
+    }
+    assertEquals(5, guildJokes.toSet().size)
+    assertTrue(guildJokes.all { it.isNotBlank() })
+
+    val brokeHero = rookie.copy(gold = 10L)
+    assertNotEquals(
+      com.example.model.GuildCastCatalog.unhingedJoke(com.example.model.GuildCharacterId.EVELYN_MERCER, prodigy, emptyList(), 0),
+      com.example.model.GuildCastCatalog.unhingedJoke(com.example.model.GuildCharacterId.EVELYN_MERCER, brokeHero, emptyList(), 0)
+    )
+
+    val quibbleSolaris = com.example.model.AcademyTeacher.unhingedJokeFor(
+      house = com.example.model.AcademyHouse.SOLARIS_VANGUARD,
+      pace = com.example.model.AcademyPaceTier.BLITZ,
+      gold = 50L,
+      completedLessons = 2,
+      variantSeed = 0
+    )
+    val quibbleLyceum = com.example.model.AcademyTeacher.unhingedJokeFor(
+      house = com.example.model.AcademyHouse.AETHER_LYCEUM,
+      pace = com.example.model.AcademyPaceTier.SLOW,
+      gold = 50L,
+      completedLessons = 2,
+      variantSeed = 0
+    )
+    assertNotEquals(quibbleSolaris, quibbleLyceum)
+    assertTrue(quibbleSolaris.isNotBlank() && quibbleLyceum.isNotBlank())
+  }
+
+  @Test
+  fun loadingTipsCatalogProvidesDistinctQuipsAndTipsForTransitions() {
+    val academySlide0 = com.example.model.LoadingTipsCatalog.slideFor(
+      com.example.model.LoadingTransitionContext.ACADEMY_TO_GUILD,
+      seed = 0
+    )
+    val academySlide1 = com.example.model.LoadingTipsCatalog.slideFor(
+      com.example.model.LoadingTransitionContext.ACADEMY_TO_GUILD,
+      seed = 1
+    )
+    val guildSlide0 = com.example.model.LoadingTipsCatalog.slideFor(
+      com.example.model.LoadingTransitionContext.OPENING_GUILD,
+      seed = 0
+    )
+    assertNotEquals(academySlide0.quip.id, academySlide1.quip.id)
+    assertNotEquals(academySlide0.tip.id, academySlide1.tip.id)
+    assertTrue(academySlide0.quip.line.isNotBlank() && academySlide0.tip.tip.isNotBlank())
+    assertTrue(guildSlide0.quip.line.isNotBlank() && guildSlide0.tip.tip.isNotBlank())
+    assertTrue(com.example.model.LoadingTipsCatalog.tips.size >= 6)
+    assertTrue(com.example.model.LoadingTipsCatalog.quips.any { it.auraEnabled })
+  }
+
+  @Test
+  fun neuralCharacterVoicesHaveUniqueActorsAndDecodePcmAndWavCleanly() {
+    // 6 distinct Gemini prebuilt voice actors across Professor Quibble + 5 Guild characters
+    val guildVoices = com.example.model.GuildCastCatalog.characters.map { it.voiceProfile.prebuiltVoiceName }
+    val allVoices = guildVoices + com.example.audio.TeacherVoicePlayer.VOICE_NAME
+    assertEquals(6, allVoices.toSet().size)
+    assertTrue(com.example.model.GuildCastCatalog.characters.all { it.voiceProfile.actingDirection.isNotBlank() })
+
+    // Inline prompt structure uses #### TRANSCRIPT so directions aren't read aloud
+    val prompt = com.example.audio.NeuralVoiceCodec.buildTtsPrompt(
+      "Dry British wit",
+      "Stand on the chalk line — no blinking!"
+    )
+    assertTrue(prompt.contains("#### TRANSCRIPT"))
+    assertTrue(prompt.contains("Stand on the chalk line"))
+    assertFalse(prompt.contains("—"))
+
+    // Raw LINEAR16 PCM decoding respects sample rate from mimeType
+    val rawPcm = ByteArray(100) { (it % 120).toByte() }
+    val decodedRaw = com.example.audio.NeuralVoiceCodec.decodeToPcm(rawPcm, "audio/L16;codec=pcm;rate=24000")
+    assertNotNull(decodedRaw)
+    assertEquals(24_000, decodedRaw!!.sampleRateHz)
+    assertEquals(100, decodedRaw.pcmBytes.size)
+
+    // RIFF/WAV decoding extracts header sample rate and skips header bytes
+    val wavBytes = ByteArray(44 + 64)
+    val wavBuf = java.nio.ByteBuffer.wrap(wavBytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+    "RIFF".toByteArray().copyInto(wavBytes, 0)
+    wavBuf.putInt(4, 36 + 64)
+    "WAVE".toByteArray().copyInto(wavBytes, 8)
+    "fmt ".toByteArray().copyInto(wavBytes, 12)
+    wavBuf.putInt(16, 16)
+    wavBuf.putShort(20, 1)
+    wavBuf.putShort(22, 1)
+    wavBuf.putInt(24, 16_000)
+    wavBuf.putInt(28, 32_000)
+    wavBuf.putShort(32, 2)
+    wavBuf.putShort(34, 16)
+    "data".toByteArray().copyInto(wavBytes, 36)
+    wavBuf.putInt(40, 64)
+    val decodedWav = com.example.audio.NeuralVoiceCodec.decodeToPcm(wavBytes, "audio/wav")
+    assertNotNull(decodedWav)
+    assertEquals(16_000, decodedWav!!.sampleRateHz)
+    assertEquals(64, decodedWav.pcmBytes.size)
+
+    // Cache keys differentiate speakers and lines deterministically
+    val k1 = com.example.audio.NeuralVoiceCodec.cacheKey("Kore", "Dry wit", "Hello")
+    val k2 = com.example.audio.NeuralVoiceCodec.cacheKey("Charon", "Sovereign", "Hello")
+    val k3 = com.example.audio.NeuralVoiceCodec.cacheKey("Kore", "Dry wit", "Hello")
+    assertEquals(k1, k3)
+    assertNotEquals(k1, k2)
+  }
+
+  @Test
+  fun watchMasterMiniGamesHaveCalmPacingSolvableRunesAndRewardGuides() {
+    val rules = com.example.ui.screens.MasterMiniGameRules
+
+    // Hammer sweep & heartbeat pulse stay readable even at Lv.20 and slow further in Slow Mo
+    for (lvl in listOf(1, 5, 10, 20)) {
+      val hammerNormal = rules.blacksmithHammerSweepMs(lvl, slowMotion = false)
+      val hammerSlow = rules.blacksmithHammerSweepMs(lvl, slowMotion = true)
+      assertTrue("Hammer sweep should stay >= 1650ms at Lv.$lvl", hammerNormal >= 1650)
+      assertTrue("Slow Mo hammer must be slower than normal", hammerSlow > hammerNormal)
+
+      val pulseNormal = rules.beastPulseDurationMs(lvl, slowMotion = false)
+      val pulseSlow = rules.beastPulseDurationMs(lvl, slowMotion = true)
+      assertTrue("Heartbeat pulse should stay >= 1800ms at Lv.$lvl", pulseNormal >= 1800)
+      assertTrue("Slow Mo pulse must be slower than normal", pulseSlow > pulseNormal)
+
+      val decayNormal = rules.blacksmithHeatDecayPerTick(lvl, slowMotion = false)
+      val decaySlow = rules.blacksmithHeatDecayPerTick(lvl, slowMotion = true)
+      assertTrue("Heat decay should stay gentle", decayNormal <= 0.015f)
+      assertTrue("Slow Mo heat decay should be gentler", decaySlow < decayNormal)
+
+      // Rune rotation limit must ALWAYS be >= exact mathematical minimum moves
+      val minMoves = rules.runeMinMoves(startInner = 2, startMiddle = 1, startOuter = 3)
+      assertEquals(7, minMoves)
+      val parLimit = rules.runeRotationLimit(lvl, startInner = 2, startMiddle = 1, startOuter = 3)
+      assertTrue("Rune par limit ($parLimit) must be solvable (>= $minMoves) at Lv.$lvl", parLimit >= minMoves)
+    }
+
+    // Sweet spot & heartbeat band checks match exact documented windows
+    assertTrue(rules.isBlacksmithSweetSpot(0.50f))
+    assertFalse(rules.isBlacksmithSweetSpot(0.10f))
+    assertTrue(rules.isInHeartbeatBand(0.62f))
+    assertFalse(rules.isInHeartbeatBand(0.25f))
+
+    // Every profession exposes a clear 3-tier reward guide (1/3, 2/3, 3/3) and pro tip
+    com.example.model.ProfessionType.entries.forEach { prof ->
+      val tiers = rules.rewardTiersFor(prof)
+      assertEquals(listOf("1/3", "2/3", "3/3"), tiers.map { it.tierLabel })
+      assertTrue(tiers.all { it.requirement.isNotBlank() && it.rewardSummary.isNotBlank() })
+      assertTrue(rules.masterTipFor(prof).isNotBlank())
+    }
+  }
 }
+

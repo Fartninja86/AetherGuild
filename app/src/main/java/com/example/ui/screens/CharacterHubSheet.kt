@@ -75,18 +75,28 @@ import com.example.data.GraphicsPerformanceState
 import com.example.model.AchievementTemplate
 import com.example.model.AetherCreature
 import com.example.model.BattleLootCatalog
+import androidx.compose.foundation.layout.heightIn
 import com.example.model.CraftRecipe
 import com.example.model.EndgameCatalog
+import com.example.model.EquipmentBreakthroughQuest
+import com.example.model.EquipmentQuality
+import com.example.model.EquipmentSlot
 import com.example.model.FinisherAuraStyle
 import com.example.model.GameWorldCatalog
+import com.example.model.GearDisplayInfo
 import com.example.model.GearPerkId
+import com.example.model.GuildQuestCatalog
 import com.example.model.HeroGender
 import com.example.model.HeroIdentityCatalog
 import com.example.model.HeroProfile
 import com.example.model.HeroRace
 import com.example.model.ProfessionType
 import com.example.model.SphereGridCatalog
+import com.example.model.StageRatingCatalog
 import com.example.ui.components.HeroPortraitAvatar
+import com.example.ui.components.SkillCapBadge
+import com.example.ui.components.StageRatingBadge
+import com.example.ui.components.StageSubLevelMeter
 import com.example.ui.theme.AetherCyan
 import com.example.ui.theme.AmethystArcane
 import com.example.ui.theme.EmberCoral
@@ -124,11 +134,14 @@ fun CharacterHubDialog(
     onSelectHeroTitle: (String?) -> Unit = {},
     onClaimAchievement: (AchievementTemplate) -> Unit = {},
     onUpdateAppearance: (HeroRace, HeroGender, String) -> Unit = { _, _, _ -> },
+    onToggleHintsEnabled: (Boolean) -> Unit = {},
     onDismiss: () -> Unit,
     onOpenSphereGrid: () -> Unit,
     onOpenTownProfessions: () -> Unit,
     onTrainWithTrainer: (ProfessionType) -> Unit,
-    onCraftRecipe: (CraftRecipe) -> Unit
+    onCraftRecipe: (CraftRecipe) -> Unit,
+    onStartQualityQuest: (EquipmentBreakthroughQuest) -> Unit = {},
+    onStartBeginnerCombatTest: () -> Unit = {}
 ) {
     BackHandler(onBack = onDismiss)
     var selectedTab by remember(initialTab) { mutableStateOf(initialTab) }
@@ -195,7 +208,7 @@ fun CharacterHubDialog(
                                         color = GuildGold
                                     )
                                     Text(
-                                        text = "${dna.gender.displayName} ${dna.race.displayName} ${heroClass.displayName} • ${hero.gold}G",
+                                        text = "${dna.gender.displayName} ${dna.race.displayName} ${SphereGridCatalog.displayClassTitle(hero)} • ${hero.gold}G",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = AetherCyan
                                     )
@@ -266,6 +279,30 @@ fun CharacterHubDialog(
                                             color = AetherCyan,
                                             trackColor = ObsidianSurfaceHigh
                                         )
+                                        val originRoll = remember(hero.userId, hero.heroName, hero.heroClass, hero.unlockedNodeIds) {
+                                            StageRatingCatalog.resolveStartingStage(hero)
+                                        }
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(top = 4.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "Origin Roll: ${originRoll.affinity.label}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = GuildGold
+                                                )
+                                                Text(
+                                                    text = originRoll.affinity.summary,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            StageRatingBadge(rating = originRoll.rating)
+                                        }
                                     }
                                 }
                             }
@@ -287,8 +324,12 @@ fun CharacterHubDialog(
                                             StatTile("SPD", "${stats.spd}", AetherCyan, Modifier.weight(1f))
                                             StatTile("ARENA", "${hero.arenaRating}", EmeraldSage, Modifier.weight(1f))
                                         }
+                                        val wq = GameWorldCatalog.qualityForTier(hero.weaponTier)
+                                        val ws = GameWorldCatalog.subTierInQuality(hero.weaponTier)
+                                        val cq = GameWorldCatalog.qualityForTier(hero.charmTier)
+                                        val cs = GameWorldCatalog.subTierInQuality(hero.charmTier)
                                         Text(
-                                            text = "Includes Class Base + ${hero.unlockedNodeIds.size} Sphere Nodes + Tier ${hero.weaponTier} Weapon + Tier ${hero.charmTier} Charm" +
+                                            text = "Includes Class Base + ${hero.unlockedNodeIds.size} Sphere Nodes + ${wq.displayName} T$ws Weapon + ${cq.displayName} T$cs Charm" +
                                                 if (activeCreature != null) " + ${activeCreature.customName}'s Bond" else "",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -501,6 +542,44 @@ fun CharacterHubDialog(
                                 }
                             }
 
+                            item {
+                                Card(
+                                    colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
+                                    border = BorderStroke(1.dp, ObsidianOutline)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(14.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "Show Helpful Screen Hints",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                color = AetherCyan
+                                            )
+                                            Text(
+                                                text = if (endgameState.hintsEnabled) {
+                                                    "Tips appear across tabs until dismissed with ×"
+                                                } else {
+                                                    "All screen hints hidden for a clean HUD"
+                                                },
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        Spacer(Modifier.width(12.dp))
+                                        Switch(
+                                            checked = endgameState.hintsEnabled,
+                                            onCheckedChange = onToggleHintsEnabled,
+                                            modifier = Modifier.testTag("hints_enabled_switch")
+                                        )
+                                    }
+                                }
+                            }
+
                             // Guild Standing, Hero Titles & Finisher Auras
                             item {
                                 val unlockedTitles = remember(endgameState.claimedAchievementIds) {
@@ -643,6 +722,142 @@ fun CharacterHubDialog(
 
                         CharacterHubTab.SKILLS -> {
                             item {
+                                val skillRating = remember(hero, activeCreature, equippedPerk, guildRank) {
+                                    SphereGridCatalog.evaluateSkillPlatform(
+                                        profile = hero,
+                                        activeCreature = activeCreature,
+                                        equippedPerk = equippedPerk,
+                                        guildRank = guildRank
+                                    )
+                                }
+                                Card(
+                                    colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
+                                    border = BorderStroke(1.5.dp, GuildGold)
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Verified,
+                                                    contentDescription = null,
+                                                    tint = GuildGold,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                                Text(
+                                                    text = "Guild Skill Platform Rating",
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    color = GuildGold
+                                                )
+                                            }
+                                            StageRatingBadge(rating = skillRating.overallRating)
+                                        }
+                                        StageSubLevelMeter(
+                                            rating = skillRating.overallRating,
+                                            stepProgress = skillRating.stepProgress,
+                                            progressDetail = "Score ${skillRating.totalScore} pts • ${skillRating.unlockedSkillCount} Active Skills"
+                                        )
+                                        Text(
+                                            text = "F -> E -> D -> C -> B -> A -> S -> SS -> SSS (Low • Mid • Late • Peak)",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            text = "Origin Roll: ${skillRating.startingStageRoll.summaryLine}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = AetherCyan
+                                        )
+                                        Text(
+                                            text = "Dummy Trial: ${skillRating.dummyTrialRating?.fullLabel ?: "Unassessed (Trial Pending)"}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = EmeraldSage
+                                        )
+                                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                                Text("Combat Output", style = MaterialTheme.typography.labelSmall)
+                                                Text("${skillRating.combatPowerScore}", style = MaterialTheme.typography.labelSmall, color = EmberCoral)
+                                            }
+                                            LinearProgressIndicator(
+                                                progress = { (skillRating.combatPowerScore / 350f).coerceIn(0.08f, 1f) },
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(6.dp)
+                                                    .clip(RoundedCornerShape(3.dp)),
+                                                color = EmberCoral,
+                                                trackColor = ObsidianBg
+                                            )
+                                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                                Text("Skill Repertoire", style = MaterialTheme.typography.labelSmall)
+                                                Text("${skillRating.skillRepertoireScore}", style = MaterialTheme.typography.labelSmall, color = AmethystArcane)
+                                            }
+                                            LinearProgressIndicator(
+                                                progress = { (skillRating.skillRepertoireScore / 350f).coerceIn(0.08f, 1f) },
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(6.dp)
+                                                    .clip(RoundedCornerShape(3.dp)),
+                                                color = AmethystArcane,
+                                                trackColor = ObsidianBg
+                                            )
+                                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                                Text("Tactical Readiness", style = MaterialTheme.typography.labelSmall)
+                                                Text("${skillRating.tacticalReadinessScore}", style = MaterialTheme.typography.labelSmall, color = AetherCyan)
+                                            }
+                                            LinearProgressIndicator(
+                                                progress = { (skillRating.tacticalReadinessScore / 350f).coerceIn(0.08f, 1f) },
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(6.dp)
+                                                    .clip(RoundedCornerShape(3.dp)),
+                                                color = AetherCyan,
+                                                trackColor = ObsidianBg
+                                            )
+                                        }
+                                        Text(
+                                            text = skillRating.guildAppraisalNote,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            text = "Next Milestone: ${skillRating.nextMilestoneTip}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = GuildGold
+                                        )
+                                        Button(
+                                            onClick = {
+                                                onDismiss()
+                                                onStartBeginnerCombatTest()
+                                            },
+                                            colors = ButtonDefaults.buttonColors(containerColor = GuildGold, contentColor = ObsidianBg),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(48.dp)
+                                                .testTag("skills_test_dummy_button")
+                                        ) {
+                                            Icon(Icons.Rounded.Shield, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(
+                                                if (skillRating.dummyTrialRating == null) {
+                                                    "Take Guild Dummy Combat Test"
+                                                } else {
+                                                    "Spar Guild Dummy (Re-Rate Skills)"
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            item {
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(
                                         text = "Awakened Combat Skills",
@@ -661,13 +876,11 @@ fun CharacterHubDialog(
                             }
                             if (unlockedSkillNodes.isEmpty()) {
                                 item {
-                                    Text(
-                                        text = "Primary Skill: ${heroClass.primaryAbility}",
-                                        style = MaterialTheme.typography.bodyMedium
+                                    val starterEval = SphereGridCatalog.evaluateIndividualSkill(
+                                        profile = hero,
+                                        baseRank = 1,
+                                        maxStageRank = 16
                                     )
-                                }
-                            } else {
-                                items(unlockedSkillNodes, key = { it.id }) { node ->
                                     Card(
                                         colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
                                         border = BorderStroke(1.dp, EmeraldSage)
@@ -679,13 +892,111 @@ fun CharacterHubDialog(
                                         ) {
                                             Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = GuildGold, modifier = Modifier.size(24.dp))
                                             Column(modifier = Modifier.weight(1f)) {
+                                                Text(heroClass.primaryAbility, style = MaterialTheme.typography.titleSmall, color = GuildGold)
+                                                Text(
+                                                    text = starterEval.efficiencyNote,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (starterEval.isAtMaxCap) EmberCoral else MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            SkillCapBadge(eval = starterEval)
+                                        }
+                                    }
+                                }
+                            } else {
+                                items(unlockedSkillNodes, key = { it.id }) { node ->
+                                    val nodeBaseRank = when (node.type) {
+                                        com.example.model.SphereNodeType.PARAGON -> 14
+                                        com.example.model.SphereNodeType.NEXUS -> 10
+                                        com.example.model.SphereNodeType.SKILL -> 5
+                                        else -> 1
+                                    }
+                                    val nodeEval = SphereGridCatalog.evaluateIndividualSkill(
+                                        profile = hero,
+                                        baseRank = nodeBaseRank,
+                                        maxStageRank = SphereGridCatalog.maxStageRankForNode(node),
+                                        linkedProfession = node.requiredProfession
+                                    )
+                                    Card(
+                                        colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
+                                        border = BorderStroke(1.dp, if (nodeEval.isAtMaxCap) EmberCoral else EmeraldSage)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(14.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = GuildGold, modifier = Modifier.size(24.dp))
+                                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                                 Text(node.unlockedAbility.orEmpty(), style = MaterialTheme.typography.titleSmall, color = GuildGold)
                                                 Text(
                                                     text = "${node.branch} • ${node.abilityDescription.orEmpty()}",
                                                     style = MaterialTheme.typography.bodySmall,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
+                                                Text(
+                                                    text = nodeEval.efficiencyNote,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (nodeEval.isAtMaxCap) EmberCoral else AetherCyan
+                                                )
                                             }
+                                            SkillCapBadge(eval = nodeEval)
+                                        }
+                                    }
+                                }
+                            }
+
+                            val activeAscension = SphereGridCatalog.ascensionClassFor(hero)
+                            val unlockedEvolvedSkills = if (activeAscension != null) {
+                                SphereGridCatalog.evolvedNodesFor(activeAscension).filter {
+                                    hero.unlockedNodeIds.contains(it.id) && it.unlockedAbility != null
+                                }
+                            } else {
+                                emptyList()
+                            }
+                            if (unlockedEvolvedSkills.isNotEmpty() && activeAscension != null) {
+                                item {
+                                    Text(
+                                        text = "${activeAscension.displayName} Evolved Arts",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = AmethystArcane,
+                                        modifier = Modifier.padding(top = 6.dp)
+                                    )
+                                }
+                                items(unlockedEvolvedSkills, key = { it.id }) { node ->
+                                    val evoNodeEval = SphereGridCatalog.evaluateIndividualSkill(
+                                        profile = hero,
+                                        baseRank = when (node.type) {
+                                            com.example.model.SphereNodeType.NEXUS -> 24
+                                            com.example.model.SphereNodeType.PARAGON -> 20
+                                            else -> 16
+                                        },
+                                        maxStageRank = SphereGridCatalog.maxStageRankForNode(node)
+                                    )
+                                    Card(
+                                        colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
+                                        border = BorderStroke(1.dp, GuildGold)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(14.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = GuildGold, modifier = Modifier.size(22.dp))
+                                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                Text(node.unlockedAbility.orEmpty(), style = MaterialTheme.typography.titleSmall, color = GuildGold)
+                                                Text(
+                                                    text = "${node.branch} • ${node.abilityDescription.orEmpty()}",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                                Text(
+                                                    text = evoNodeEval.efficiencyNote,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = AetherCyan
+                                                )
+                                            }
+                                            SkillCapBadge(eval = evoNodeEval)
                                         }
                                     }
                                 }
@@ -704,9 +1015,19 @@ fun CharacterHubDialog(
                                     )
                                 }
                                 items(unlockedEvolutions, key = { it.id }) { upg ->
+                                    val evoEval = SphereGridCatalog.evaluateIndividualSkill(
+                                        profile = hero,
+                                        baseRank = when {
+                                            upg.tier >= 4 -> 18
+                                            upg.tier == 3 -> 12
+                                            else -> 7
+                                        },
+                                        maxStageRank = SphereGridCatalog.maxStageRankForUpgrade(upg),
+                                        linkedProfession = upg.requiredProfession
+                                    )
                                     Card(
                                         colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
-                                        border = BorderStroke(1.dp, AmethystArcane)
+                                        border = BorderStroke(1.dp, if (evoEval.isAtMaxCap) EmberCoral else AmethystArcane)
                                     ) {
                                         Row(
                                             modifier = Modifier.padding(14.dp),
@@ -714,14 +1035,20 @@ fun CharacterHubDialog(
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = AmethystArcane, modifier = Modifier.size(22.dp))
-                                            Column(modifier = Modifier.weight(1f)) {
+                                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                                 Text(upg.title, style = MaterialTheme.typography.titleSmall, color = GuildGold)
                                                 Text(
                                                     text = upg.description,
                                                     style = MaterialTheme.typography.bodySmall,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
+                                                Text(
+                                                    text = evoEval.efficiencyNote,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (evoEval.isAtMaxCap) EmberCoral else AetherCyan
+                                                )
                                             }
+                                            SkillCapBadge(eval = evoEval)
                                         }
                                     }
                                 }
@@ -739,9 +1066,14 @@ fun CharacterHubDialog(
                                     )
                                 }
                                 items(unlockedDrops, key = { it.id }) { drop ->
+                                    val dropEval = SphereGridCatalog.evaluateIndividualSkill(
+                                        profile = hero,
+                                        baseRank = 10,
+                                        maxStageRank = 30
+                                    )
                                     Card(
                                         colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
-                                        border = BorderStroke(1.dp, AetherCyan)
+                                        border = BorderStroke(1.dp, if (dropEval.isAtMaxCap) EmberCoral else AetherCyan)
                                     ) {
                                         Row(
                                             modifier = Modifier.padding(14.dp),
@@ -749,17 +1081,25 @@ fun CharacterHubDialog(
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = AetherCyan, modifier = Modifier.size(22.dp))
-                                            Column(modifier = Modifier.weight(1f)) {
+                                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                                 Text("${drop.title} (Class Loot)", style = MaterialTheme.typography.titleSmall, color = GuildGold)
                                                 Text(drop.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                Text(dropEval.efficiencyNote, style = MaterialTheme.typography.labelSmall, color = if (dropEval.isAtMaxCap) EmberCoral else AetherCyan)
                                             }
+                                            SkillCapBadge(eval = dropEval)
                                         }
                                     }
                                 }
                                 items(unlockedBeastDrops, key = { it.id }) { bSkill ->
+                                    val beastEval = SphereGridCatalog.evaluateIndividualSkill(
+                                        profile = hero,
+                                        baseRank = 8,
+                                        maxStageRank = 26,
+                                        linkedProfession = ProfessionType.BEAST_TAMING
+                                    )
                                     Card(
                                         colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
-                                        border = BorderStroke(1.dp, EmeraldSage)
+                                        border = BorderStroke(1.dp, if (beastEval.isAtMaxCap) EmberCoral else EmeraldSage)
                                     ) {
                                         Row(
                                             modifier = Modifier.padding(14.dp),
@@ -767,10 +1107,12 @@ fun CharacterHubDialog(
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Icon(Icons.Rounded.Pets, contentDescription = null, tint = EmeraldSage, modifier = Modifier.size(22.dp))
-                                            Column(modifier = Modifier.weight(1f)) {
+                                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                                 Text("${bSkill.title} (Beast Skill)", style = MaterialTheme.typography.titleSmall, color = EmeraldSage)
                                                 Text(bSkill.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                Text(beastEval.efficiencyNote, style = MaterialTheme.typography.labelSmall, color = if (beastEval.isAtMaxCap) EmberCoral else AetherCyan)
                                             }
+                                            SkillCapBadge(eval = beastEval)
                                         }
                                     }
                                 }
@@ -832,12 +1174,13 @@ fun CharacterHubDialog(
                         CharacterHubTab.PROFESSIONS -> {
                             items(ProfessionType.entries, key = { it.name }) { profession ->
                                 val xp = GameWorldCatalog.professionXpFor(hero, profession)
-                                val profLv = GameWorldCatalog.professionLevel(xp)
-                                val progress = (xp % 40L).toFloat() / 40f
+                                val profRating = StageRatingCatalog.forProfessionXp(xp)
+                                val stepProgress = StageRatingCatalog.professionProgressFraction(xp)
+                                val xpIntoStep = StageRatingCatalog.professionXpIntoStep(xp)
 
                                 Card(
                                     colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
-                                    border = BorderStroke(1.dp, ObsidianOutline)
+                                    border = BorderStroke(1.dp, Color(profRating.stage.colorHex).copy(alpha = 0.65f))
                                 ) {
                                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Row(
@@ -853,16 +1196,12 @@ fun CharacterHubDialog(
                                                     color = AetherCyan
                                                 )
                                             }
-                                            Text("Lv.$profLv", style = MaterialTheme.typography.titleMedium, color = EmeraldSage)
+                                            StageRatingBadge(rating = profRating)
                                         }
-                                        LinearProgressIndicator(
-                                            progress = { progress },
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(7.dp)
-                                                .clip(RoundedCornerShape(4.dp)),
-                                            color = AetherCyan,
-                                            trackColor = ObsidianSurfaceHigh
+                                        StageSubLevelMeter(
+                                            rating = profRating,
+                                            stepProgress = stepProgress,
+                                            progressDetail = "$xpIntoStep/${StageRatingCatalog.XP_PER_PROFESSION_STEP} XP"
                                         )
                                         Text(profession.specialty, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -894,14 +1233,64 @@ fun CharacterHubDialog(
                         CharacterHubTab.EQUIPMENT -> {
                             item {
                                 Text(
-                                    text = "Equipped Gear — Improve Directly Using Professions",
+                                    text = "Equipped Gear & Quality Ladder",
                                     style = MaterialTheme.typography.titleMedium,
                                     color = GuildGold
                                 )
                             }
 
+                            item {
+                                Card(
+                                    colors = CardDefaults.cardColors(containerColor = ObsidianSurfaceHigh),
+                                    border = BorderStroke(1.dp, ObsidianOutline)
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = "Quality Tiers: Common -> Celestial (10 Tiers per Quality • Ceiling Rank 70)",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = AetherCyan
+                                        )
+                                        Text(
+                                            text = "Reach Tier 10/10 of a Quality to trigger its Breakthrough Quest and unlock the next Quality tier.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            val wQuality = GameWorldCatalog.qualityForTier(hero.weaponTier)
+                                            val cQuality = GameWorldCatalog.qualityForTier(hero.charmTier)
+                                            EquipmentQuality.entries.forEach { q ->
+                                                val isActive = q == wQuality || q == cQuality
+                                                val qColor = qualityColor(q)
+                                                Surface(
+                                                    color = if (isActive) qColor.copy(alpha = 0.22f) else ObsidianBg,
+                                                    shape = RoundedCornerShape(8.dp),
+                                                    border = BorderStroke(
+                                                        1.dp,
+                                                        if (isActive) qColor else ObsidianOutline
+                                                    )
+                                                ) {
+                                                    Text(
+                                                        text = q.displayName,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = if (isActive) qColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
                             val weaponInfo = GameWorldCatalog.weaponGearInfo(heroClass, hero.weaponTier)
                             val weaponRecipe = GameWorldCatalog.craftRecipes.first { it.id == "forge_weapon" }
+                            val weaponQuest = GameWorldCatalog.breakthroughQuestFor(EquipmentSlot.WEAPON, hero.weaponTier)
                             item {
                                 EquipmentUpgradeCard(
                                     icon = Icons.Rounded.Build,
@@ -911,15 +1300,24 @@ fun CharacterHubDialog(
                                     professionHint = weaponInfo.upgradeHint,
                                     recipe = weaponRecipe,
                                     hero = hero,
-                                    isMaxed = hero.weaponTier >= 10L,
+                                    isMaxed = GameWorldCatalog.isMaxEquipmentTier(hero.weaponTier) || weaponQuest != null,
+                                    maxLabel = if (weaponQuest != null) "Quest Ready" else "CELESTIAL MAX",
                                     actionLabel = "Temper (${weaponRecipe.goldCost}G)",
                                     testTag = "equip_upgrade_weapon",
+                                    gearInfo = weaponInfo,
+                                    breakthroughQuest = weaponQuest,
+                                    onStartBreakthroughQuest = { quest ->
+                                        onDismiss()
+                                        onStartQualityQuest(quest)
+                                    },
+                                    questTestTag = "quality_quest_weapon",
                                     onUpgrade = { onCraftRecipe(weaponRecipe) }
                                 )
                             }
 
                             val charmInfo = GameWorldCatalog.charmGearInfo(hero.charmTier)
                             val charmRecipe = GameWorldCatalog.craftRecipes.first { it.id == "inscribe_charm" }
+                            val charmQuest = GameWorldCatalog.breakthroughQuestFor(EquipmentSlot.CHARM, hero.charmTier)
                             item {
                                 EquipmentUpgradeCard(
                                     icon = Icons.Rounded.Shield,
@@ -929,9 +1327,17 @@ fun CharacterHubDialog(
                                     professionHint = charmInfo.upgradeHint,
                                     recipe = charmRecipe,
                                     hero = hero,
-                                    isMaxed = hero.charmTier >= 10L,
+                                    isMaxed = GameWorldCatalog.isMaxEquipmentTier(hero.charmTier) || charmQuest != null,
+                                    maxLabel = if (charmQuest != null) "Quest Ready" else "CELESTIAL MAX",
                                     actionLabel = "Inscribe (${charmRecipe.goldCost}G)",
                                     testTag = "equip_upgrade_charm",
+                                    gearInfo = charmInfo,
+                                    breakthroughQuest = charmQuest,
+                                    onStartBreakthroughQuest = { quest ->
+                                        onDismiss()
+                                        onStartQualityQuest(quest)
+                                    },
+                                    questTestTag = "quality_quest_charm",
                                     onUpgrade = { onCraftRecipe(charmRecipe) }
                                 )
                             }
@@ -1094,14 +1500,19 @@ private fun EquipmentUpgradeCard(
     maxLabel: String = "MAX",
     actionLabel: String,
     testTag: String,
+    gearInfo: GearDisplayInfo? = null,
+    breakthroughQuest: EquipmentBreakthroughQuest? = null,
+    onStartBreakthroughQuest: (EquipmentBreakthroughQuest) -> Unit = {},
+    questTestTag: String = "",
     onUpgrade: () -> Unit
 ) {
     val profLv = GameWorldCatalog.professionLevel(GameWorldCatalog.professionXpFor(hero, recipe.profession))
     val canCraft = !isMaxed && profLv >= recipe.requiredProfLevel && hero.gold >= recipe.goldCost
+    val qColor = gearInfo?.let { qualityColor(it.quality) } ?: GuildGold
 
     Card(
         colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
-        border = BorderStroke(1.dp, ObsidianOutline)
+        border = BorderStroke(if (breakthroughQuest != null) 1.5.dp else 1.dp, if (breakthroughQuest != null) qColor else ObsidianOutline)
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
@@ -1109,12 +1520,43 @@ private fun EquipmentUpgradeCard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(icon, contentDescription = slotLabel, tint = GuildGold, modifier = Modifier.size(26.dp))
+                Icon(icon, contentDescription = slotLabel, tint = qColor, modifier = Modifier.size(26.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(slotLabel, style = MaterialTheme.typography.labelSmall, color = AetherCyan)
-                    Text(title, style = MaterialTheme.typography.titleSmall, color = GuildGold)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(slotLabel, style = MaterialTheme.typography.labelSmall, color = AetherCyan)
+                        if (gearInfo != null) {
+                            Surface(
+                                color = qColor.copy(alpha = 0.18f),
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, qColor)
+                            ) {
+                                Text(
+                                    text = "${gearInfo.quality.displayName.uppercase()} • ${gearInfo.subTier}/${gearInfo.tiersPerQuality}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = qColor,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
+                    Text(title, style = MaterialTheme.typography.titleSmall, color = qColor)
                     Text(statLine, style = MaterialTheme.typography.bodySmall, color = EmeraldSage)
                 }
+            }
+            if (gearInfo != null) {
+                LinearProgressIndicator(
+                    progress = { gearInfo.subTier.toFloat() / gearInfo.tiersPerQuality.toFloat() },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(3.dp)),
+                    color = qColor,
+                    trackColor = ObsidianSurfaceHigh
+                )
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1122,7 +1564,7 @@ private fun EquipmentUpgradeCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "$professionHint (Your ${recipe.profession.displayName} Lv.$profLv)",
+                    text = "$professionHint (${recipe.profession.displayName} Lv.$profLv)",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f)
@@ -1137,6 +1579,50 @@ private fun EquipmentUpgradeCard(
                     Text(if (isMaxed) maxLabel else actionLabel)
                 }
             }
+            if (breakthroughQuest != null) {
+                Surface(
+                    color = ObsidianSurfaceHigh,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, GuildGold),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "TRIGGERED QUALITY QUEST: ${breakthroughQuest.title}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = GuildGold
+                        )
+                        Text(
+                            text = breakthroughQuest.description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Button(
+                            onClick = { onStartBreakthroughQuest(breakthroughQuest) },
+                            colors = ButtonDefaults.buttonColors(containerColor = AmethystArcane, contentColor = ObsidianBg),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag(questTestTag)
+                        ) {
+                            Text("Start Breakthrough Trial -> ${breakthroughQuest.toQuality.displayName}")
+                        }
+                    }
+                }
+            }
         }
     }
+}
+
+private fun qualityColor(quality: EquipmentQuality): Color = when (quality) {
+    EquipmentQuality.COMMON -> Color(0xFFB8C2D1)
+    EquipmentQuality.UNCOMMON -> EmeraldSage
+    EquipmentQuality.RARE -> AetherCyan
+    EquipmentQuality.EPIC -> AmethystArcane
+    EquipmentQuality.LEGENDARY -> GuildGold
+    EquipmentQuality.MYTHIC -> EmberCoral
+    EquipmentQuality.CELESTIAL -> Color(0xFFFFD875)
 }

@@ -102,28 +102,39 @@ data class MasterSchoolTemplate(
 object GuildQuestCatalog {
 
     const val TOKEN_GUILD_MEMBER = "guild_member"
+    const val TOKEN_BEGINNER_SUPPLY_DONE = "q_init_supply_done"
+    const val BEGINNER_COMBAT_TRIAL_ID = "q_beginner_dummy_test"
     private const val PREFIX_ACTIVE = "q_act_"
     private const val PREFIX_DONE = "q_done_"
     private const val PREFIX_EVENT_DONE = "evt_done_"
     private const val PREFIX_LODGING = "lodging_"
     private const val PREFIX_SCHOOL = "school_"
+    private const val PREFIX_SKILL_EVAL = "skill_eval_"
+    private const val PREFIX_SKILL_EVAL_RANK = "skill_eval_r_"
 
     val quests: List<GuildQuestTemplate> = listOf(
         GuildQuestTemplate(
             id = "q_beginner_initiate",
-            title = "Guild Initiation: Supply Sorting Trial",
+            title = "Guild Initiation: Supply & Combat Trial",
             giver = "Guildmaster Rowan",
-            description = "Prove your sharp eye at the Guild reception desk by pairing 4 sets of Adventurer supplies to earn your official Guild Crest & bunkhouse lodging key.",
+            description = "Part 1: Pair 4 sets of Adventurer supplies. Part 2: Defeat the Guild Training Dummy in real-time combat to prove your skill rating and claim your Guild Crest.",
             category = QuestCategory.BEGINNER_TRIAL,
             requiresGuildMember = false,
             requiredQuestsCompleted = 0,
             rewardGold = 60L,
             rewardAp = 20L,
             rewardXp = 30L,
-            rewardSphereSummary = "+1 Ability Sphere, Guild Crest & Initiate Bunkhouse",
+            rewardSphereSummary = "+1 Ability Sphere, Skill Rating & Guild Crest",
             rewardAbilitySpheres = 1L,
-            unlockHint = "Secures Guild Membership & Initiate Bunkhouse Lodging",
-            pairCount = 4
+            unlockHint = "Completes Guild Entry Combat Trial & Unlocks Guild Membership",
+            pairCount = 4,
+            targetFoeName = "Ironbound Training Dummy",
+            targetFoeTitle = "Guild Yard Evaluation Construct",
+            foeHp = 105,
+            foeAtk = 8,
+            foeDef = 4,
+            foeSpeed = 95f,
+            tacticsHint = "Show Guildmaster Rowan what you can do! Dodge the red ring, strike cleanly, and unleash your Class Skill."
         ),
         GuildQuestTemplate(
             id = "q_town_match_apothecary",
@@ -389,8 +400,62 @@ object GuildQuestCatalog {
     fun lodgingToken(lodgingId: String): String = lodgingId // already prefixed with lodging_
     fun schoolToken(schoolId: String): String = schoolId // already prefixed with school_
 
+    fun skillEvalToken(rating: StageRating): String = "$PREFIX_SKILL_EVAL_RANK${rating.rank}"
+
+    fun combatTestBonusGold(rating: StageRating): Long = 8L + rating.rank * 3L
+
+    fun combatTestBonusAp(rating: StageRating): Long = 4L + rating.rank.toLong()
+
     fun isGuildMember(hero: HeroProfile): Boolean =
         hero.unlockedNodeIds.contains(TOKEN_GUILD_MEMBER)
+
+    fun isBeginnerSupplyDone(hero: HeroProfile): Boolean =
+        hero.unlockedNodeIds.contains(TOKEN_BEGINNER_SUPPLY_DONE) || isQuestCompleted(hero, "q_beginner_initiate")
+
+    fun recordedCombatRating(hero: HeroProfile): StageRating? {
+        val bestNumericRank = hero.unlockedNodeIds
+            .filter { it.startsWith(PREFIX_SKILL_EVAL_RANK) }
+            .mapNotNull { it.removePrefix(PREFIX_SKILL_EVAL_RANK).toIntOrNull() }
+            .maxOrNull()
+        val legacyRank = hero.unlockedNodeIds
+            .filter { it.startsWith(PREFIX_SKILL_EVAL) && !it.startsWith(PREFIX_SKILL_EVAL_RANK) }
+            .mapNotNull { code ->
+                when (code.removePrefix(PREFIX_SKILL_EVAL)) {
+                    "C" -> StageRatingCatalog.fromStage(MasteryStage.C, MasterySubLevel.LOW).rank
+                    "B" -> StageRatingCatalog.fromStage(MasteryStage.B, MasterySubLevel.LOW).rank
+                    "A" -> StageRatingCatalog.fromStage(MasteryStage.A, MasterySubLevel.LOW).rank
+                    "S" -> StageRatingCatalog.fromStage(MasteryStage.S, MasterySubLevel.LOW).rank
+                    "S_PLUS" -> StageRatingCatalog.fromStage(MasteryStage.SS, MasterySubLevel.PEAK).rank
+                    else -> null
+                }
+            }
+            .maxOrNull()
+        val maxRank = listOfNotNull(bestNumericRank, legacyRank).maxOrNull() ?: return null
+        return StageRatingCatalog.fromRank(maxRank)
+    }
+
+    fun computeCombatTestRating(
+        remainingHp: Int,
+        maxHp: Int,
+        potionsUsed: Int,
+        heroLevel: Int,
+        platformScore: Int = 0
+    ): StageRating {
+        val hpRatio = remainingHp.toFloat() / maxHp.coerceAtLeast(1).toFloat()
+        val baseRank = if (platformScore > 0) {
+            StageRatingCatalog.forPlatformScore(platformScore).rank
+        } else {
+            ((heroLevel - 1) * 2 + 1).coerceIn(1, 24)
+        }
+        val executionBonus = when {
+            hpRatio >= 0.90f && potionsUsed == 0 -> 3
+            hpRatio >= 0.78f && potionsUsed == 0 -> 2
+            hpRatio >= 0.55f && potionsUsed <= 1 -> 1
+            hpRatio >= 0.28f -> 0
+            else -> -1
+        }
+        return StageRatingCatalog.fromRank(baseRank + executionBonus)
+    }
 
     fun isQuestActive(hero: HeroProfile, questId: String): Boolean =
         hero.unlockedNodeIds.contains(activeToken(questId)) && !isQuestCompleted(hero, questId)

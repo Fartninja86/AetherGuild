@@ -65,7 +65,7 @@ class LocalGuestRpgRepository(context: Context) : RpgDataSource {
             abilitySpheres = 1L,
             keySpheres = 1L,
             activeNodeId = heroClass.startNodeId,
-            unlockedNodeIds = (listOf(heroClass.startNodeId) + initialUnlockedTokens).distinct().take(120),
+            unlockedNodeIds = (listOf(heroClass.startNodeId) + initialUnlockedTokens).distinct().take(160),
             townTier = 1L,
             townDayPhase = TownDayPhase.MORNING.name,
             dungeonsCleared = 0L,
@@ -194,6 +194,13 @@ class LocalGuestRpgRepository(context: Context) : RpgDataSource {
                 updatedAt = Timestamp.now()
             )
         }
+        saveCreatures(updated)
+        _creatures.value = updated
+        return Result.success(Unit)
+    }
+
+    override suspend fun deleteCreature(creatureId: String): Result<Unit> {
+        val updated = _creatures.value.filterNot { it.id == creatureId }
         saveCreatures(updated)
         _creatures.value = updated
         return Result.success(Unit)

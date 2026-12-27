@@ -25,23 +25,30 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.MergeType
 import androidx.compose.material.icons.rounded.Pets
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Upgrade
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -56,13 +63,17 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.ActiveBeastErrand
 import com.example.data.EndgameProgressionState
+import com.example.model.AcademyCatalog
 import com.example.model.AetherCreature
 import com.example.model.BattleLootCatalog
 import com.example.model.BeastEvolutionTier
+import com.example.model.BeastMergePreview
 import com.example.model.CreatureElement
 import com.example.model.EndgameCatalog
 import com.example.model.HeroProfile
 import com.example.model.SanctuaryErrandTemplate
+import com.example.ui.components.DismissibleHintBanner
+import com.example.ui.components.GameHintIds
 import com.example.ui.theme.AetherCyan
 import com.example.ui.theme.AmethystArcane
 import com.example.ui.theme.EmberCoral
@@ -74,6 +85,12 @@ import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.ObsidianSurfaceHigh
 import kotlinx.coroutines.delay
 
+private enum class SanctuaryViewFilter(val label: String) {
+    ALL("All"),
+    COMPANIONS("Companions"),
+    ERRANDS("Errands")
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CreatureSanctuaryScreen(
@@ -81,14 +98,24 @@ fun CreatureSanctuaryScreen(
     creatures: List<AetherCreature>,
     aiBusy: Boolean,
     endgameState: EndgameProgressionState = EndgameProgressionState(),
+    showBeastHint: Boolean = true,
+    animationsEnabled: Boolean = true,
+    onDismissBeastHint: () -> Unit = {},
     onSetActiveCreature: (String) -> Unit,
     onBondWithCreature: (AetherCreature) -> Unit,
     onSummonCreature: () -> Unit,
     onEvolveCreature: (AetherCreature) -> Unit = {},
     onStartErrand: (AetherCreature, SanctuaryErrandTemplate) -> Unit = { _, _ -> },
-    onClaimErrand: (ActiveBeastErrand) -> Unit = {}
+    onClaimErrand: (ActiveBeastErrand) -> Unit = {},
+    onMergeCreatures: (primary: AetherCreature, donor: AetherCreature) -> Unit = { _, _ -> },
+    onOpenBeastGearGuide: () -> Unit = {}
 ) {
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var viewFilter by remember { mutableStateOf(SanctuaryViewFilter.ALL) }
+    var showBeastGuide by remember { mutableStateOf(true) }
+    var mergePrimaryId by remember { mutableStateOf<String?>(null) }
+    var mergeDonorId by remember { mutableStateOf<String?>(null) }
+    var confirmMergePair by remember { mutableStateOf<Pair<AetherCreature, AetherCreature>?>(null) }
     LaunchedEffect(endgameState.activeErrands.size) {
         if (endgameState.activeErrands.isNotEmpty()) {
             while (true) {
@@ -103,6 +130,7 @@ fun CreatureSanctuaryScreen(
         val nonActiveFirst = notBusy.sortedBy { if (it.id == hero.activeCreatureId) 1 else 0 }
         nonActiveFirst
     }
+    val readyErrandCount = endgameState.activeErrands.values.count { it.isReady(nowMs) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -147,24 +175,251 @@ fun CreatureSanctuaryScreen(
             }
         }
 
+        // Beginner Beasts Introduction (Training, Scouting, Bonding, Equipment, Same-Type Merging)
         item {
-            Button(
-                onClick = onSummonCreature,
-                enabled = !aiBusy && hero.gold >= 85L,
-                colors = ButtonDefaults.buttonColors(containerColor = EmeraldSage, contentColor = ObsidianBg),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp)
-                    .testTag("summon_creature_button")
+            Card(
+                colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
+                border = BorderStroke(1.dp, EmeraldSage.copy(alpha = 0.7f)),
+                shape = RoundedCornerShape(14.dp)
             ) {
-                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Chime Sanctuary Grove (85G) — Summon Living Creature")
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.School, contentDescription = null, tint = EmeraldSage, modifier = Modifier.size(18.dp))
+                            Text("Beginner Beast Guide", style = MaterialTheme.typography.titleSmall, color = GuildGold)
+                        }
+                        TextButton(
+                            onClick = { showBeastGuide = !showBeastGuide },
+                            modifier = Modifier.testTag("toggle_beast_guide_button")
+                        ) {
+                            Text(if (showBeastGuide) "Hide" else "Show", color = AetherCyan)
+                        }
+                    }
+                    if (showBeastGuide) {
+                        Text(
+                            text = "• Training & Bonding: Tap Treat (25G) to raise Lv., ATK/DEF/SPD & Bond (unlocks Ascended & Mythic Apex evolutions).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "• Scouting (Errands): Dispatch idle beasts on timed errands for Gold, AP, Spheres & Hidden Dungeon Insights.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "• Beast Equipment: Craft Companion Crests under Town -> Professions (Beast-Taming) to permanently boost your active beast's ATK, DEF & Bond.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "• Same-Type Merging: Fuse extra beasts into a main companion below — matching Species grants 2x Resonance stats & [Resonant] crest, same Element grants 1.5x!",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = AetherCyan
+                        )
+                        OutlinedButton(
+                            onClick = onOpenBeastGearGuide,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("beast_guide_open_crests_button")
+                        ) {
+                            Text("Open Town Professions (Companion Crests)")
+                        }
+                    }
+                }
+            }
+        }
+
+        // Beast Fusion / Same-Type Merging Chamber
+        item {
+            val mergeCandidates = creatures.filterNot { endgameState.activeErrands.containsKey(it.id) }
+            val primary = mergeCandidates.firstOrNull { it.id == mergePrimaryId }
+                ?: mergeCandidates.firstOrNull { it.id == hero.activeCreatureId }
+                ?: mergeCandidates.firstOrNull()
+            val donorChoices = if (primary != null) mergeCandidates.filterNot { it.id == primary.id } else emptyList()
+            val donor = donorChoices.firstOrNull { it.id == mergeDonorId }
+                ?: donorChoices.firstOrNull { primary != null && it.speciesId.equals(primary.speciesId, true) }
+                ?: donorChoices.firstOrNull { primary != null && it.element.equals(primary.element, true) }
+                ?: donorChoices.firstOrNull()
+            val preview: BeastMergePreview? = if (primary != null && donor != null) {
+                AcademyCatalog.computeBeastMerge(primary, donor)
+            } else null
+
+            Card(
+                colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
+                border = BorderStroke(1.5.dp, AmethystArcane),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(Icons.Rounded.MergeType, contentDescription = null, tint = AmethystArcane, modifier = Modifier.size(20.dp))
+                        Text("Resonant Beast Merge Chamber", style = MaterialTheme.typography.titleSmall, color = GuildGold)
+                    }
+                    if (primary == null || donor == null || preview == null) {
+                        Text(
+                            text = "Have at least 2 idle beasts to unlock Merging! Summon another Aetherkin — fusing two of the SAME species gives a 2x stat & bond resonance boost.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        Text(
+                            text = "Choose Primary (keeps name & skill) and Donor (absorbed for growth):",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            mergeCandidates.forEach { c ->
+                                FilterChip(
+                                    selected = c.id == primary.id,
+                                    onClick = { mergePrimaryId = c.id },
+                                    label = { Text("Main: ${c.customName}", style = MaterialTheme.typography.labelSmall) },
+                                    modifier = Modifier.testTag("merge_primary_${c.id}")
+                                )
+                            }
+                        }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            donorChoices.forEach { c ->
+                                val sameSp = c.speciesId.equals(primary.speciesId, true)
+                                val sameEl = c.element.equals(primary.element, true)
+                                val tag = if (sameSp) " [2x!]" else if (sameEl) " [1.5x]" else ""
+                                FilterChip(
+                                    selected = c.id == donor.id,
+                                    onClick = { mergeDonorId = c.id },
+                                    label = { Text("Fuse: ${c.customName}$tag", style = MaterialTheme.typography.labelSmall) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = if (sameSp) GuildGold else AmethystArcane,
+                                        selectedLabelColor = ObsidianBg
+                                    ),
+                                    modifier = Modifier.testTag("merge_donor_${c.id}")
+                                )
+                            }
+                        }
+                        Surface(
+                            color = ObsidianSurfaceHigh,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, if (preview.sameSpecies) GuildGold else ObsidianOutline),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Text(
+                                    text = preview.synergyLabel,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (preview.sameSpecies) GuildGold else if (preview.sameElement) AetherCyan else EmeraldSage
+                                )
+                                Text(
+                                    text = "${primary.customName}: Lv.${primary.level} -> Lv.${preview.newLevel} • ATK +${preview.atkGain} • DEF +${preview.defGain} • SPD +${preview.spdGain} • Bond +${preview.bondGain}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White
+                                )
+                            }
+                        }
+                        Button(
+                            onClick = { confirmMergePair = primary to donor },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (preview.sameSpecies) GuildGold else AmethystArcane,
+                                contentColor = ObsidianBg
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("merge_beasts_button")
+                        ) {
+                            Icon(Icons.Rounded.MergeType, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Merge ${donor.customName} -> ${primary.customName}")
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            DismissibleHintBanner(
+                hintId = GameHintIds.BEAST_SANCTUARY,
+                text = "Bond with companions to reach Ascended & Mythic Apex evolutions, or dispatch idle beasts on timed Errands for Gold, AP & Spheres.",
+                visible = showBeastHint,
+                animationsEnabled = animationsEnabled,
+                accentColor = EmeraldSage,
+                onDismiss = { _ -> onDismissBeastHint() }
+            )
+        }
+
+        item {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                SanctuaryViewFilter.entries.forEach { filter ->
+                    val labelText = when (filter) {
+                        SanctuaryViewFilter.ALL -> "All (${creatures.size})"
+                        SanctuaryViewFilter.COMPANIONS -> "Companions (${creatures.size})"
+                        SanctuaryViewFilter.ERRANDS -> if (readyErrandCount > 0) {
+                            "Errands ($readyErrandCount Ready)"
+                        } else {
+                            "Errands (${endgameState.activeErrands.size} Out)"
+                        }
+                    }
+                    FilterChip(
+                        selected = viewFilter == filter,
+                        onClick = { viewFilter = filter },
+                        label = { Text(labelText) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = GuildGold,
+                            selectedLabelColor = ObsidianBg
+                        ),
+                        modifier = Modifier.testTag("beast_filter_${filter.name.lowercase()}")
+                    )
+                }
+            }
+        }
+
+        if (viewFilter != SanctuaryViewFilter.ERRANDS) {
+            item {
+                Button(
+                    onClick = onSummonCreature,
+                    enabled = !aiBusy && hero.gold >= 85L,
+                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldSage, contentColor = ObsidianBg),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .testTag("summon_creature_button")
+                ) {
+                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Chime Sanctuary Grove (85G) — Summon Living Creature")
+                }
             }
         }
 
         // Sanctuary Companion Errands Card
-        item {
+        if (viewFilter != SanctuaryViewFilter.COMPANIONS) {
+            item {
             Card(
                 colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
                 border = BorderStroke(1.dp, AetherCyan)
@@ -303,7 +558,9 @@ fun CreatureSanctuaryScreen(
                 }
             }
         }
+        }
 
+        if (viewFilter != SanctuaryViewFilter.ERRANDS) {
         val learnedBeastSkills = BattleLootCatalog.unlockedBeastSkills(hero)
         if (learnedBeastSkills.isNotEmpty()) {
             item {
@@ -512,5 +769,43 @@ fun CreatureSanctuaryScreen(
                 }
             }
         }
+        }
+    }
+
+    confirmMergePair?.let { (primary, donor) ->
+        val preview = AcademyCatalog.computeBeastMerge(primary, donor)
+        AlertDialog(
+            onDismissRequest = { confirmMergePair = null },
+            containerColor = ObsidianSurface,
+            title = { Text("Confirm Beast Merge", color = GuildGold) },
+            text = {
+                Text(
+                    text = "Fuse ${donor.customName} (${donor.element}) into ${primary.customName}?\n\n" +
+                        "${preview.synergyLabel}\n" +
+                        "Lv.${primary.level} -> Lv.${preview.newLevel}, ATK +${preview.atkGain}, DEF +${preview.defGain}, SPD +${preview.spdGain}, Bond +${preview.bondGain}.\n\n" +
+                        "${donor.customName} will be permanently absorbed into ${primary.customName}'s spirit.",
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        confirmMergePair = null
+                        mergeDonorId = null
+                        onMergeCreatures(primary, donor)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = GuildGold, contentColor = ObsidianBg),
+                    modifier = Modifier.testTag("confirm_merge_beasts_button")
+                ) {
+                    Text("Merge Now")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmMergePair = null }) {
+                    Text("Cancel", color = AetherCyan)
+                }
+            }
+        )
     }
 }
+

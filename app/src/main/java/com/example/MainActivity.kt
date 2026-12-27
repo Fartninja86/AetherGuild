@@ -41,6 +41,8 @@ import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -88,8 +90,11 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.audio.AmbientMusicPlayer
 import com.example.audio.AmbientMusicZone
+import com.example.audio.CharacterVoiceEngine
+import com.example.audio.GuildVoicePlayer
 import com.example.audio.SoundEffectKind
 import com.example.audio.SoundEffectsPlayer
+import com.example.audio.TeacherVoicePlayer
 import com.example.data.AetherAiEngine
 import com.example.data.DevicePerformanceManager
 import com.example.data.EndgamePrefsStore
@@ -97,17 +102,25 @@ import com.example.data.GraphicsModePreference
 import com.example.data.LocalGuestRpgRepository
 import com.example.data.RpgRepository
 import com.example.data.configureAppCheck
+import com.example.model.AcademyCatalog
+import com.example.model.AcademyTutorialStep
 import com.example.model.EndgameCatalog
 import com.example.model.FinisherAuraStyle
 import com.example.model.GearPerkId
 import com.example.model.HeroIdentityCatalog
+import com.example.model.LoadingTransitionContext
 import com.example.model.SphereGridCatalog
+import com.example.model.TabActionCounts
+import com.example.model.TownActivityAdvisor
 import com.example.model.UiState
 import com.example.ui.auth.HeroCreationScreen
 import com.example.ui.auth.attemptAutoSignIn
 import com.example.ui.auth.onGoogleSignInClicked
 import com.example.ui.auth.signOut
+import com.example.ui.components.GameHintIds
 import com.example.ui.components.HeroPortraitAvatar
+import com.example.ui.screens.AcademySortingScreen
+import com.example.ui.screens.AcademyTutorialScreen
 import com.example.ui.screens.ActionCombatOverlay
 import com.example.ui.screens.CharacterHubDialog
 import com.example.ui.screens.CharacterHubTab
@@ -118,6 +131,7 @@ import com.example.ui.screens.SphereGridScreen
 import com.example.ui.screens.TownAndProfessionsScreen
 import com.example.ui.theme.AetherCyan
 import com.example.ui.theme.AetherguildTheme
+import com.example.ui.theme.AmethystArcane
 import com.example.ui.theme.EmberCoral
 import com.example.ui.theme.EmeraldSage
 import com.example.ui.theme.GuildGold
@@ -129,13 +143,22 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.launch
 
 private enum class MainTab(val label: String, val icon: ImageVector) {
     TOWN("Town", Icons.Rounded.LocationCity),
     SPHERE_GRID("Grid", Icons.Rounded.Hub),
     DUNGEON("Dungeon", Icons.Rounded.Explore),
     ARENA("Arena", Icons.Rounded.EmojiEvents),
-    CREATURES("Beasts", Icons.Rounded.Pets)
+    CREATURES("Beasts", Icons.Rounded.Pets);
+
+    fun badgeCount(counts: TabActionCounts): Int = when (this) {
+        TOWN -> counts.townReadyCount
+        SPHERE_GRID -> counts.gridReadyCount
+        DUNGEON -> counts.dungeonReadyCount
+        ARENA -> counts.arenaReadyCount
+        CREATURES -> counts.beastsReadyCount
+    }
 }
 
 class MainActivity : ComponentActivity() {
@@ -272,12 +295,28 @@ private fun AetherguildRoot(
     val audioState by musicPlayer.state.collectAsStateWithLifecycle()
     val sfxPlayer = remember(context) { SoundEffectsPlayer(context) }
     val sfxMuted by sfxPlayer.sfxMuted.collectAsStateWithLifecycle()
+    val voiceEngine = remember(context) { CharacterVoiceEngine(context) }
+    val teacherVoice = remember(context, voiceEngine) { TeacherVoicePlayer(context, engine = voiceEngine, ownsEngine = false) }
+    val isTeacherSpeakingRaw by teacherVoice.isSpeaking.collectAsStateWithLifecycle()
+    val isTeacherSynthesizing by teacherVoice.isSynthesizing.collectAsStateWithLifecycle()
+    val isTeacherSpeaking = isTeacherSpeakingRaw || isTeacherSynthesizing
+    val isTeacherVoiceMuted by teacherVoice.isMuted.collectAsStateWithLifecycle()
+    val guildVoice = remember(context, voiceEngine) { GuildVoicePlayer(context, engine = voiceEngine, ownsEngine = false) }
+    val isGuildVoiceSpeakingRaw by guildVoice.isSpeaking.collectAsStateWithLifecycle()
+    val isGuildVoiceSynthesizing by guildVoice.isSynthesizing.collectAsStateWithLifecycle()
+    val isGuildVoiceSpeaking = isGuildVoiceSpeakingRaw || isGuildVoiceSynthesizing
+    val activeGuildSpeakerId by guildVoice.activeSpeakerId.collectAsStateWithLifecycle()
+    val isGuildVoiceMuted by guildVoice.isMuted.collectAsStateWithLifecycle()
+    val voiceError by voiceEngine.lastError.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner, musicPlayer, sfxPlayer) {
+    DisposableEffect(lifecycleOwner, musicPlayer, sfxPlayer, voiceEngine, teacherVoice, guildVoice) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_RESUME -> musicPlayer.setAppForeground(true)
-                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> musicPlayer.setAppForeground(false)
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
+                    musicPlayer.setAppForeground(false)
+                    voiceEngine.stop()
+                }
                 else -> {}
             }
         }
@@ -286,6 +325,9 @@ private fun AetherguildRoot(
             lifecycleOwner.lifecycle.removeObserver(observer)
             musicPlayer.release()
             sfxPlayer.release()
+            teacherVoice.release()
+            guildVoice.release()
+            voiceEngine.release()
         }
     }
 
@@ -315,6 +357,12 @@ private fun AetherguildRoot(
         }
     }
 
+    LaunchedEffect(transient.lastGuildSpeech?.eventId) {
+        transient.lastGuildSpeech?.let { speech ->
+            guildVoice.speak(speech.speakerId, speech.text, force = false)
+        }
+    }
+
     var authErrorMessage by remember { mutableStateOf<String?>(null) }
     val triggerGoogleSignIn: () -> Unit = {
         onGoogleSignInClicked(
@@ -327,11 +375,12 @@ private fun AetherguildRoot(
     }
 
     val snackbarHostState = remember { SnackbarHostState() }
-    LaunchedEffect(transient.bannerMessage, transient.errorMessage, authErrorMessage) {
-        val msg = authErrorMessage ?: transient.errorMessage ?: transient.bannerMessage
+    LaunchedEffect(transient.bannerMessage, transient.errorMessage, authErrorMessage, voiceError) {
+        val msg = authErrorMessage ?: transient.errorMessage ?: voiceError ?: transient.bannerMessage
         if (msg != null) {
             snackbarHostState.showSnackbar(msg)
             authErrorMessage = null
+            voiceEngine.clearError()
             viewModel.clearMessages()
         }
     }
@@ -390,17 +439,31 @@ private fun AetherguildRoot(
                     isGuest = isGuest,
                     lowGraphicsMode = perfState.lowGraphicsMode,
                     onGoogleSignIn = if (isGuest) triggerGoogleSignIn else null,
-                    onCreateHero = { name, heroClass, race, gender, seedCode ->
-                        viewModel.createHero(name, heroClass, race, gender, seedCode)
+                    onCreateHero = { name, heroClass, race, gender, seedCode, startRoll ->
+                        viewModel.createHero(name, heroClass, race, gender, seedCode, startRoll)
                     }
                 )
+            } else if (AcademyCatalog.needsAcademySorting(hero)) {
+                AcademySortingScreen(
+                    hero = hero,
+                    animationsEnabled = perfState.animationsEnabled,
+                    isTeacherSpeaking = isTeacherSpeaking,
+                    isTeacherVoiceMuted = isTeacherVoiceMuted,
+                    onSpeakTeacherLine = { line -> teacherVoice.speak(line) },
+                    onReplayTeacherLine = { line -> teacherVoice.speak(line, force = true) },
+                    onToggleTeacherVoiceMute = { line -> teacherVoice.toggleMute(line) },
+                    onEnrollAcademy = { house -> viewModel.enrollInAcademy(hero, house) }
+                )
             } else {
-                val activeCreature = creatures.firstOrNull { it.id == hero.activeCreatureId }
-                    ?: creatures.firstOrNull()
+                val activeCreature = remember(creatures, hero.activeCreatureId) {
+                    creatures.firstOrNull { it.id == hero.activeCreatureId }
+                        ?: creatures.firstOrNull()
+                }
                 var selectedTab by rememberSaveable { mutableStateOf(MainTab.TOWN) }
                 var characterHubTab by remember { mutableStateOf<CharacterHubTab?>(null) }
                 var inGuildHallOverlay by remember { mutableStateOf(false) }
                 var inMiniGameOverlay by remember { mutableStateOf(false) }
+                var showAcademyToGuildLoading by remember { mutableStateOf(false) }
 
                 val currentMusicZone = when {
                     selectedTab == MainTab.TOWN && inMiniGameOverlay -> AmbientMusicZone.MINI_GAME
@@ -427,7 +490,23 @@ private fun AetherguildRoot(
                 }
 
                 val activeCombat = transient.activeCombat
-                if (activeCombat != null) {
+                if (showAcademyToGuildLoading) {
+                    com.example.ui.screens.CharacterLoadingOverlay(
+                        context = LoadingTransitionContext.ACADEMY_TO_GUILD,
+                        durationMillis = 2200,
+                        animationsEnabled = perfState.animationsEnabled,
+                        onSpeakQuip = { speakerId, line ->
+                            if (speakerId != null) {
+                                guildVoice.speak(speakerId, line, force = false)
+                            } else {
+                                teacherVoice.speak(line, force = false)
+                            }
+                        },
+                        onFinished = {
+                            showAcademyToGuildLoading = false
+                        }
+                    )
+                } else if (activeCombat != null) {
                     ActionCombatOverlay(
                         session = activeCombat,
                         hero = hero,
@@ -438,14 +517,96 @@ private fun AetherguildRoot(
                         onPlaySfx = { kind -> sfxPlayer.play(kind, audioState.masterMuted) },
                         animationsEnabled = perfState.animationsEnabled,
                         lowGraphicsMode = perfState.lowGraphicsMode,
+                        showTacticsHint = endgameState.shouldShowHint(GameHintIds.COMBAT_TACTICS),
+                        onDismissTacticsHint = { viewModel.dismissHint(GameHintIds.COMBAT_TACTICS) },
                         onCancelRetreat = { viewModel.cancelActiveCombat() },
                         onCombatFinished = { victory, remHp, maxHp, potionsUsed ->
                             viewModel.finishActiveCombat(hero, activeCreature, victory, remHp, maxHp, potionsUsed)
                         }
                     )
+                } else if (AcademyCatalog.shouldShowAcademyTutorial(hero)) {
+                    AcademyTutorialScreen(
+                        hero = hero,
+                        creatures = creatures,
+                        activeCreature = activeCreature,
+                        activeDungeon = transient.activeDungeon,
+                        rivalIntros = transient.rivalIntros,
+                        aiBusy = transient.aiBusy,
+                        flavorLoadingRoomIds = transient.flavorLoadingRoomIds,
+                        endgameState = endgameState,
+                        audioState = audioState,
+                        animationsEnabled = perfState.animationsEnabled,
+                        lowGraphicsMode = perfState.lowGraphicsMode,
+                        snackbarHostState = snackbarHostState,
+                        onToggleZoneMute = { zone -> musicPlayer.toggleMuteForZoneOrMaster(zone) },
+                        onPlayPuzzleSfx = { kind -> sfxPlayer.play(kind, audioState.masterMuted) },
+                        lastTeacherReaction = transient.lastTeacherReaction,
+                        isTeacherSpeaking = isTeacherSpeaking,
+                        isTeacherVoiceMuted = isTeacherVoiceMuted,
+                        onSpeakTeacherLine = { line, pace -> teacherVoice.speak(line, pace) },
+                        onReplayTeacherLine = { line, pace -> teacherVoice.speak(line, pace, force = true) },
+                        onToggleTeacherVoiceMute = { line, pace -> teacherVoice.toggleMute(line, pace) },
+                        onLabEntered = { step -> viewModel.markAcademyLabEntered(step) },
+                        onCompleteUiTour = { viewModel.markAcademyStepDone(hero, AcademyTutorialStep.EXPLORE_UI) },
+                        onGrantEmergencyTreatStipend = { viewModel.grantAcademyEmergencyTreatStipend(hero) },
+                        onClaimPrizeAndGraduate = { _ ->
+                            teacherVoice.stop()
+                            showAcademyToGuildLoading = true
+                            viewModel.graduateFromAcademy(hero)
+                        },
+                        onCompleteWatchMaster = { result -> viewModel.completeWatchMaster(hero, result, activeCreature) },
+                        onTrainWithTrainer = { prof -> viewModel.trainWithTrainer(hero, prof) },
+                        onCraftRecipe = { recipe -> viewModel.craftRecipe(hero, recipe, activeCreature) },
+                        onConvertAp = { viewModel.convertApToSphereLevel(hero) },
+                        onSynthesizeSphere = { field -> viewModel.exchangeSphereLevelForCrystal(hero, field) },
+                        onMoveToNode = { node -> viewModel.moveCursorToNode(hero, node) },
+                        onUnlockActiveNode = { viewModel.unlockActiveNode(hero) },
+                        onUnlockSkillUpgrade = { upg -> viewModel.unlockSkillUpgrade(hero, upg) },
+                        onAscendClass = { chosen -> viewModel.ascendToHigherClass(hero, chosen) },
+                        onStartAcademyDungeon = { viewModel.startAcademyDungeonQuest(hero) },
+                        onEnterEndlessSpire = { startFresh -> viewModel.enterEndlessSpire(hero, startFresh) },
+                        onEnterHiddenDungeon = { template -> viewModel.enterHiddenDungeon(hero, template) },
+                        onEnterQuestDungeon = { template -> viewModel.enterQuestUnlockedDungeon(hero, template) },
+                        onReturnToHub = { viewModel.clearActiveDungeon() },
+                        onMoveToRoom = { roomId -> viewModel.moveToDungeonRoom(roomId) },
+                        onUpdatePuzzle = { roomId, puzzle -> viewModel.updatePuzzleInteraction(hero, roomId, puzzle) },
+                        onClaimTreasure = { roomId -> viewModel.claimDungeonTreasure(hero, roomId) },
+                        onClearShrine = { roomId -> viewModel.clearClueShrine(roomId) },
+                        onBondWildCreature = { roomId -> viewModel.bondWildDungeonCreature(hero, roomId) },
+                        onStartDungeonCombat = { room -> viewModel.startDungeonCombat(room) },
+                        onSetActiveCreature = { id -> viewModel.setActiveCreature(id) },
+                        onBondWithCreature = { creature -> viewModel.bondWithCreature(hero, creature) },
+                        onSummonCreature = { viewModel.summonSanctuaryCreature(hero) },
+                        onEvolveCreature = { creature -> viewModel.evolveCreature(hero, creature) },
+                        onStartErrand = { creature, errand -> viewModel.startCreatureErrand(creature, errand) },
+                        onClaimErrand = { errand -> viewModel.claimCreatureErrand(hero, errand) },
+                        onMergeCreatures = { primary, donor -> viewModel.mergeCreatures(hero, primary, donor) },
+                        onScoutRival = { rival -> viewModel.prepareRivalIntro(hero, rival) },
+                        onStartArenaDuel = { rival -> viewModel.startArenaDuel(rival) }
+                    )
                 } else {
                     val heroStats = remember(hero, activeCreature, equippedPerk, guildRank) {
                         SphereGridCatalog.computeStats(hero, activeCreature, equippedPerk, guildRank)
+                    }
+                    val tabCounts = remember(
+                        hero,
+                        villagers,
+                        creatures,
+                        transient.dynamicQuests,
+                        transient.dynamicEvents,
+                        endgameState
+                    ) {
+                        TownActivityAdvisor.computeTabCounts(
+                            hero = hero,
+                            villagers = villagers,
+                            creatures = creatures,
+                            dynamicQuests = transient.dynamicQuests,
+                            dynamicEvents = transient.dynamicEvents,
+                            endgameState = endgameState
+                        )
+                    }
+                    val canAscendNow = remember(hero.level, hero.unlockedNodeIds) {
+                        SphereGridCatalog.baseTreeCompletion(hero).canAscend
                     }
 
                     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -470,10 +631,30 @@ private fun AetherguildRoot(
                                         windowInsets = WindowInsets.navigationBars
                                     ) {
                                         MainTab.entries.forEach { tab ->
+                                            val count = tab.badgeCount(tabCounts)
                                             NavigationBarItem(
                                                 selected = selectedTab == tab,
                                                 onClick = { selectedTab = tab },
-                                                icon = { Icon(tab.icon, contentDescription = tab.label) },
+                                                icon = {
+                                                    BadgedBox(
+                                                        badge = {
+                                                            if (count > 0) {
+                                                                Badge(
+                                                                    containerColor = if (tab == MainTab.SPHERE_GRID && canAscendNow) {
+                                                                        AmethystArcane
+                                                                    } else {
+                                                                        GuildGold
+                                                                    },
+                                                                    contentColor = ObsidianBg
+                                                                ) {
+                                                                    Text(if (count > 9) "9+" else "$count")
+                                                                }
+                                                            }
+                                                        }
+                                                    ) {
+                                                        Icon(tab.icon, contentDescription = tab.label)
+                                                    }
+                                                },
                                                 label = { Text(tab.label, style = MaterialTheme.typography.labelSmall) },
                                                 modifier = Modifier.testTag("nav_${tab.name.lowercase()}")
                                             )
@@ -494,10 +675,30 @@ private fun AetherguildRoot(
                                     ) {
                                         Spacer(Modifier.height(12.dp))
                                         MainTab.entries.forEach { tab ->
+                                            val count = tab.badgeCount(tabCounts)
                                             NavigationRailItem(
                                                 selected = selectedTab == tab,
                                                 onClick = { selectedTab = tab },
-                                                icon = { Icon(tab.icon, contentDescription = tab.label) },
+                                                icon = {
+                                                    BadgedBox(
+                                                        badge = {
+                                                            if (count > 0) {
+                                                                Badge(
+                                                                    containerColor = if (tab == MainTab.SPHERE_GRID && canAscendNow) {
+                                                                        AmethystArcane
+                                                                    } else {
+                                                                        GuildGold
+                                                                    },
+                                                                    contentColor = ObsidianBg
+                                                                ) {
+                                                                    Text(if (count > 9) "9+" else "$count")
+                                                                }
+                                                            }
+                                                        }
+                                                    ) {
+                                                        Icon(tab.icon, contentDescription = tab.label)
+                                                    }
+                                                },
                                                 label = { Text(tab.label) },
                                                 modifier = Modifier.testTag("rail_${tab.name.lowercase()}")
                                             )
@@ -542,7 +743,7 @@ private fun AetherguildRoot(
                                                     }
                                                     Column {
                                                         Text(
-                                                            text = "${hero.heroName} • Lv.${hero.level} ${heroDna.race.displayName} ${hero.heroClassEnum().displayName}",
+                                                            text = "${hero.heroName} • Lv.${hero.level} ${heroDna.race.displayName} ${SphereGridCatalog.displayClassTitle(hero)}",
                                                             style = MaterialTheme.typography.titleSmall,
                                                             color = GuildGold
                                                         )
@@ -682,16 +883,34 @@ private fun AetherguildRoot(
                                                 villagers = villagers,
                                                 journal = journal,
                                                 activeCreature = activeCreature,
+                                                creatures = creatures,
                                                 aiBusy = transient.aiBusy,
                                                 lastMasterNarration = transient.lastMasterNarration,
+                                                lastGuildSpeech = transient.lastGuildSpeech,
+                                                activeGuildSpeakerId = activeGuildSpeakerId,
+                                                isGuildVoiceSpeaking = isGuildVoiceSpeaking,
+                                                isGuildVoiceMuted = isGuildVoiceMuted,
                                                 dynamicQuests = transient.dynamicQuests,
                                                 dynamicEvents = transient.dynamicEvents,
                                                 endgameState = endgameState,
                                                 audioState = audioState,
+                                                animationsEnabled = perfState.animationsEnabled,
+                                                lowGraphicsMode = perfState.lowGraphicsMode,
+                                                showTownHint = endgameState.shouldShowHint(GameHintIds.TOWN_OVERVIEW),
+                                                onDismissTownHint = { viewModel.dismissHint(GameHintIds.TOWN_OVERVIEW) },
                                                 onToggleZoneMute = { zone -> musicPlayer.toggleMuteForZoneOrMaster(zone) },
                                                 onActiveOverlayZoneChange = { inGuild, inMiniGame ->
                                                     inGuildHallOverlay = inGuild
                                                     inMiniGameOverlay = inMiniGame
+                                                },
+                                                onSpeakGuildLine = { speakerId, line, force ->
+                                                    guildVoice.speak(speakerId, line, force)
+                                                },
+                                                onToggleGuildVoiceMute = { speakerId, line ->
+                                                    guildVoice.toggleMute(speakerId, line)
+                                                },
+                                                onClaimGuildSummon = { summon ->
+                                                    viewModel.claimGuildSummon(hero, summon)
                                                 },
                                                 onAdvanceDayPhase = { viewModel.advanceDayPhase(hero) },
                                                 onTalkToVillager = { bp, mem, msg ->
@@ -735,17 +954,34 @@ private fun AetherguildRoot(
                                                 },
                                                 onTrainAtMasterSchool = { school ->
                                                     viewModel.trainAtMasterSchool(hero, school)
+                                                },
+                                                onStartQualityQuest = { qQuest ->
+                                                    viewModel.startEquipmentQualityQuest(qQuest)
+                                                },
+                                                onStartBeginnerCombatTest = {
+                                                    viewModel.startBeginnerCombatTest(hero)
+                                                },
+                                                onLockedGuildClick = {
+                                                    scope.launch {
+                                                        snackbarHostState.showSnackbar(
+                                                            "Complete your Academy Tutorial & graduate to unlock the Adventurer's Guild!"
+                                                        )
+                                                    }
                                                 }
                                             )
 
                                             MainTab.SPHERE_GRID -> SphereGridScreen(
                                                 hero = hero,
                                                 activeCreature = activeCreature,
+                                                showGridHint = endgameState.shouldShowHint(GameHintIds.GRID_NAV),
+                                                animationsEnabled = perfState.animationsEnabled,
+                                                onDismissGridHint = { viewModel.dismissHint(GameHintIds.GRID_NAV) },
                                                 onConvertAp = { viewModel.convertApToSphereLevel(hero) },
                                                 onSynthesizeSphere = { field -> viewModel.exchangeSphereLevelForCrystal(hero, field) },
                                                 onMoveToNode = { node -> viewModel.moveCursorToNode(hero, node) },
                                                 onUnlockActiveNode = { viewModel.unlockActiveNode(hero) },
-                                                onUnlockSkillUpgrade = { upg -> viewModel.unlockSkillUpgrade(hero, upg) }
+                                                onUnlockSkillUpgrade = { upg -> viewModel.unlockSkillUpgrade(hero, upg) },
+                                                onAscendClass = { chosen -> viewModel.ascendToHigherClass(hero, chosen) }
                                             )
 
                                             MainTab.DUNGEON -> MysteryDungeonScreen(
@@ -755,6 +991,10 @@ private fun AetherguildRoot(
                                                 flavorLoadingRoomIds = transient.flavorLoadingRoomIds,
                                                 isMusicMuted = !audioState.isZoneAudible(AmbientMusicZone.DUNGEON),
                                                 endgameState = endgameState,
+                                                showDungeonHint = endgameState.shouldShowHint(GameHintIds.DUNGEON_EXPLORE),
+                                                animationsEnabled = perfState.animationsEnabled,
+                                                lowGraphicsMode = perfState.lowGraphicsMode,
+                                                onDismissDungeonHint = { viewModel.dismissHint(GameHintIds.DUNGEON_EXPLORE) },
                                                 onToggleMusicMute = { musicPlayer.toggleMuteForZoneOrMaster(AmbientMusicZone.DUNGEON) },
                                                 onEnterNewDungeon = { viewModel.enterNewDungeon(hero) },
                                                 onEnterEndlessSpire = { startFresh -> viewModel.enterEndlessSpire(hero, startFresh) },
@@ -778,6 +1018,9 @@ private fun AetherguildRoot(
                                                 hero = hero,
                                                 rivalIntros = transient.rivalIntros,
                                                 aiBusy = transient.aiBusy,
+                                                showArenaHint = endgameState.shouldShowHint(GameHintIds.ARENA_DUELS),
+                                                animationsEnabled = perfState.animationsEnabled,
+                                                onDismissArenaHint = { viewModel.dismissHint(GameHintIds.ARENA_DUELS) },
                                                 onScoutRival = { rival -> viewModel.prepareRivalIntro(hero, rival) },
                                                 onStartDuel = { rival -> viewModel.startArenaDuel(rival) }
                                             )
@@ -787,12 +1030,20 @@ private fun AetherguildRoot(
                                                 creatures = creatures,
                                                 aiBusy = transient.aiBusy,
                                                 endgameState = endgameState,
+                                                showBeastHint = endgameState.shouldShowHint(GameHintIds.BEAST_SANCTUARY),
+                                                animationsEnabled = perfState.animationsEnabled,
+                                                onDismissBeastHint = { viewModel.dismissHint(GameHintIds.BEAST_SANCTUARY) },
                                                 onSetActiveCreature = { id -> viewModel.setActiveCreature(id) },
                                                 onBondWithCreature = { creature -> viewModel.bondWithCreature(hero, creature) },
                                                 onSummonCreature = { viewModel.summonSanctuaryCreature(hero) },
                                                 onEvolveCreature = { creature -> viewModel.evolveCreature(hero, creature) },
                                                 onStartErrand = { creature, errand -> viewModel.startCreatureErrand(creature, errand) },
-                                                onClaimErrand = { errand -> viewModel.claimCreatureErrand(hero, errand) }
+                                                onClaimErrand = { errand -> viewModel.claimCreatureErrand(hero, errand) },
+                                                onMergeCreatures = { primary, donor -> viewModel.mergeCreatures(hero, primary, donor) },
+                                                onOpenBeastGearGuide = {
+                                                    selectedTab = MainTab.TOWN
+                                                    characterHubTab = CharacterHubTab.PROFESSIONS
+                                                }
                                             )
                                         }
                                     }
@@ -821,11 +1072,14 @@ private fun AetherguildRoot(
                                 onUpdateAppearance = { race, gender, seedCode ->
                                     viewModel.updateHeroAppearance(hero, race, gender, seedCode)
                                 },
+                                onToggleHintsEnabled = { enabled -> viewModel.setHintsEnabled(enabled) },
                                 onDismiss = { characterHubTab = null },
                                 onOpenSphereGrid = { selectedTab = MainTab.SPHERE_GRID },
                                 onOpenTownProfessions = { selectedTab = MainTab.TOWN },
                                 onTrainWithTrainer = { prof -> viewModel.trainWithTrainer(hero, prof) },
-                                onCraftRecipe = { recipe -> viewModel.craftRecipe(hero, recipe, activeCreature) }
+                                onCraftRecipe = { recipe -> viewModel.craftRecipe(hero, recipe, activeCreature) },
+                                onStartQualityQuest = { qQuest -> viewModel.startEquipmentQualityQuest(qQuest) },
+                                onStartBeginnerCombatTest = { viewModel.startBeginnerCombatTest(hero) }
                             )
                         }
 

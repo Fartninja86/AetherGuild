@@ -400,18 +400,32 @@ object BattleLootCatalog {
                     items.add("Sunlit Elixir (+1)")
                 }
                 LootItemKind.WEAPON_WHETSTONE -> {
-                    if (hero.weaponTier < 10L) {
+                    if (GameWorldCatalog.canDirectUpgradeGear(hero.weaponTier)) {
                         weaponUp = true
-                        items.add("Monster Whetstone (Weapon -> Tier ${hero.weaponTier + 1})")
+                        val nextTier = hero.weaponTier + 1L
+                        val q = GameWorldCatalog.qualityForTier(nextTier)
+                        val sub = GameWorldCatalog.subTierInQuality(nextTier)
+                        items.add("Monster Whetstone (Weapon -> ${q.displayName} Tier $sub/10)")
+                    } else if (GameWorldCatalog.isAtQualityCap(hero.weaponTier)) {
+                        extraPower++
+                        val q = GameWorldCatalog.qualityForTier(hero.weaponTier)
+                        items.add("Breakthrough Core (+1 Power Sphere • Complete ${q.displayName} Weapon Quest)")
                     } else {
                         extraPower++
                         items.add("Tempered Core (+1 Power Sphere)")
                     }
                 }
                 LootItemKind.CHARM_PRISM -> {
-                    if (hero.charmTier < 10L) {
+                    if (GameWorldCatalog.canDirectUpgradeGear(hero.charmTier)) {
                         charmUp = true
-                        items.add("Prism Ward Shard (Charm -> Tier ${hero.charmTier + 1})")
+                        val nextTier = hero.charmTier + 1L
+                        val q = GameWorldCatalog.qualityForTier(nextTier)
+                        val sub = GameWorldCatalog.subTierInQuality(nextTier)
+                        items.add("Prism Ward Shard (Charm -> ${q.displayName} Tier $sub/10)")
+                    } else if (GameWorldCatalog.isAtQualityCap(hero.charmTier)) {
+                        extraMana++
+                        val q = GameWorldCatalog.qualityForTier(hero.charmTier)
+                        items.add("Breakthrough Prism (+1 Mana Sphere • Complete ${q.displayName} Charm Quest)")
                     } else {
                         extraMana++
                         items.add("Astral Core (+1 Mana Sphere)")

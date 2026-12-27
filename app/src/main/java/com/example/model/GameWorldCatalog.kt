@@ -61,11 +61,61 @@ data class MasterShopItem(
     val minTownTier: Int = 1
 )
 
+enum class EquipmentSlot(val label: String) {
+    WEAPON("Main Weapon"),
+    CHARM("Aether Charm & Armor Ward")
+}
+
+enum class EquipmentQuality(
+    val id: String,
+    val displayName: String,
+    val minTier: Int,
+    val maxTier: Int,
+    val bonusStatPerQuality: Int,
+    val trialPowerScale: Float
+) {
+    COMMON("common", "Common", 1, 10, 0, 1.00f),
+    UNCOMMON("uncommon", "Uncommon", 11, 20, 6, 1.28f),
+    RARE("rare", "Rare", 21, 30, 14, 1.60f),
+    EPIC("epic", "Epic", 31, 40, 24, 1.98f),
+    LEGENDARY("legendary", "Legendary", 41, 50, 36, 2.40f),
+    MYTHIC("mythic", "Mythic", 51, 60, 50, 2.88f),
+    CELESTIAL("celestial", "Celestial", 61, 70, 68, 3.40f);
+
+    fun next(): EquipmentQuality? = entries.getOrNull(ordinal + 1)
+}
+
+data class EquipmentBreakthroughQuest(
+    val id: String,
+    val slot: EquipmentSlot,
+    val fromQuality: EquipmentQuality,
+    val toQuality: EquipmentQuality,
+    val title: String,
+    val giver: String,
+    val description: String,
+    val foeName: String,
+    val foeTitle: String,
+    val foeHp: Int,
+    val foeAtk: Int,
+    val foeDef: Int,
+    val foeSpeed: Float,
+    val tacticsHint: String,
+    val rewardGold: Long,
+    val rewardAp: Long,
+    val rewardXp: Long
+)
+
 data class GearDisplayInfo(
     val name: String,
     val slot: String,
     val statLine: String,
-    val upgradeHint: String
+    val upgradeHint: String,
+    val quality: EquipmentQuality = EquipmentQuality.COMMON,
+    val subTier: Int = 1,
+    val tiersPerQuality: Int = 10,
+    val totalTier: Int = 1,
+    val maxTotalTier: Int = 70,
+    val awaitingQualityQuest: Boolean = false
 )
 
 data class CraftRecipe(
@@ -328,67 +378,230 @@ object GameWorldCatalog {
     fun shopItemsForMaster(masterId: String, townTier: Int): List<MasterShopItem> =
         masterShopItems.filter { it.masterId == masterId && townTier >= it.minTownTier }
 
+    const val TIERS_PER_QUALITY = 10
+    const val MAX_EQUIPMENT_TIER = 70L
+    const val QUALITY_QUEST_PREFIX = "eq_quest_"
+
+    fun qualityForTier(tier: Long): EquipmentQuality {
+        val clamped = tier.toInt().coerceIn(1, MAX_EQUIPMENT_TIER.toInt())
+        val index = ((clamped - 1) / TIERS_PER_QUALITY).coerceIn(0, EquipmentQuality.entries.lastIndex)
+        return EquipmentQuality.entries[index]
+    }
+
+    fun subTierInQuality(tier: Long): Int {
+        val clamped = tier.toInt().coerceIn(1, MAX_EQUIPMENT_TIER.toInt())
+        return ((clamped - 1) % TIERS_PER_QUALITY) + 1
+    }
+
+    fun isMaxEquipmentTier(tier: Long): Boolean = tier >= MAX_EQUIPMENT_TIER
+
+    fun isAtQualityCap(tier: Long): Boolean =
+        tier in TIERS_PER_QUALITY.toLong() until MAX_EQUIPMENT_TIER && tier % TIERS_PER_QUALITY.toLong() == 0L
+
+    fun canDirectUpgradeGear(tier: Long): Boolean =
+        tier < MAX_EQUIPMENT_TIER && !isAtQualityCap(tier)
+
+    fun weaponBonusAtk(tier: Long): Int {
+        val t = tier.toInt().coerceIn(1, MAX_EQUIPMENT_TIER.toInt())
+        val quality = qualityForTier(t.toLong())
+        return (t - 1) * 4 + quality.bonusStatPerQuality
+    }
+
+    fun charmBonusMag(tier: Long): Int {
+        val t = tier.toInt().coerceIn(1, MAX_EQUIPMENT_TIER.toInt())
+        val quality = qualityForTier(t.toLong())
+        return (t - 1) * 4 + quality.bonusStatPerQuality
+    }
+
+    fun charmBonusDef(tier: Long): Int {
+        val t = tier.toInt().coerceIn(1, MAX_EQUIPMENT_TIER.toInt())
+        val quality = qualityForTier(t.toLong())
+        return (t - 1) * 2 + (quality.bonusStatPerQuality / 2)
+    }
+
+    val breakthroughQuests: List<EquipmentBreakthroughQuest> = buildList {
+        val pairs = EquipmentQuality.entries.zipWithNext()
+        pairs.forEachIndexed { idx, (fromQ, toQ) ->
+            val scale = 1f + idx * 0.55f
+            add(
+                EquipmentBreakthroughQuest(
+                    id = "${QUALITY_QUEST_PREFIX}weapon_${toQ.id}",
+                    slot = EquipmentSlot.WEAPON,
+                    fromQuality = fromQ,
+                    toQuality = toQ,
+                    title = "Weapon Quality Quest: Ascend to ${toQ.displayName}",
+                    giver = "Master Bram",
+                    description = "Your ${fromQ.displayName} weapon has reached Tier 10/10. Defeat Master Bram's ${toQ.displayName} Anvil Trial to reforge it into ${toQ.displayName} Tier 1/10!",
+                    foeName = "${toQ.displayName} Anvil Automaton",
+                    foeTitle = "Master Bram's Forge Guardian",
+                    foeHp = (180 * scale).toInt(),
+                    foeAtk = (16 * scale).toInt(),
+                    foeDef = (9 + idx * 4),
+                    foeSpeed = 134f + idx * 6f,
+                    tacticsHint = "Master Bram's construct heats up before heavy slams—dash clear of the red ring and unleash your skill!",
+                    rewardGold = 80L + idx * 45L,
+                    rewardAp = 30L + idx * 15L,
+                    rewardXp = 55L + idx * 30L
+                )
+            )
+            add(
+                EquipmentBreakthroughQuest(
+                    id = "${QUALITY_QUEST_PREFIX}charm_${toQ.id}",
+                    slot = EquipmentSlot.CHARM,
+                    fromQuality = fromQ,
+                    toQuality = toQ,
+                    title = "Charm Quality Quest: Ascend to ${toQ.displayName}",
+                    giver = "Archivist Vesper",
+                    description = "Your ${fromQ.displayName} Aether Charm has reached Tier 10/10. Pass Vesper's ${toQ.displayName} Scriptorium Rite to elevate it into ${toQ.displayName} Tier 1/10!",
+                    foeName = "${toQ.displayName} Ward Sentinel",
+                    foeTitle = "Vesper's Runic Proctor",
+                    foeHp = (175 * scale).toInt(),
+                    foeAtk = (15 * scale).toInt(),
+                    foeDef = (10 + idx * 4),
+                    foeSpeed = 140f + idx * 6f,
+                    tacticsHint = "Time your dodges through the sentinel's arcane pulse rings, then strike with your companion!",
+                    rewardGold = 80L + idx * 45L,
+                    rewardAp = 30L + idx * 15L,
+                    rewardXp = 55L + idx * 30L
+                )
+            )
+        }
+    }
+
+    fun breakthroughQuestFor(slot: EquipmentSlot, currentTier: Long): EquipmentBreakthroughQuest? {
+        if (!isAtQualityCap(currentTier)) return null
+        val currentQuality = qualityForTier(currentTier)
+        val nextQuality = currentQuality.next() ?: return null
+        return breakthroughQuests.firstOrNull {
+            it.slot == slot && it.fromQuality == currentQuality && it.toQuality == nextQuality
+        }
+    }
+
+    fun findBreakthroughQuest(questId: String): EquipmentBreakthroughQuest? =
+        breakthroughQuests.firstOrNull { it.id == questId }
+
+    fun activeBreakthroughQuests(hero: HeroProfile): List<EquipmentBreakthroughQuest> = listOfNotNull(
+        breakthroughQuestFor(EquipmentSlot.WEAPON, hero.weaponTier),
+        breakthroughQuestFor(EquipmentSlot.CHARM, hero.charmTier)
+    )
+
     fun weaponGearInfo(heroClass: HeroClass, tier: Long): GearDisplayInfo {
-        val t = tier.toInt().coerceIn(1, 10)
-        val bonusAtk = (t - 1) * 4
-        val name = when (heroClass) {
-            HeroClass.AETHERBLADE -> when {
-                t >= 9 -> "Sovereign Aetherblade"
-                t >= 7 -> "Sunsteel Greatsaber"
-                t >= 5 -> "Vanguard Runeblade"
-                t >= 3 -> "Tempered Guild Saber"
-                else -> "Iron Guildblade"
+        val total = tier.toInt().coerceIn(1, MAX_EQUIPMENT_TIER.toInt())
+        val quality = qualityForTier(total.toLong())
+        val subTier = subTierInQuality(total.toLong())
+        val bonusAtk = weaponBonusAtk(total.toLong())
+        val awaitingQuest = isAtQualityCap(total.toLong())
+
+        val baseClassBlade = when (heroClass) {
+            HeroClass.AETHERBLADE -> when (quality) {
+                EquipmentQuality.COMMON -> if (subTier >= 6) "Tempered Guild Saber" else "Iron Guildblade"
+                EquipmentQuality.UNCOMMON -> "Vanguard Runeblade"
+                EquipmentQuality.RARE -> "Sunsteel Greatsaber"
+                EquipmentQuality.EPIC -> "Astral Sovereign Edge"
+                EquipmentQuality.LEGENDARY -> "Starforged Valkyrie Blade"
+                EquipmentQuality.MYTHIC -> "Infinity Riftblade"
+                EquipmentQuality.CELESTIAL -> "Celestial Zenith Claymore"
             }
-            HeroClass.CHRONOMANCER -> when {
-                t >= 9 -> "Eternity Astrolabe"
-                t >= 7 -> "Celestial Pendulum"
-                t >= 5 -> "Prism Star-Staff"
-                t >= 3 -> "Runed Chrono Rod"
-                else -> "Brass Astrolabe Staff"
+            HeroClass.CHRONOMANCER -> when (quality) {
+                EquipmentQuality.COMMON -> if (subTier >= 6) "Runed Chrono Rod" else "Brass Astrolabe Staff"
+                EquipmentQuality.UNCOMMON -> "Prism Star-Staff"
+                EquipmentQuality.RARE -> "Celestial Pendulum"
+                EquipmentQuality.EPIC -> "Eternity Astrolabe"
+                EquipmentQuality.LEGENDARY -> "Archon Horizon Scepter"
+                EquipmentQuality.MYTHIC -> "Voidweaver Spire"
+                EquipmentQuality.CELESTIAL -> "Celestial Singularity Staff"
             }
-            HeroClass.VERDANT_WARDEN -> when {
-                t >= 9 -> "Worldtree Recurve"
-                t >= 7 -> "Galeheart Longbow"
-                t >= 5 -> "Briarwood Warbow"
-                t >= 3 -> "Sylvan Hunter Bow"
-                else -> "Ashwood Scout Bow"
+            HeroClass.VERDANT_WARDEN -> when (quality) {
+                EquipmentQuality.COMMON -> if (subTier >= 6) "Sylvan Hunter Bow" else "Ashwood Scout Bow"
+                EquipmentQuality.UNCOMMON -> "Briarwood Warbow"
+                EquipmentQuality.RARE -> "Galeheart Longbow"
+                EquipmentQuality.EPIC -> "Worldtree Recurve"
+                EquipmentQuality.LEGENDARY -> "Sovereign Canopy Bow"
+                EquipmentQuality.MYTHIC -> "Tempest Spiritbow"
+                EquipmentQuality.CELESTIAL -> "Celestial Astralbow"
             }
-            HeroClass.RUNESMITH -> when {
-                t >= 9 -> "Titanforge Starhammer"
-                t >= 7 -> "Obsidian Maul"
-                t >= 5 -> "Runecore Warhammer"
-                t >= 3 -> "Heavy Hearth Maul"
-                else -> "Iron Foundry Hammer"
+            HeroClass.RUNESMITH -> when (quality) {
+                EquipmentQuality.COMMON -> if (subTier >= 6) "Heavy Hearth Maul" else "Iron Foundry Hammer"
+                EquipmentQuality.UNCOMMON -> "Runecore Warhammer"
+                EquipmentQuality.RARE -> "Obsidian Maul"
+                EquipmentQuality.EPIC -> "Titanforge Starhammer"
+                EquipmentQuality.LEGENDARY -> "Crucible Sovereign Maul"
+                EquipmentQuality.MYTHIC -> "Worldanvil Destroyer"
+                EquipmentQuality.CELESTIAL -> "Celestial Starforge Hammer"
             }
         }
+        val nextQ = quality.next()
+        val hint = when {
+            awaitingQuest && nextQ != null ->
+                "Max Tier 10/10 of ${quality.displayName} reached! Complete Quality Quest to ascend to ${nextQ.displayName}."
+            isMaxEquipmentTier(total.toLong()) ->
+                "Pinnacle Celestial Tier 10/10 achieved!"
+            else ->
+                "Blacksmithing: Temper ${quality.displayName} Weapon (+4 ATK/tier, +${quality.next()?.let { "bonus on Quality Up" } ?: "max"})"
+        }
         return GearDisplayInfo(
-            name = "$name (Tier $t/10)",
-            slot = "Main Weapon",
-            statLine = if (bonusAtk > 0) "+$bonusAtk ATK in Combat" else "Base Guild Forging (+0 bonus ATK)",
-            upgradeHint = "Blacksmithing: Temper Guild Weapon (+4 ATK/tier)"
+            name = "${quality.displayName} $baseClassBlade (Tier $subTier/$TIERS_PER_QUALITY)",
+            slot = "Main Weapon • Rank $total/$MAX_EQUIPMENT_TIER",
+            statLine = if (bonusAtk > 0) "+$bonusAtk ATK in Combat" else "Base ${quality.displayName} Forging (+0 bonus ATK)",
+            upgradeHint = hint,
+            quality = quality,
+            subTier = subTier,
+            tiersPerQuality = TIERS_PER_QUALITY,
+            totalTier = total,
+            maxTotalTier = MAX_EQUIPMENT_TIER.toInt(),
+            awaitingQualityQuest = awaitingQuest
         )
     }
 
     fun charmGearInfo(tier: Long): GearDisplayInfo {
-        val t = tier.toInt().coerceIn(1, 10)
-        val bonusMag = (t - 1) * 4
-        val bonusDef = (t - 1) * 2
-        val name = when {
-            t >= 9 -> "Celestial Sovereign Aegis"
-            t >= 7 -> "Astral Prism Mantle"
-            t >= 5 -> "Archivist's Ward Seal"
-            t >= 3 -> "Runed Amber Talisman"
-            else -> "Woven Ward Charm"
+        val total = tier.toInt().coerceIn(1, MAX_EQUIPMENT_TIER.toInt())
+        val quality = qualityForTier(total.toLong())
+        val subTier = subTierInQuality(total.toLong())
+        val bonusMag = charmBonusMag(total.toLong())
+        val bonusDef = charmBonusDef(total.toLong())
+        val awaitingQuest = isAtQualityCap(total.toLong())
+
+        val charmTitle = when (quality) {
+            EquipmentQuality.COMMON -> if (subTier >= 6) "Runed Amber Talisman" else "Woven Ward Charm"
+            EquipmentQuality.UNCOMMON -> "Archivist's Ward Seal"
+            EquipmentQuality.RARE -> "Astral Prism Mantle"
+            EquipmentQuality.EPIC -> "Sovereign Aegis Crest"
+            EquipmentQuality.LEGENDARY -> "Chrono-Valkyrie Medallion"
+            EquipmentQuality.MYTHIC -> "Eternity Starward Mantle"
+            EquipmentQuality.CELESTIAL -> "Celestial Omniguard Relic"
+        }
+        val nextQ = quality.next()
+        val hint = when {
+            awaitingQuest && nextQ != null ->
+                "Max Tier 10/10 of ${quality.displayName} reached! Complete Quality Quest to ascend to ${nextQ.displayName}."
+            isMaxEquipmentTier(total.toLong()) ->
+                "Pinnacle Celestial Tier 10/10 achieved!"
+            else ->
+                "Rune-Inscription: Inscribe ${quality.displayName} Charm (+4 MAG, +2 DEF/tier)"
         }
         return GearDisplayInfo(
-            name = "$name (Tier $t/10)",
-            slot = "Aether Charm & Armor Ward",
-            statLine = if (bonusMag > 0) "+$bonusMag MAG, +$bonusDef DEF" else "Base Protection (+0 bonus MAG/DEF)",
-            upgradeHint = "Rune-Inscription: Inscribe Aether Charm (+4 MAG, +2 DEF/tier)"
+            name = "${quality.displayName} $charmTitle (Tier $subTier/$TIERS_PER_QUALITY)",
+            slot = "Aether Charm • Rank $total/$MAX_EQUIPMENT_TIER",
+            statLine = if (bonusMag > 0) "+$bonusMag MAG, +$bonusDef DEF" else "Base ${quality.displayName} Protection (+0 bonus MAG/DEF)",
+            upgradeHint = hint,
+            quality = quality,
+            subTier = subTier,
+            tiersPerQuality = TIERS_PER_QUALITY,
+            totalTier = total,
+            maxTotalTier = MAX_EQUIPMENT_TIER.toInt(),
+            awaitingQualityQuest = awaitingQuest
         )
     }
 
-    fun professionLevel(xp: Long): Int = (xp / 40L).toInt() + 1
+    fun professionLevel(xp: Long): Int =
+        ((xp.coerceAtLeast(0L) / StageRatingCatalog.XP_PER_PROFESSION_STEP).toInt() + 1)
+            .coerceIn(1, StageRatingCatalog.MAX_STAGE_RANK)
+
+    fun professionRating(xp: Long): StageRating = StageRatingCatalog.forProfessionXp(xp)
+
+    fun professionRatingLabel(xp: Long): String = professionRating(xp).shortLabel
+
+    fun professionReqLabel(requiredLevel: Int): String = StageRatingCatalog.fromRank(requiredLevel).shortLabel
 
     fun professionXpFor(profile: HeroProfile, prof: ProfessionType): Long = when (prof) {
         ProfessionType.BLACKSMITHING -> profile.blacksmithXp

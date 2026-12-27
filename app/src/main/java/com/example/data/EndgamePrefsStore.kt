@@ -29,8 +29,12 @@ data class EndgameProgressionState(
     val activeErrands: Map<String, ActiveBeastErrand> = emptyMap(),
     val spireBestFloor: Int = 0,
     val spireCurrentFloor: Int = 0,
-    val spireCarryHp: Int = 0
-)
+    val spireCarryHp: Int = 0,
+    val hintsEnabled: Boolean = true,
+    val dismissedHintIds: Set<String> = emptySet()
+) {
+    fun shouldShowHint(hintId: String): Boolean = hintsEnabled && !dismissedHintIds.contains(hintId)
+}
 
 /**
  * Per-user persistent progression state stored cleanly in SharedPreferences so
@@ -75,7 +79,9 @@ class EndgamePrefsStore(
             activeErrands = errands,
             spireBestFloor = prefs.getInt(KEY_SPIRE_BEST, 0),
             spireCurrentFloor = prefs.getInt(KEY_SPIRE_CURRENT_FLOOR, 0),
-            spireCarryHp = prefs.getInt(KEY_SPIRE_CARRY_HP, 0)
+            spireCarryHp = prefs.getInt(KEY_SPIRE_CARRY_HP, 0),
+            hintsEnabled = prefs.getBoolean(KEY_HINTS_ENABLED, true),
+            dismissedHintIds = prefs.getStringSet(KEY_DISMISSED_HINTS, emptySet()).orEmpty().toSet()
         )
     }
 
@@ -160,6 +166,24 @@ class EndgamePrefsStore(
         _state.update { it.copy(spireCurrentFloor = 0, spireCarryHp = 0) }
     }
 
+    fun dismissHint(hintId: String) {
+        val next = _state.value.dismissedHintIds + hintId
+        prefs.edit().putStringSet(KEY_DISMISSED_HINTS, next).apply()
+        _state.update { it.copy(dismissedHintIds = next) }
+    }
+
+    fun setHintsEnabled(enabled: Boolean) {
+        val editor = prefs.edit().putBoolean(KEY_HINTS_ENABLED, enabled)
+        val nextDismissed = if (enabled) {
+            editor.remove(KEY_DISMISSED_HINTS)
+            emptySet()
+        } else {
+            _state.value.dismissedHintIds
+        }
+        editor.apply()
+        _state.update { it.copy(hintsEnabled = enabled, dismissedHintIds = nextDismissed) }
+    }
+
     companion object {
         private const val KEY_EQUIPPED_PERK = "equipped_perk"
         private const val KEY_EQUIPPED_AURA = "equipped_aura"
@@ -170,5 +194,7 @@ class EndgamePrefsStore(
         private const val KEY_SPIRE_BEST = "spire_best_floor"
         private const val KEY_SPIRE_CURRENT_FLOOR = "spire_current_floor"
         private const val KEY_SPIRE_CARRY_HP = "spire_carry_hp"
+        private const val KEY_HINTS_ENABLED = "hints_enabled"
+        private const val KEY_DISMISSED_HINTS = "dismissed_hints"
     }
 }

@@ -59,7 +59,10 @@ import com.example.model.HeroClass
 import com.example.model.HeroGender
 import com.example.model.HeroIdentityCatalog
 import com.example.model.HeroRace
+import com.example.model.StageRatingCatalog
+import com.example.model.StartingStageRoll
 import com.example.ui.components.HeroPortraitAvatarFromDna
+import com.example.ui.components.StageRatingBadge
 import com.example.ui.theme.AetherCyan
 import com.example.ui.theme.AmethystArcane
 import com.example.ui.theme.EmeraldSage
@@ -79,7 +82,7 @@ fun HeroCreationScreen(
     isGuest: Boolean = true,
     lowGraphicsMode: Boolean = false,
     onGoogleSignIn: (() -> Unit)? = null,
-    onCreateHero: (String, HeroClass, HeroRace, HeroGender, String) -> Unit
+    onCreateHero: (String, HeroClass, HeroRace, HeroGender, String, StartingStageRoll) -> Unit
 ) {
     var heroName by remember(suggestedName) {
         mutableStateOf(suggestedName.trim().ifBlank { "Aldric" }.take(24))
@@ -88,6 +91,7 @@ fun HeroCreationScreen(
     var selectedRace by remember { mutableStateOf(HeroRace.HUMAN) }
     var selectedGender by remember { mutableStateOf(HeroGender.MALE) }
     var uniqueSeed by remember { mutableStateOf(HeroIdentityCatalog.generateUniqueSeedCode(heroName)) }
+    var startingStageRoll by remember { mutableStateOf(StageRatingCatalog.rollStartingStage()) }
 
     val previewDna = remember(uniqueSeed, selectedRace, selectedGender, selectedClass, heroName) {
         HeroIdentityCatalog.resolveDnaFromParts(
@@ -176,6 +180,69 @@ fun HeroCreationScreen(
                                 Icon(Icons.Rounded.Casino, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text("Shuffle Unique Look", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                }
+
+                // Random Starting Stage Progression Card
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
+                    border = BorderStroke(1.5.dp, GuildGold),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Rolled Starting Stage Destiny",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = GuildGold
+                                )
+                                Text(
+                                    text = startingStageRoll.affinity.label,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = AetherCyan
+                                )
+                            }
+                            StageRatingBadge(rating = startingStageRoll.rating)
+                        }
+                        Text(
+                            text = startingStageRoll.affinity.summary,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Roll range: F • Low → E • Peak (skills cap by tier)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = EmeraldSage,
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedButton(
+                                onClick = {
+                                    startingStageRoll = StageRatingCatalog.rollStartingStage(System.nanoTime())
+                                },
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("reroll_starting_stage_button")
+                            ) {
+                                Icon(Icons.Rounded.Casino, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Roll Stage", style = MaterialTheme.typography.labelSmall)
                             }
                         }
                     }
@@ -416,7 +483,7 @@ fun HeroCreationScreen(
                 }
 
                 Button(
-                    onClick = { onCreateHero(heroName, selectedClass, selectedRace, selectedGender, uniqueSeed) },
+                    onClick = { onCreateHero(heroName, selectedClass, selectedRace, selectedGender, uniqueSeed, startingStageRoll) },
                     enabled = !isBusy && heroName.isNotBlank(),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = GuildGold,

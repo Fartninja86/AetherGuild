@@ -12,6 +12,16 @@ enum class DungeonRoomType(val label: String) {
     BOSS_STAIRS("Apex Sanctum Gate")
 }
 
+enum class DungeonBiome(val displayName: String) {
+    FOREST_GROVE("Verdant Forest"),
+    AMBER_CLOCKWORK("Amber Reliquary"),
+    MIRROR_LABYRINTH("Mirror Sanctum"),
+    FROST_CAVERN("Frost Hollow"),
+    EMBER_CRUCIBLE("Ember Crucible"),
+    ASTRAL_SPIRE("Astral Spire"),
+    STONE_CATACOMBS("Stone Catacombs")
+}
+
 enum class PuzzleKind {
     RUNE_SUM,        // Toggle 4 runic plates (values) to hit exact target sum
     ELEMENT_PILLARS, // Rotate 3 pillars to match target elemental order
@@ -84,9 +94,76 @@ data class DungeonRunState(
     val floorModifier: DungeonFloorModifier = DungeonFloorModifier.NONE,
     val isEndlessSpire: Boolean = false,
     val spireFloor: Int = 0
-)
+) {
+    fun biome(): DungeonBiome = MysteryDungeonGenerator.biomeForTheme(themeName)
+}
 
 object MysteryDungeonGenerator {
+    fun biomeForTheme(themeName: String): DungeonBiome {
+        val lower = themeName.lowercase()
+        return when {
+            lower.contains("verdant") || lower.contains("forest") || lower.contains("grove") || lower.contains("tree") || lower.contains("obelisk") ->
+                DungeonBiome.FOREST_GROVE
+            lower.contains("ember") || lower.contains("wyrm") || lower.contains("crucible") || lower.contains("magma") ->
+                DungeonBiome.EMBER_CRUCIBLE
+            lower.contains("frost") || lower.contains("ice") || lower.contains("glacial") ->
+                DungeonBiome.FROST_CAVERN
+            lower.contains("mirror") || lower.contains("refract") ->
+                DungeonBiome.MIRROR_LABYRINTH
+            lower.contains("amber") || lower.contains("clockwork") || lower.contains("reliquary") ->
+                DungeonBiome.AMBER_CLOCKWORK
+            lower.contains("spire") || lower.contains("eclipse") || lower.contains("starfall") || lower.contains("astral") ->
+                DungeonBiome.ASTRAL_SPIRE
+            else -> DungeonBiome.STONE_CATACOMBS
+        }
+    }
+
+    data class ShrineClueSpot(
+        val index: Int,
+        val label: String,
+        val hasClue: Boolean,
+        val discoveryText: String
+    )
+
+    fun buildShrineClueSpots(
+        roomId: String,
+        floorNumber: Int,
+        biome: DungeonBiome
+    ): List<ShrineClueSpot> {
+        val labels = when (biome) {
+            DungeonBiome.FOREST_GROVE -> listOf("Hollow Oak", "Moss Basin", "Dew Lantern", "Fern Arch", "Root Shrine")
+            DungeonBiome.FROST_CAVERN -> listOf("Ice Pillar", "Glacial Shelf", "Frost Urn", "Crystal Prism", "Snowy Niche")
+            DungeonBiome.EMBER_CRUCIBLE -> listOf("Obsidian Forge", "Cinder Urn", "Magma Arch", "Basalt Altar", "Ember Brazier")
+            DungeonBiome.MIRROR_LABYRINTH -> listOf("Prism Mirror", "Silver Pedestal", "Crystal Alcove", "Refracted Plinth", "Glass Mosaic")
+            DungeonBiome.AMBER_CLOCKWORK -> listOf("Brass Gear", "Amber Plinth", "Pendulum Niche", "Clockwork Vault", "Riveted Urn")
+            DungeonBiome.ASTRAL_SPIRE -> listOf("Star Altar", "Eclipse Sundial", "Void Alcove", "Comet Monolith", "Astral Basin")
+            DungeonBiome.STONE_CATACOMBS -> listOf("Carved Pillar", "Dusty Urn", "Lantern Niche", "Stone Pedestal", "Cracked Mosaic")
+        }
+        val clueLore = listOf(
+            "An etched directional glyph pulses faintly.",
+            "Silver ink traces a hidden seal toward the Apex Gate.",
+            "Resonant runes chime in answer to your guild crest!"
+        )
+        val decoyLore = listOf(
+            "Only quiet dust & old echoes rest here.",
+            "Nothing etched inside—the runes must be elsewhere."
+        )
+        val rng = Random(roomId.hashCode().toLong() * 131L + floorNumber.toLong() * 17L)
+        val clueFlags = listOf(true, true, true, false, false).shuffled(rng)
+        var clueIdx = 0
+        var decoyIdx = 0
+        return labels.mapIndexed { idx, label ->
+            val hasClue = clueFlags[idx]
+            val text = if (hasClue) clueLore[clueIdx++] else decoyLore[decoyIdx++]
+            ShrineClueSpot(
+                index = idx,
+                label = label,
+                hasClue = hasClue,
+                discoveryText = text
+            )
+        }
+    }
+
     private val themes = listOf(
         "Vault of Shifting Amber",
         "Moonwell Mirror Labyrinth",

@@ -3,6 +3,7 @@ package com.example.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -10,6 +11,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -35,21 +38,20 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Backpack
 import androidx.compose.material.icons.rounded.Book
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Explore
-import androidx.compose.material.icons.rounded.Key
-import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.LocalDrink
-import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.QuestionMark
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Spa
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.ZoomIn
+import androidx.compose.material.icons.rounded.ZoomOut
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -64,29 +66,31 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.model.GuildQuestTemplate
+import com.example.model.HiddenObjectCatalog
 import com.example.ui.theme.AetherCyan
 import com.example.ui.theme.AmethystArcane
 import com.example.ui.theme.EmberCoral
@@ -97,6 +101,7 @@ import com.example.ui.theme.ObsidianOutline
 import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.ObsidianSurfaceHigh
 import kotlinx.coroutines.delay
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 private data class MatchCardModel(
@@ -343,59 +348,84 @@ fun MatchingItemsMiniGameDialog(
     }
 }
 
-private data class HiddenTargetItem(
-    val id: String,
-    val label: String,
-    val icon: ImageVector,
-    val tint: Color,
-    val xFraction: Float,
-    val yFraction: Float
-)
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HiddenObjectsMiniGameDialog(
     quest: GuildQuestTemplate,
     heroLevel: Int = 1,
     isMusicMuted: Boolean = false,
+    animationsEnabled: Boolean = true,
+    lowGraphicsMode: Boolean = false,
     onToggleMusicMute: () -> Unit = {},
     onDismiss: () -> Unit,
     onCompleteQuest: (bonusGold: Long, bonusAp: Long) -> Unit
 ) {
     BackHandler(onBack = onDismiss)
 
-    val isHarbor = quest.sceneTheme.contains("Harbor", ignoreCase = true)
-    val targets = remember(quest.id, isHarbor) {
-        if (isHarbor) {
-            listOf(
-                HiddenTargetItem("h_map", "Smuggler Map", Icons.Rounded.Map, Color(0xFFE3C88B), 0.16f, 0.72f),
-                HiddenTargetItem("h_key", "Dock Key", Icons.Rounded.Key, Color(0xFFD6B96D), 0.48f, 0.80f),
-                HiddenTargetItem("h_lantern", "Tide Lantern", Icons.Rounded.Lightbulb, Color(0xFF7ED8E8), 0.80f, 0.28f),
-                HiddenTargetItem("h_crate", "Cache Satchel", Icons.Rounded.Backpack, Color(0xFFB58969), 0.68f, 0.64f),
-                HiddenTargetItem("h_crest", "Cipher Seal", Icons.Rounded.Shield, Color(0xFFB59CF2), 0.28f, 0.40f)
-            )
-        } else {
-            listOf(
-                HiddenTargetItem("p_key", "Golden Key", Icons.Rounded.Key, Color(0xFFD4B56A), 0.18f, 0.66f),
-                HiddenTargetItem("p_vial", "Dew Vial", Icons.Rounded.LocalDrink, Color(0xFF75D6C9), 0.47f, 0.56f),
-                HiddenTargetItem("p_seal", "Guild Seal", Icons.Rounded.Verified, Color(0xFFE0A95B), 0.82f, 0.36f),
-                HiddenTargetItem("p_shard", "Star Shard", Icons.Rounded.AutoAwesome, Color(0xFF9BE4F5), 0.32f, 0.27f),
-                HiddenTargetItem("p_ledger", "Ledger", Icons.Rounded.Book, Color(0xFFC59678), 0.74f, 0.75f)
-            )
-        }
+    val board = remember(quest.id, quest.sceneTheme, heroLevel) {
+        HiddenObjectCatalog.buildBoard(
+            questId = quest.id,
+            sceneTheme = quest.sceneTheme,
+            heroLevel = heroLevel
+        )
     }
 
     var foundIds by remember(quest.id) { mutableStateOf<Set<String>>(emptySet()) }
     var hintedId by remember(quest.id) { mutableStateOf<String?>(null) }
     var hintsUsed by remember(quest.id) { mutableIntStateOf(0) }
+    var focusRemaining by remember(quest.id) { mutableIntStateOf(board.maxFocus) }
+    var focusBroken by remember(quest.id) { mutableStateOf(false) }
+    var recoveringFocus by remember(quest.id) { mutableStateOf(false) }
+    var feedbackMessage by remember(quest.id) {
+        mutableStateOf("Inspect the scene carefully. Watch out for ${board.decoys.size} decoy props!")
+    }
+    var missedTapPoint by remember(quest.id) { mutableStateOf<Offset?>(null) }
+    var missedTapTick by remember(quest.id) { mutableIntStateOf(0) }
+    var spyglassZoomed by remember(quest.id) { mutableStateOf(false) }
+    var panX by remember(quest.id) { mutableFloatStateOf(0f) }
+    var panY by remember(quest.id) { mutableFloatStateOf(0f) }
 
-    val allFound = foundIds.size >= targets.size
-    val pulse by rememberInfiniteTransition(label = "hintPulse").animateFloat(
-        initialValue = 0.45f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse),
-        label = "hintAlpha"
+    val allFound = foundIds.size >= board.targets.size
+    val pulse = if (animationsEnabled && !lowGraphicsMode) {
+        rememberInfiniteTransition(label = "hintPulse").animateFloat(
+            initialValue = 0.45f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse),
+            label = "hintAlpha"
+        ).value
+    } else {
+        0.92f
+    }
+
+    val targetZoom = if (spyglassZoomed) 1.85f else 1.0f
+    val activeZoom by animateFloatAsState(
+        targetValue = targetZoom,
+        animationSpec = tween(durationMillis = if (animationsEnabled && !lowGraphicsMode) 220 else 0),
+        label = "spyglassZoom"
     )
+
+    LaunchedEffect(spyglassZoomed) {
+        if (!spyglassZoomed) {
+            panX = 0f
+            panY = 0f
+        }
+    }
+
+    LaunchedEffect(missedTapTick) {
+        if (missedTapTick > 0) {
+            delay(750L)
+            missedTapPoint = null
+        }
+    }
+
+    LaunchedEffect(recoveringFocus) {
+        if (recoveringFocus) {
+            delay(2500L)
+            focusRemaining = board.maxFocus
+            recoveringFocus = false
+            feedbackMessage = "Focus restored! Scan the scene slowly to avoid decoys."
+        }
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -406,8 +436,8 @@ fun HiddenObjectsMiniGameDialog(
             border = BorderStroke(1.5.dp, AetherCyan),
             shape = RoundedCornerShape(22.dp),
             modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .widthIn(max = 520.dp)
+                .fillMaxWidth(0.95f)
+                .widthIn(max = 560.dp)
         ) {
             Column(
                 modifier = Modifier
@@ -423,7 +453,7 @@ fun HiddenObjectsMiniGameDialog(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(quest.title, style = MaterialTheme.typography.titleMedium, color = GuildGold)
                         Text(
-                            text = "${quest.sceneTheme} • Found ${foundIds.size}/${targets.size} (Lv.$heroLevel)",
+                            text = "${board.sceneTitle} • Found ${foundIds.size}/${board.targets.size} • Lv.$heroLevel",
                             style = MaterialTheme.typography.labelSmall,
                             color = AetherCyan
                         )
@@ -442,124 +472,294 @@ fun HiddenObjectsMiniGameDialog(
                     }
                 }
 
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                // Focus Meter & Spyglass Magnifier Controls
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    targets.forEach { item ->
-                        val found = foundIds.contains(item.id)
-                        Surface(
-                            color = if (found) EmeraldSage.copy(alpha = 0.2f) else ObsidianBg,
-                            border = BorderStroke(1.dp, if (found) EmeraldSage else ObsidianOutline),
-                            shape = RoundedCornerShape(10.dp)
+                    Surface(
+                        color = ObsidianBg,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, if (recoveringFocus) EmberCoral else ObsidianOutline)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
+                            Text(
+                                text = if (recoveringFocus) "Re-focusing..." else "Focus:",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (recoveringFocus) EmberCoral else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            repeat(board.maxFocus) { idx ->
                                 Icon(
-                                    imageVector = if (found) Icons.Rounded.CheckCircle else Icons.Rounded.Search,
+                                    imageVector = Icons.Rounded.Favorite,
                                     contentDescription = null,
-                                    tint = if (found) EmeraldSage else GuildGold,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Text(
-                                    text = item.label,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (found) EmeraldSage else MaterialTheme.colorScheme.onSurface
+                                    tint = if (idx < focusRemaining) EmberCoral else ObsidianOutline,
+                                    modifier = Modifier.size(13.dp)
                                 )
                             }
                         }
                     }
+
+                    OutlinedButton(
+                        onClick = { spyglassZoomed = !spyglassZoomed },
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("hidden_spyglass_toggle")
+                    ) {
+                        Icon(
+                            imageVector = if (spyglassZoomed) Icons.Rounded.ZoomOut else Icons.Rounded.ZoomIn,
+                            contentDescription = if (spyglassZoomed) "Reset zoom" else "Zoom in with spyglass",
+                            tint = AetherCyan,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (spyglassZoomed) "Reset 1.0x" else "Spyglass 1.85x", style = MaterialTheme.typography.labelSmall)
+                    }
                 }
 
-                // Illustrated Interactive Scene
+                // Status / Clue Discovery Feedback Strip
+                Surface(
+                    color = ObsidianSurfaceHigh,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, if (recoveringFocus) EmberCoral else ObsidianOutline),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = feedbackMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (recoveringFocus) EmberCoral else GuildGold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                    )
+                }
+
+                // Detailed Multi-Layered Interactive Scene with Spyglass Pan & Zoom
                 BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(250.dp)
+                        .height(336.dp)
                         .clip(RoundedCornerShape(16.dp))
                         .background(ObsidianBg)
                 ) {
                     val density = LocalDensity.current
                     val widthPx = with(density) { maxWidth.toPx() }
                     val heightPx = with(density) { maxHeight.toPx() }
+                    val maxPanX = (widthPx * (activeZoom - 1f) / 2f).coerceAtLeast(0f)
+                    val maxPanY = (heightPx * (activeZoom - 1f) / 2f).coerceAtLeast(0f)
 
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        val w = size.width
-                        val h = size.height
-                        drawRect(
-                            brush = Brush.verticalGradient(
-                                if (isHarbor) listOf(Color(0xFF0E172E), Color(0xFF1A2945), Color(0xFF111C2C))
-                                else listOf(Color(0xFF18223C), Color(0xFF283454), Color(0xFF1E2233))
-                            )
-                        )
-                        drawCircle(
-                            color = GuildGold.copy(alpha = 0.28f),
-                            radius = w * 0.08f,
-                            center = Offset(w * 0.85f, h * 0.16f)
-                        )
-                        drawRoundRect(
-                            color = Color(0xFF202840),
-                            topLeft = Offset(w * 0.05f, h * 0.22f),
-                            size = Size(w * 0.28f, h * 0.36f),
-                            cornerRadius = CornerRadius(12f, 12f)
-                        )
-                        drawRoundRect(
-                            color = Color(0xFF26304B),
-                            topLeft = Offset(w * 0.64f, h * 0.18f),
-                            size = Size(w * 0.30f, h * 0.42f),
-                            cornerRadius = CornerRadius(12f, 12f)
-                        )
-                        drawRoundRect(
-                            color = if (isHarbor) Color(0xFF332924) else Color(0xFF472C2C),
-                            topLeft = Offset(w * 0.10f, h * 0.56f),
-                            size = Size(w * 0.80f, h * 0.36f),
-                            cornerRadius = CornerRadius(14f, 14f)
-                        )
-                        drawCircle(
-                            color = AetherCyan.copy(alpha = if (isHarbor) 0.22f else 0.18f),
-                            radius = w * 0.13f,
-                            center = Offset(w * 0.48f, h * 0.66f)
-                        )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .pointerInput(spyglassZoomed, activeZoom, maxPanX, maxPanY) {
+                                if (spyglassZoomed) {
+                                    detectDragGestures { change, dragAmount ->
+                                        change.consume()
+                                        panX = (panX + dragAmount.x).coerceIn(-maxPanX, maxPanX)
+                                        panY = (panY + dragAmount.y).coerceIn(-maxPanY, maxPanY)
+                                    }
+                                }
+                            }
+                            .graphicsLayer {
+                                scaleX = activeZoom
+                                scaleY = activeZoom
+                                translationX = panX
+                                translationY = panY
+                            }
+                    ) {
+                        Canvas(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .pointerInput(board, foundIds, recoveringFocus, allFound, focusRemaining) {
+                                    detectTapGestures { offset ->
+                                        if (allFound || recoveringFocus) return@detectTapGestures
+                                        val tx = (offset.x / size.width).coerceIn(0f, 1f)
+                                        val ty = (offset.y / size.height).coerceIn(0f, 1f)
+                                        missedTapPoint = Offset(tx, ty)
+                                        missedTapTick += 1
+
+                                        val hitDecoy = board.decoys.minByOrNull { decoy ->
+                                            hypot((tx - decoy.xFraction).toDouble(), (ty - decoy.yFraction).toDouble())
+                                        }?.takeIf { decoy ->
+                                            hypot((tx - decoy.xFraction).toDouble(), (ty - decoy.yFraction).toDouble()) <= 0.068
+                                        }
+
+                                        val nextFocus = (focusRemaining - 1).coerceAtLeast(0)
+                                        focusRemaining = nextFocus
+                                        if (nextFocus == 0) {
+                                            focusBroken = true
+                                            recoveringFocus = true
+                                            feedbackMessage = "Out of Focus! Too many false taps — catching breath..."
+                                        } else if (hitDecoy != null) {
+                                            feedbackMessage = "Decoy: ${hitDecoy.label} — not on your manifest! (-1 Focus)"
+                                        } else {
+                                            feedbackMessage = "Nothing hidden in that spot (-1 Focus). Try Spyglass zoom!"
+                                        }
+                                    }
+                                }
+                        ) {
+                            drawHiddenSceneBackdrop(board.theme, lowGraphicsMode)
+
+                            // Camouflaged environmental decoy props
+                            val relicRadiusPx = 11.5.dp.toPx()
+                            board.decoys.forEach { decoy ->
+                                drawRelicShape(
+                                    shape = decoy.shape,
+                                    center = Offset(size.width * decoy.xFraction, size.height * decoy.yFraction),
+                                    radiusPx = relicRadiusPx * decoy.scale,
+                                    color = Color(decoy.camoColorHex),
+                                    rotationDeg = decoy.rotationDeg,
+                                    alpha = 0.66f,
+                                    isFound = false
+                                )
+                            }
+
+                            drawHiddenSceneForeground(board.theme, lowGraphicsMode)
+
+                            missedTapPoint?.let { miss ->
+                                val mx = size.width * miss.x
+                                val my = size.height * miss.y
+                                drawCircle(
+                                    color = EmberCoral.copy(alpha = 0.72f),
+                                    radius = 16.dp.toPx(),
+                                    center = Offset(mx, my),
+                                    style = Stroke(width = 2.2.dp.toPx())
+                                )
+                            }
+                        }
+
+                        // Target objects rendered with blended silhouettes inside accessible 48.dp touch targets
+                        board.targets.forEach { item ->
+                            val found = foundIds.contains(item.id)
+                            val isHinted = hintedId == item.id && !found
+                            val targetSizePx = with(density) { 48.dp.toPx() }
+                            val offsetX = ((widthPx * item.xFraction) - targetSizePx / 2f)
+                                .roundToInt()
+                                .coerceIn(0, (widthPx - targetSizePx).roundToInt().coerceAtLeast(0))
+                            val offsetY = ((heightPx * item.yFraction) - targetSizePx / 2f)
+                                .roundToInt()
+                                .coerceIn(0, (heightPx - targetSizePx).roundToInt().coerceAtLeast(0))
+
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .offset { IntOffset(offsetX, offsetY) }
+                                    .minimumInteractiveComponentSize()
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        when {
+                                            found -> EmeraldSage.copy(alpha = 0.24f)
+                                            isHinted -> GuildGold.copy(alpha = 0.24f * pulse)
+                                            else -> Color.Transparent
+                                        }
+                                    )
+                                    .clickable(enabled = !found && !recoveringFocus) {
+                                        foundIds = foundIds + item.id
+                                        if (hintedId == item.id) hintedId = null
+                                        feedbackMessage = "Recovered ${item.label}! (${foundIds.size}/${board.targets.size})"
+                                    }
+                                    .testTag("hidden_item_${item.id}")
+                            ) {
+                                Canvas(modifier = Modifier.size(30.dp)) {
+                                    if (isHinted) {
+                                        drawCircle(
+                                            color = GuildGold.copy(alpha = 0.85f * pulse),
+                                            radius = size.minDimension * 0.48f,
+                                            style = Stroke(width = 2.dp.toPx())
+                                        )
+                                    }
+                                    if (found) {
+                                        drawCircle(
+                                            color = EmeraldSage,
+                                            radius = size.minDimension * 0.48f,
+                                            style = Stroke(width = 2.dp.toPx())
+                                        )
+                                    }
+                                    drawRelicShape(
+                                        shape = item.shape,
+                                        center = Offset(size.width / 2f, size.height / 2f),
+                                        radiusPx = 11.5.dp.toPx() * item.scale,
+                                        color = if (found) EmeraldSage else Color(item.camoColorHex),
+                                        rotationDeg = item.rotationDeg,
+                                        alpha = if (found) 1f else if (isHinted) pulse else 0.72f,
+                                        isFound = found
+                                    )
+                                }
+                            }
+                        }
                     }
 
-                    targets.forEach { item ->
-                        val found = foundIds.contains(item.id)
-                        val isHinted = hintedId == item.id && !found
-                        val targetSizePx = with(density) { 48.dp.toPx() }
-                        val offsetX = ((widthPx * item.xFraction) - targetSizePx / 2f).roundToInt().coerceIn(0, (widthPx - targetSizePx).roundToInt().coerceAtLeast(0))
-                        val offsetY = ((heightPx * item.yFraction) - targetSizePx / 2f).roundToInt().coerceIn(0, (heightPx - targetSizePx).roundToInt().coerceAtLeast(0))
-
-                        Box(
-                            contentAlignment = Alignment.Center,
+                    if (spyglassZoomed) {
+                        Surface(
+                            color = ObsidianBg.copy(alpha = 0.84f),
+                            shape = RoundedCornerShape(8.dp),
                             modifier = Modifier
-                                .offset { IntOffset(offsetX, offsetY) }
-                                .minimumInteractiveComponentSize()
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    when {
-                                        found -> EmeraldSage.copy(alpha = 0.28f)
-                                        isHinted -> GuildGold.copy(alpha = 0.30f * pulse)
-                                        else -> Color.Transparent
-                                    }
-                                )
-                                .clickable(enabled = !found) {
-                                    foundIds = foundIds + item.id
-                                    if (hintedId == item.id) hintedId = null
-                                }
-                                .testTag("hidden_item_${item.id}")
+                                .align(Alignment.TopStart)
+                                .padding(8.dp)
                         ) {
-                            Icon(
-                                imageVector = item.icon,
-                                contentDescription = item.label,
-                                tint = if (found) EmeraldSage else item.tint,
-                                modifier = Modifier
-                                    .size(if (found) 26.dp else 22.dp)
-                                    .alpha(if (found) 1f else if (isHinted) pulse else 0.72f)
+                            Text(
+                                text = "Drag to pan • 1.85x Spyglass",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = AetherCyan,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                             )
+                        }
+                    }
+                }
+
+                // Detailed Clue Checklist with Silhouette Previews
+                Text(
+                    text = "Investigation Manifest (${foundIds.size}/${board.targets.size})",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = GuildGold
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    board.targets.forEach { item ->
+                        val found = foundIds.contains(item.id)
+                        Surface(
+                            color = if (found) EmeraldSage.copy(alpha = 0.18f) else ObsidianBg,
+                            border = BorderStroke(1.dp, if (found) EmeraldSage else ObsidianOutline),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Canvas(modifier = Modifier.size(18.dp)) {
+                                    drawRelicShape(
+                                        shape = item.shape,
+                                        center = Offset(size.width / 2f, size.height / 2f),
+                                        radiusPx = size.minDimension * 0.44f,
+                                        color = if (found) EmeraldSage else Color(item.camoColorHex),
+                                        rotationDeg = 0f,
+                                        alpha = 1f,
+                                        isFound = found
+                                    )
+                                }
+                                Column {
+                                    Text(
+                                        text = item.label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        textDecoration = if (found) TextDecoration.LineThrough else TextDecoration.None,
+                                        color = if (found) EmeraldSage else MaterialTheme.colorScheme.onSurface
+                                    )
+                                    if (!found) {
+                                        Text(
+                                            text = item.clueText,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -567,23 +767,26 @@ fun HiddenObjectsMiniGameDialog(
                 if (!allFound) {
                     OutlinedButton(
                         onClick = {
-                            val nextUnfound = targets.firstOrNull { !foundIds.contains(it.id) }
-                            if (nextUnfound != null && hintedId != nextUnfound.id) {
+                            val nextUnfound = board.targets.firstOrNull { !foundIds.contains(it.id) }
+                            if (nextUnfound != null) {
                                 hintedId = nextUnfound.id
                                 hintsUsed += 1
+                                feedbackMessage = "Lantern Hint (${nextUnfound.zoneLabel}): ${nextUnfound.label} — ${nextUnfound.clueText}"
                             }
                         },
                         modifier = Modifier
                             .fillMaxWidth()
+                            .height(48.dp)
                             .testTag("hidden_hint_button")
                     ) {
                         Icon(Icons.Rounded.Visibility, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Use Lantern Hint (pulses an unfound relic)")
+                        Text("Use Lantern Hint (reveals zone & ring, forfeits bonus)")
                     }
                 } else {
-                    val bonusGold = if (hintsUsed == 0) 20L else 0L
-                    val bonusAp = if (hintsUsed == 0) 8L else 0L
+                    val eagleEyeEarned = hintsUsed == 0 && !focusBroken
+                    val bonusGold = if (eagleEyeEarned) board.eagleEyeBonusGold else 0L
+                    val bonusAp = if (eagleEyeEarned) board.eagleEyeBonusAp else 0L
                     Surface(
                         color = ObsidianSurfaceHigh,
                         shape = RoundedCornerShape(12.dp),
@@ -591,7 +794,7 @@ fun HiddenObjectsMiniGameDialog(
                     ) {
                         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
-                                text = if (hintsUsed == 0) "Eagle-Eyed Detective! Bonus Spoils Earned!" else "All Lost Objects Recovered!",
+                                text = if (eagleEyeEarned) "Eagle-Eyed Detective! Zero Hints & Unbroken Focus!" else "All ${board.targets.size} Relics Recovered!",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = EmeraldSage
                             )

@@ -24,12 +24,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.Castle
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Park
 import androidx.compose.material.icons.rounded.Pets
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Whatshot
 import androidx.compose.material3.Button
@@ -45,6 +51,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -58,6 +68,7 @@ import com.example.R
 import com.example.audio.SoundEffectKind
 import com.example.data.EndgameProgressionState
 import com.example.model.BattleLootCatalog
+import com.example.model.DungeonBiome
 import com.example.model.DungeonFloorModifier
 import com.example.model.DungeonPuzzle
 import com.example.model.DungeonRoom
@@ -67,8 +78,23 @@ import com.example.model.GameWorldCatalog
 import com.example.model.GuildQuestCatalog
 import com.example.model.HeroProfile
 import com.example.model.HiddenDungeonTemplate
+import com.example.model.MysteryDungeonGenerator
 import com.example.model.PuzzleKind
 import com.example.model.QuestDungeonTemplate
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import com.example.ui.components.DismissibleHintBanner
+import com.example.ui.components.GameHintIds
 import com.example.ui.theme.AetherCyan
 import com.example.ui.theme.AmethystArcane
 import com.example.ui.theme.EmberCoral
@@ -88,6 +114,10 @@ fun MysteryDungeonScreen(
     flavorLoadingRoomIds: Set<String> = emptySet(),
     isMusicMuted: Boolean = false,
     endgameState: EndgameProgressionState = EndgameProgressionState(),
+    showDungeonHint: Boolean = true,
+    animationsEnabled: Boolean = true,
+    lowGraphicsMode: Boolean = false,
+    onDismissDungeonHint: () -> Unit = {},
     onToggleMusicMute: () -> Unit = {},
     onEnterNewDungeon: () -> Unit,
     onEnterEndlessSpire: (startFresh: Boolean) -> Unit = {},
@@ -171,6 +201,21 @@ fun MysteryDungeonScreen(
                     )
                 }
             }
+        }
+
+        item {
+            DismissibleHintBanner(
+                hintId = GameHintIds.DUNGEON_EXPLORE,
+                text = if (dungeon == null) {
+                    "Pick an expedition below—Endless Spire tests how far you climb on one HP bar, while Secret Sanctums unlock from battle drops."
+                } else {
+                    "Tap any glowing cyan chamber connected by a stone corridor to move, solve mechanisms, open chests, or engage foes."
+                },
+                visible = showDungeonHint,
+                animationsEnabled = animationsEnabled,
+                accentColor = AetherCyan,
+                onDismiss = { onDismissDungeonHint() }
+            )
         }
 
         if (dungeon == null) {
@@ -438,22 +483,48 @@ fun MysteryDungeonScreen(
                         modifier = Modifier.padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
+                        val biome = dungeon.biome()
+                        val biomeIcon = when (biome) {
+                            DungeonBiome.FOREST_GROVE -> Icons.Rounded.Park
+                            DungeonBiome.AMBER_CLOCKWORK -> Icons.Rounded.Build
+                            DungeonBiome.MIRROR_LABYRINTH -> Icons.Rounded.Diamond
+                            DungeonBiome.FROST_CAVERN -> Icons.Rounded.AcUnit
+                            DungeonBiome.EMBER_CRUCIBLE -> Icons.Rounded.Whatshot
+                            DungeonBiome.ASTRAL_SPIRE -> Icons.Rounded.AutoAwesome
+                            DungeonBiome.STONE_CATACOMBS -> Icons.Rounded.Castle
+                        }
+                        val biomeAccent = when (biome) {
+                            DungeonBiome.FOREST_GROVE -> EmeraldSage
+                            DungeonBiome.AMBER_CLOCKWORK -> GuildGold
+                            DungeonBiome.MIRROR_LABYRINTH -> AetherCyan
+                            DungeonBiome.FROST_CAVERN -> Color(0xFF8BE9FD)
+                            DungeonBiome.EMBER_CRUCIBLE -> EmberCoral
+                            DungeonBiome.ASTRAL_SPIRE -> AmethystArcane
+                            DungeonBiome.STONE_CATACOMBS -> AetherCyan
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("Sanctum Map", style = MaterialTheme.typography.titleSmall, color = AetherCyan)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.weight(1f).testTag("dungeon_biome_badge")
+                            ) {
+                                Icon(biomeIcon, contentDescription = biome.displayName, tint = biomeAccent, modifier = Modifier.size(18.dp))
+                                Text("${biome.displayName} Map", style = MaterialTheme.typography.titleSmall, color = biomeAccent)
+                            }
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 OutlinedButton(
                                     onClick = onReturnToHub,
-                                    modifier = Modifier.testTag("dungeon_gate_hub_button")
+                                    modifier = Modifier.heightIn(min = 48.dp).testTag("dungeon_gate_hub_button")
                                 ) {
                                     Text("Gate Hub", style = MaterialTheme.typography.labelSmall)
                                 }
                                 OutlinedButton(
                                     onClick = { if (dungeon.isEndlessSpire) onEnterEndlessSpire(true) else onEnterNewDungeon() },
-                                    modifier = Modifier.testTag("regenerate_dungeon_button")
+                                    modifier = Modifier.heightIn(min = 48.dp).testTag("regenerate_dungeon_button")
                                 ) {
                                     Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
                                     Spacer(Modifier.width(4.dp))
@@ -491,62 +562,12 @@ fun MysteryDungeonScreen(
                             }
                         }
 
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            for (r in 0 until dungeon.gridSize) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    for (c in 0 until dungeon.gridSize) {
-                                        val room = dungeon.rooms["r_${r}_${c}"]!!
-                                        val isCurrent = room.id == currentRoom.id
-                                        val isReachable = currentRoom.connectedTo.contains(room.id)
-                                        val symbol = when {
-                                            isCurrent -> "HERO"
-                                            !room.visited && !isReachable -> "?"
-                                            room.type == DungeonRoomType.BOSS_STAIRS -> "BOSS"
-                                            room.type == DungeonRoomType.PUZZLE_CHAMBER -> "PUZ"
-                                            room.type == DungeonRoomType.CLUE_SHRINE -> "CLUE"
-                                            room.type == DungeonRoomType.TREASURE -> "LOOT"
-                                            room.type == DungeonRoomType.CREATURE_DEN -> "BEAST"
-                                            room.type == DungeonRoomType.SKIRMISH -> "FOE"
-                                            else -> "START"
-                                        }
-                                        Surface(
-                                            color = when {
-                                                isCurrent -> GuildGold
-                                                room.cleared -> ObsidianSurfaceHigh
-                                                isReachable -> AetherCyan.copy(alpha = 0.22f)
-                                                else -> ObsidianBg
-                                            },
-                                            border = BorderStroke(
-                                                width = if (isReachable || isCurrent) 1.5.dp else 1.dp,
-                                                color = when {
-                                                    isCurrent -> GuildGold
-                                                    isReachable -> AetherCyan
-                                                    room.cleared -> EmeraldSage.copy(alpha = 0.5f)
-                                                    else -> ObsidianOutline
-                                                }
-                                            ),
-                                            shape = RoundedCornerShape(10.dp),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .aspectRatio(1.35f)
-                                                .clickable(enabled = isReachable) { onMoveToRoom(room.id) }
-                                                .testTag("dungeon_cell_${r}_${c}")
-                                        ) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Text(
-                                                    text = symbol,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = if (isCurrent) ObsidianBg else if (room.cleared) EmeraldSage else MaterialTheme.colorScheme.onSurface
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                        DungeonFloorplanMap(
+                            dungeon = dungeon,
+                            currentRoom = currentRoom,
+                            lowGraphicsMode = lowGraphicsMode || !animationsEnabled,
+                            onMoveToRoom = onMoveToRoom
+                        )
                     }
                 }
             }
@@ -620,15 +641,14 @@ fun MysteryDungeonScreen(
                             }
 
                             DungeonRoomType.CLUE_SHRINE -> {
-                                if (!currentRoom.cleared) {
-                                    Button(
-                                        onClick = { onClearShrine(currentRoom.id) },
-                                        colors = ButtonDefaults.buttonColors(containerColor = AetherCyan, contentColor = ObsidianBg),
-                                        modifier = Modifier.fillMaxWidth().testTag("claim_shrine_button")
-                                    ) {
-                                        Text("Record Shrine Clue (+12 AP)")
-                                    }
-                                }
+                                ShrineClueSearchMiniGame(
+                                    room = currentRoom,
+                                    biome = dungeon.biome(),
+                                    floorNumber = dungeon.floorNumber,
+                                    lowGraphicsMode = lowGraphicsMode || !animationsEnabled,
+                                    onPlaySfx = onPlayPuzzleSfx,
+                                    onCompleted = { onClearShrine(currentRoom.id) }
+                                )
                             }
 
                             DungeonRoomType.TREASURE -> {
@@ -636,7 +656,7 @@ fun MysteryDungeonScreen(
                                     Button(
                                         onClick = { onClaimTreasure(currentRoom.id) },
                                         colors = ButtonDefaults.buttonColors(containerColor = GuildGold, contentColor = ObsidianBg),
-                                        modifier = Modifier.fillMaxWidth().testTag("open_treasure_button")
+                                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("open_treasure_button")
                                     ) {
                                         Text("Open Relic Vault (+65G, +2 Spheres)")
                                     }
@@ -655,7 +675,7 @@ fun MysteryDungeonScreen(
                                         onClick = { onBondWildCreature(currentRoom.id) },
                                         enabled = !aiBusy,
                                         colors = ButtonDefaults.buttonColors(containerColor = EmeraldSage, contentColor = ObsidianBg),
-                                        modifier = Modifier.fillMaxWidth().testTag("bond_wild_creature_button")
+                                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("bond_wild_creature_button")
                                     ) {
                                         Icon(Icons.Rounded.Pets, contentDescription = null, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.width(8.dp))
@@ -935,6 +955,824 @@ private fun HandDesignedPuzzlePanel(
 
             if (puzzle.solved) {
                 Text("Mechanism Unlocked! (+55G, +20 AP, +1 Mana Sphere)", style = MaterialTheme.typography.labelLarge, color = EmeraldSage)
+            }
+        }
+    }
+}
+
+private data class BiomeFloorPalette(
+    val bedrock: Color,
+    val corridorTrim: Color,
+    val corridorLit: Color,
+    val corridorDim: Color,
+    val wallVisited: Color,
+    val wallUnexplored: Color,
+    val floorRevealed: Color,
+    val floorFog: Color,
+    val floorAccent: Color,
+    val accentColor: Color,
+    val cornerDp: Float,
+    val corridorWidthDp: Float
+)
+
+private fun paletteForBiome(biome: DungeonBiome): BiomeFloorPalette = when (biome) {
+    DungeonBiome.FOREST_GROVE -> BiomeFloorPalette(
+        bedrock = Color(0xFF0A140E),
+        corridorTrim = Color(0xFF3E3122),      // Timber root border
+        corridorLit = Color(0xFF6B5335),       // Wooden plank / mossy trail
+        corridorDim = Color(0xFF1F2B20),
+        wallVisited = Color(0xFF2E5C3E),       // Leafy canopy hedge
+        wallUnexplored = Color(0xFF1B3323),
+        floorRevealed = Color(0xFF15261B),     // Mossy forest clearing
+        floorFog = Color(0xFF0E1A12),
+        floorAccent = Color(0xFF376E4A),
+        accentColor = EmeraldSage,
+        cornerDp = 15f,
+        corridorWidthDp = 10f
+    )
+    DungeonBiome.FROST_CAVERN -> BiomeFloorPalette(
+        bedrock = Color(0xFF08121B),
+        corridorTrim = Color(0xFF2B4F6E),
+        corridorLit = Color(0xFF538BB3),
+        corridorDim = Color(0xFF162838),
+        wallVisited = Color(0xFF47789E),
+        wallUnexplored = Color(0xFF1E374D),
+        floorRevealed = Color(0xFF102436),
+        floorFog = Color(0xFF0C1824),
+        floorAccent = Color(0xFF6ED8FA),
+        accentColor = Color(0xFF8BE9FD),
+        cornerDp = 4f,
+        corridorWidthDp = 8f
+    )
+    DungeonBiome.EMBER_CRUCIBLE -> BiomeFloorPalette(
+        bedrock = Color(0xFF170B0B),
+        corridorTrim = Color(0xFF4E231C),
+        corridorLit = Color(0xFF8F3822),
+        corridorDim = Color(0xFF2A1412),
+        wallVisited = Color(0xFF6E352A),
+        wallUnexplored = Color(0xFF361A16),
+        floorRevealed = Color(0xFF241313),
+        floorFog = Color(0xFF160B0B),
+        floorAccent = EmberCoral,
+        accentColor = EmberCoral,
+        cornerDp = 5f,
+        corridorWidthDp = 9f
+    )
+    DungeonBiome.MIRROR_LABYRINTH -> BiomeFloorPalette(
+        bedrock = Color(0xFF090D1C),
+        corridorTrim = Color(0xFF2B4268),
+        corridorLit = Color(0xFF4376A3),
+        corridorDim = Color(0xFF172238),
+        wallVisited = Color(0xFF426A9C),
+        wallUnexplored = Color(0xFF21314F),
+        floorRevealed = Color(0xFF121C30),
+        floorFog = Color(0xFF0C1120),
+        floorAccent = AetherCyan,
+        accentColor = AetherCyan,
+        cornerDp = 2f,
+        corridorWidthDp = 7f
+    )
+    DungeonBiome.AMBER_CLOCKWORK -> BiomeFloorPalette(
+        bedrock = Color(0xFF15100A),
+        corridorTrim = Color(0xFF5A4322),
+        corridorLit = Color(0xFF8A6732),
+        corridorDim = Color(0xFF2B2114),
+        wallVisited = Color(0xFF7D5D2E),
+        wallUnexplored = Color(0xFF3E2F1A),
+        floorRevealed = Color(0xFF241C12),
+        floorFog = Color(0xFF16110B),
+        floorAccent = GuildGold,
+        accentColor = GuildGold,
+        cornerDp = 8f,
+        corridorWidthDp = 9f
+    )
+    DungeonBiome.ASTRAL_SPIRE -> BiomeFloorPalette(
+        bedrock = Color(0xFF100A1B),
+        corridorTrim = Color(0xFF482E6B),
+        corridorLit = Color(0xFF704BA6),
+        corridorDim = Color(0xFF221736),
+        wallVisited = Color(0xFF664499),
+        wallUnexplored = Color(0xFF31204C),
+        floorRevealed = Color(0xFF1D1330),
+        floorFog = Color(0xFF120C1F),
+        floorAccent = AmethystArcane,
+        accentColor = AmethystArcane,
+        cornerDp = 10f,
+        corridorWidthDp = 8f
+    )
+    DungeonBiome.STONE_CATACOMBS -> BiomeFloorPalette(
+        bedrock = Color(0xFF0E0D15),
+        corridorTrim = Color(0xFF3A364B),
+        corridorLit = Color(0xFF534E6A),
+        corridorDim = Color(0xFF232130),
+        wallVisited = Color(0xFF4F4A66),
+        wallUnexplored = Color(0xFF2B283A),
+        floorRevealed = Color(0xFF211F2E),
+        floorFog = Color(0xFF14131D),
+        floorAccent = Color(0xFF4D4866),
+        accentColor = AetherCyan,
+        cornerDp = 6f,
+        corridorWidthDp = 8f
+    )
+}
+
+@Composable
+private fun DungeonFloorplanMap(
+    dungeon: DungeonRunState,
+    currentRoom: DungeonRoom,
+    lowGraphicsMode: Boolean,
+    onMoveToRoom: (String) -> Unit
+) {
+    val biome = dungeon.biome()
+    val palette = paletteForBiome(biome)
+    val gridSize = dungeon.gridSize
+    val gapDp = 8.dp
+
+    Surface(
+        color = palette.bedrock,
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, palette.accentColor.copy(alpha = 0.45f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(10.dp)
+        ) {
+            val gapPx = with(androidx.compose.ui.platform.LocalDensity.current) { gapDp.toPx() }
+            val drawnEdges = mutableSetOf<String>()
+
+            // Background Canvas drawing biome-adapted walkways/bridges between connected areas
+            Canvas(modifier = Modifier.matchParentSize()) {
+                val cellW = (size.width - gapPx * (gridSize - 1)) / gridSize.toFloat()
+                val cellH = (size.height - gapPx * (gridSize - 1)) / gridSize.toFloat()
+
+                fun centerOf(r: Int, c: Int): Offset = Offset(
+                    x = c * (cellW + gapPx) + cellW / 2f,
+                    y = r * (cellH + gapPx) + cellH / 2f
+                )
+
+                for (r in 0 until gridSize) {
+                    for (c in 0 until gridSize) {
+                        val roomA = dungeon.rooms["r_${r}_${c}"] ?: continue
+                        val pA = centerOf(r, c)
+                        roomA.connectedTo.forEach { targetId ->
+                            val edgeKey = listOf(roomA.id, targetId).sorted().joinToString("-")
+                            if (drawnEdges.add(edgeKey)) {
+                                val roomB = dungeon.rooms[targetId] ?: return@forEach
+                                val pB = centerOf(roomB.row, roomB.col)
+                                val isCurrentEdge = roomA.id == currentRoom.id || roomB.id == currentRoom.id
+                                val isVisitedEdge = roomA.visited || roomB.visited
+
+                                val outerW = (palette.corridorWidthDp + 6f).dp.toPx()
+                                val innerW = palette.corridorWidthDp.dp.toPx()
+                                val capStyle = if (biome == DungeonBiome.FOREST_GROVE) StrokeCap.Round else StrokeCap.Butt
+
+                                // Outer border (root edge / mortar / brass flange)
+                                drawLine(
+                                    color = palette.corridorTrim,
+                                    start = pA,
+                                    end = pB,
+                                    strokeWidth = outerW,
+                                    cap = capStyle
+                                )
+                                // Inner walkway
+                                drawLine(
+                                    color = when {
+                                        isCurrentEdge -> palette.accentColor.copy(alpha = 0.62f)
+                                        isVisitedEdge -> palette.corridorLit
+                                        else -> palette.corridorDim
+                                    },
+                                    start = pA,
+                                    end = pB,
+                                    strokeWidth = innerW,
+                                    cap = capStyle
+                                )
+                                // Center path highlight (moss path / frost beam / lava vein / guild rail)
+                                if (!lowGraphicsMode && (isCurrentEdge || isVisitedEdge)) {
+                                    drawLine(
+                                        color = if (isCurrentEdge) palette.accentColor else palette.floorAccent.copy(alpha = 0.5f),
+                                        start = pA,
+                                        end = pB,
+                                        strokeWidth = 2.dp.toPx(),
+                                        cap = capStyle
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(gapDp)
+            ) {
+                for (r in 0 until gridSize) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(gapDp)
+                    ) {
+                        for (c in 0 until gridSize) {
+                            val room = dungeon.rooms["r_${r}_${c}"]!!
+                            val isCurrent = room.id == currentRoom.id
+                            val isReachable = currentRoom.connectedTo.contains(room.id)
+                            DungeonChamberTile(
+                                room = room,
+                                biome = biome,
+                                palette = palette,
+                                isCurrent = isCurrent,
+                                isReachable = isReachable,
+                                lowGraphicsMode = lowGraphicsMode,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .aspectRatio(1.12f)
+                                    .minimumInteractiveComponentSize()
+                                    .clickable(enabled = isReachable) { onMoveToRoom(room.id) }
+                                    .testTag("dungeon_cell_${r}_${c}")
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DungeonChamberTile(
+    room: DungeonRoom,
+    biome: DungeonBiome,
+    palette: BiomeFloorPalette,
+    isCurrent: Boolean,
+    isReachable: Boolean,
+    lowGraphicsMode: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val isRevealed = isCurrent || room.visited || isReachable
+    val symbol = when {
+        isCurrent -> "HERO"
+        !isRevealed -> "?"
+        biome == DungeonBiome.FOREST_GROVE -> when (room.type) {
+            DungeonRoomType.BOSS_STAIRS -> "ELDER"
+            DungeonRoomType.PUZZLE_CHAMBER -> "RUNES"
+            DungeonRoomType.CLUE_SHRINE -> "TREE"
+            DungeonRoomType.TREASURE -> "CACHE"
+            DungeonRoomType.CREATURE_DEN -> "DEN"
+            DungeonRoomType.SKIRMISH -> "AMBUSH"
+            DungeonRoomType.ENTRANCE -> "TRAIL"
+        }
+        else -> when (room.type) {
+            DungeonRoomType.BOSS_STAIRS -> "BOSS"
+            DungeonRoomType.PUZZLE_CHAMBER -> "PUZ"
+            DungeonRoomType.CLUE_SHRINE -> "CLUE"
+            DungeonRoomType.TREASURE -> "LOOT"
+            DungeonRoomType.CREATURE_DEN -> "BEAST"
+            DungeonRoomType.SKIRMISH -> "FOE"
+            DungeonRoomType.ENTRANCE -> "START"
+        }
+    }
+
+    val hasNorth = room.connectedTo.contains("r_${room.row - 1}_${room.col}")
+    val hasSouth = room.connectedTo.contains("r_${room.row + 1}_${room.col}")
+    val hasWest = room.connectedTo.contains("r_${room.row}_${room.col - 1}")
+    val hasEast = room.connectedTo.contains("r_${room.row}_${room.col + 1}")
+
+    val wallColor = when {
+        isCurrent -> GuildGold
+        isReachable -> palette.accentColor
+        room.cleared -> EmeraldSage.copy(alpha = 0.65f)
+        room.visited -> palette.wallVisited
+        else -> palette.wallUnexplored
+    }
+    val floorColor = when {
+        !isRevealed -> palette.floorFog
+        isCurrent -> palette.floorRevealed.copy(alpha = 0.98f)
+        isReachable -> palette.floorRevealed
+        room.cleared -> palette.floorRevealed
+        else -> palette.floorRevealed
+    }
+
+    Box(modifier = modifier) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val wallT = if (biome == DungeonBiome.FOREST_GROVE) 4.5.dp.toPx() else 4.dp.toPx()
+            val cornerR = palette.cornerDp.dp.toPx()
+
+            // Outer biome boundary (canopy hedge / stone wall / ice ridge / brass frame)
+            drawRoundRect(
+                color = wallColor,
+                topLeft = Offset.Zero,
+                size = Size(w, h),
+                cornerRadius = CornerRadius(cornerR, cornerR)
+            )
+            // Inner biome floor
+            drawRoundRect(
+                color = floorColor,
+                topLeft = Offset(wallT, wallT),
+                size = Size(w - wallT * 2f, h - wallT * 2f),
+                cornerRadius = CornerRadius((cornerR - 2f).coerceAtLeast(2f), (cornerR - 2f).coerceAtLeast(2f))
+            )
+
+            // Cut open architectural doorways / forest clearings on connected edges
+            val doorW = w * 0.36f
+            val doorH = h * 0.36f
+            val doorwayColor = if (isRevealed) floorColor else palette.corridorDim
+            if (hasNorth) {
+                drawRect(color = doorwayColor, topLeft = Offset((w - doorW) / 2f, 0f), size = Size(doorW, wallT + 2f))
+            }
+            if (hasSouth) {
+                drawRect(color = doorwayColor, topLeft = Offset((w - doorW) / 2f, h - wallT - 2f), size = Size(doorW, wallT + 2f))
+            }
+            if (hasWest) {
+                drawRect(color = doorwayColor, topLeft = Offset(0f, (h - doorH) / 2f), size = Size(wallT + 2f, doorH))
+            }
+            if (hasEast) {
+                drawRect(color = doorwayColor, topLeft = Offset(w - wallT - 2f, (h - doorH) / 2f), size = Size(wallT + 2f, doorH))
+            }
+
+            // Biome-specific ground surface texture (tree canopy & roots vs stone tiles vs ice cracks vs gears!)
+            if (!lowGraphicsMode && isRevealed) {
+                val texColor = palette.floorAccent.copy(alpha = 0.42f)
+                when (biome) {
+                    DungeonBiome.FOREST_GROVE -> {
+                        // Corner foliage canopy tufts + mossy grass arcs
+                        drawCircle(color = wallColor.copy(alpha = 0.55f), radius = 5.dp.toPx(), center = Offset(wallT + 4.dp.toPx(), wallT + 4.dp.toPx()))
+                        drawCircle(color = wallColor.copy(alpha = 0.55f), radius = 5.dp.toPx(), center = Offset(w - wallT - 4.dp.toPx(), wallT + 4.dp.toPx()))
+                        drawCircle(color = texColor, radius = minOf(w, h) * 0.30f, center = Offset(w / 2f, h * 0.45f), style = Stroke(width = 1.dp.toPx()))
+                    }
+                    DungeonBiome.FROST_CAVERN -> {
+                        // Jagged glacial fractures across the ice floor
+                        drawLine(color = texColor, start = Offset(wallT + 3f, wallT + 3f), end = Offset(w * 0.42f, h * 0.56f), strokeWidth = 1.dp.toPx())
+                        drawLine(color = texColor, start = Offset(w * 0.42f, h * 0.56f), end = Offset(w - wallT - 3f, h * 0.35f), strokeWidth = 1.dp.toPx())
+                    }
+                    DungeonBiome.EMBER_CRUCIBLE -> {
+                        // Magma floor fissures
+                        drawLine(color = texColor, start = Offset(wallT + 4f, h * 0.72f), end = Offset(w * 0.55f, h * 0.58f), strokeWidth = 1.4.dp.toPx())
+                        drawLine(color = texColor, start = Offset(w * 0.55f, h * 0.58f), end = Offset(w - wallT - 4f, h * 0.25f), strokeWidth = 1.2.dp.toPx())
+                    }
+                    DungeonBiome.MIRROR_LABYRINTH -> {
+                        // Reflective prism diamond floor border
+                        val inset = wallT + 4.dp.toPx()
+                        val mirrorPath = Path().apply {
+                            moveTo(w / 2f, inset)
+                            lineTo(w - inset, h / 2f)
+                            lineTo(w / 2f, h - inset)
+                            lineTo(inset, h / 2f)
+                            close()
+                        }
+                        drawPath(path = mirrorPath, color = texColor, style = Stroke(width = 1.dp.toPx()))
+                    }
+                    DungeonBiome.AMBER_CLOCKWORK -> {
+                        // Brass floorplate gear ring & corner rivets
+                        drawCircle(color = texColor, radius = minOf(w, h) * 0.33f, center = Offset(w / 2f, h * 0.46f), style = Stroke(width = 1.2.dp.toPx()))
+                        drawCircle(color = texColor, radius = 1.8.dp.toPx(), center = Offset(wallT + 4.dp.toPx(), wallT + 4.dp.toPx()))
+                        drawCircle(color = texColor, radius = 1.8.dp.toPx(), center = Offset(w - wallT - 4.dp.toPx(), wallT + 4.dp.toPx()))
+                    }
+                    DungeonBiome.ASTRAL_SPIRE -> {
+                        // Celestial orbit ring
+                        drawCircle(color = texColor, radius = minOf(w, h) * 0.34f, center = Offset(w / 2f, h * 0.45f), style = Stroke(width = 1.dp.toPx()))
+                    }
+                    DungeonBiome.STONE_CATACOMBS -> {
+                        // Carved rectangular stone masonry grout
+                        drawLine(color = texColor, start = Offset(wallT + 2f, h * 0.5f), end = Offset(w - wallT - 2f, h * 0.5f), strokeWidth = 1.dp.toPx())
+                        drawLine(color = texColor, start = Offset(w * 0.5f, wallT + 2f), end = Offset(w * 0.5f, h - wallT - 2f), strokeWidth = 1.dp.toPx())
+                    }
+                }
+            }
+
+            val cx = w / 2f
+            val cy = h * 0.43f
+            val propRadius = minOf(w, h) * 0.22f
+
+            if (!isRevealed) {
+                if (biome == DungeonBiome.FOREST_GROVE) {
+                    // Unexplored misty grove canopy silhouette
+                    drawCircle(color = EmeraldSage.copy(alpha = 0.28f), radius = propRadius * 0.95f, center = Offset(cx, cy))
+                } else {
+                    drawCircle(
+                        color = ObsidianOutline.copy(alpha = 0.55f),
+                        radius = propRadius * 0.9f,
+                        center = Offset(cx, cy),
+                        style = Stroke(width = 1.5.dp.toPx())
+                    )
+                }
+            } else {
+                // Biome-specific custom area icon per DungeonRoomType!
+                when (room.type) {
+                    DungeonRoomType.ENTRANCE -> {
+                        if (biome == DungeonBiome.FOREST_GROVE) {
+                            // Forest trailhead arch with dual canopy leaves
+                            drawCircle(color = EmeraldSage.copy(alpha = 0.7f), radius = propRadius * 0.5f, center = Offset(cx - propRadius * 0.5f, cy))
+                            drawCircle(color = EmeraldSage.copy(alpha = 0.7f), radius = propRadius * 0.5f, center = Offset(cx + propRadius * 0.5f, cy))
+                            drawLine(
+                                color = Color(0xFFA67C52),
+                                start = Offset(cx, cy - propRadius * 0.6f),
+                                end = Offset(cx, cy + propRadius * 0.9f),
+                                strokeWidth = 2.dp.toPx()
+                            )
+                        } else {
+                            val stepColor = palette.accentColor.copy(alpha = 0.8f)
+                            for (i in -1..1) {
+                                drawLine(
+                                    color = stepColor,
+                                    start = Offset(cx - propRadius, cy + i * propRadius * 0.42f),
+                                    end = Offset(cx + propRadius, cy + i * propRadius * 0.42f),
+                                    strokeWidth = 2.dp.toPx()
+                                )
+                            }
+                        }
+                    }
+
+                    DungeonRoomType.CLUE_SHRINE -> {
+                        when (biome) {
+                            DungeonBiome.FOREST_GROVE -> {
+                                // Sacred Spirit Tree (trunk + lush emerald canopy + glowing dew core)
+                                drawRect(
+                                    color = Color(0xFF9C7248),
+                                    topLeft = Offset(cx - propRadius * 0.22f, cy + propRadius * 0.1f),
+                                    size = Size(propRadius * 0.44f, propRadius * 0.9f)
+                                )
+                                drawCircle(color = if (room.cleared) EmeraldSage.copy(alpha = 0.55f) else EmeraldSage, radius = propRadius * 0.82f, center = Offset(cx, cy - propRadius * 0.25f))
+                                drawCircle(color = AetherCyan, radius = propRadius * 0.25f, center = Offset(cx, cy - propRadius * 0.25f))
+                            }
+                            DungeonBiome.FROST_CAVERN -> {
+                                // Six-pointed Ice Crystal Spire
+                                val iceColor = if (room.cleared) EmeraldSage.copy(alpha = 0.6f) else Color(0xFF8BE9FD)
+                                drawLine(color = iceColor, start = Offset(cx, cy - propRadius * 1.1f), end = Offset(cx, cy + propRadius * 1.1f), strokeWidth = 2.2.dp.toPx())
+                                drawLine(color = iceColor, start = Offset(cx - propRadius, cy - propRadius * 0.5f), end = Offset(cx + propRadius, cy + propRadius * 0.5f), strokeWidth = 2.dp.toPx())
+                                drawLine(color = iceColor, start = Offset(cx + propRadius, cy - propRadius * 0.5f), end = Offset(cx - propRadius, cy + propRadius * 0.5f), strokeWidth = 2.dp.toPx())
+                            }
+                            DungeonBiome.EMBER_CRUCIBLE -> {
+                                // Molten Flame Brazier
+                                val flame = Path().apply {
+                                    moveTo(cx, cy - propRadius * 1.15f)
+                                    lineTo(cx + propRadius * 0.85f, cy + propRadius * 0.45f)
+                                    lineTo(cx, cy + propRadius * 0.95f)
+                                    lineTo(cx - propRadius * 0.85f, cy + propRadius * 0.45f)
+                                    close()
+                                }
+                                drawPath(flame, color = if (room.cleared) EmeraldSage.copy(alpha = 0.6f) else EmberCoral)
+                                drawCircle(color = GuildGold, radius = propRadius * 0.32f, center = Offset(cx, cy + propRadius * 0.2f))
+                            }
+                            else -> {
+                                // Crystal Obelisk Diamond
+                                val path = Path().apply {
+                                    moveTo(cx, cy - propRadius * 1.15f)
+                                    lineTo(cx + propRadius * 0.78f, cy)
+                                    lineTo(cx, cy + propRadius * 1.15f)
+                                    lineTo(cx - propRadius * 0.78f, cy)
+                                    close()
+                                }
+                                drawPath(
+                                    path = path,
+                                    color = if (room.cleared) EmeraldSage.copy(alpha = 0.55f) else palette.accentColor.copy(alpha = 0.9f)
+                                )
+                            }
+                        }
+                    }
+
+                    DungeonRoomType.PUZZLE_CHAMBER -> {
+                        val dialColor = if (room.cleared) EmeraldSage else palette.accentColor
+                        drawCircle(color = dialColor.copy(alpha = 0.22f), radius = propRadius * 1.15f, center = Offset(cx, cy))
+                        drawCircle(color = dialColor, radius = propRadius * 0.95f, center = Offset(cx, cy), style = Stroke(width = 2.dp.toPx()))
+                        if (biome == DungeonBiome.AMBER_CLOCKWORK) {
+                            // Brass gear spokes
+                            drawLine(color = GuildGold, start = Offset(cx - propRadius * 1.25f, cy), end = Offset(cx + propRadius * 1.25f, cy), strokeWidth = 2.dp.toPx())
+                            drawLine(color = GuildGold, start = Offset(cx, cy - propRadius * 1.25f), end = Offset(cx, cy + propRadius * 1.25f), strokeWidth = 2.dp.toPx())
+                        } else if (biome == DungeonBiome.FOREST_GROVE) {
+                            // Druidic Triangle inside Rune Ring
+                            val tri = Path().apply {
+                                moveTo(cx, cy - propRadius * 0.78f)
+                                lineTo(cx + propRadius * 0.7f, cy + propRadius * 0.55f)
+                                lineTo(cx - propRadius * 0.7f, cy + propRadius * 0.55f)
+                                close()
+                            }
+                            drawPath(tri, color = GuildGold, style = Stroke(width = 1.6.dp.toPx()))
+                        } else {
+                            drawCircle(color = GuildGold, radius = propRadius * 0.30f, center = Offset(cx, cy))
+                        }
+                    }
+
+                    DungeonRoomType.TREASURE -> {
+                        val chestW = propRadius * 1.9f
+                        val chestH = propRadius * 1.3f
+                        val chestColor = when {
+                            room.cleared -> Color(0xFF565269)
+                            biome == DungeonBiome.MIRROR_LABYRINTH -> AetherCyan
+                            biome == DungeonBiome.FOREST_GROVE -> Color(0xFFC59B43)
+                            else -> GuildGold
+                        }
+                        drawRoundRect(
+                            color = chestColor,
+                            topLeft = Offset(cx - chestW / 2f, cy - chestH / 2f),
+                            size = Size(chestW, chestH),
+                            cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
+                        )
+                        drawLine(
+                            color = if (biome == DungeonBiome.FOREST_GROVE) EmeraldSage else ObsidianBg,
+                            start = Offset(cx - chestW / 2f, cy),
+                            end = Offset(cx + chestW / 2f, cy),
+                            strokeWidth = 2.dp.toPx()
+                        )
+                    }
+
+                    DungeonRoomType.CREATURE_DEN -> {
+                        val denColor = if (room.cleared) EmeraldSage.copy(alpha = 0.5f) else palette.accentColor
+                        drawCircle(color = denColor.copy(alpha = 0.25f), radius = propRadius * 1.15f, center = Offset(cx, cy))
+                        drawCircle(color = denColor, radius = propRadius * 0.42f, center = Offset(cx, cy + propRadius * 0.2f))
+                        drawCircle(color = denColor, radius = propRadius * 0.2f, center = Offset(cx - propRadius * 0.55f, cy - propRadius * 0.3f))
+                        drawCircle(color = denColor, radius = propRadius * 0.2f, center = Offset(cx, cy - propRadius * 0.5f))
+                        drawCircle(color = denColor, radius = propRadius * 0.2f, center = Offset(cx + propRadius * 0.55f, cy - propRadius * 0.3f))
+                    }
+
+                    DungeonRoomType.SKIRMISH -> {
+                        val foeColor = when {
+                            room.cleared -> EmeraldSage.copy(alpha = 0.5f)
+                            biome == DungeonBiome.FOREST_GROVE -> Color(0xFFE07A5F) // Bramble thorn red-amber
+                            else -> EmberCoral
+                        }
+                        drawLine(
+                            color = foeColor,
+                            start = Offset(cx - propRadius, cy - propRadius * 0.85f),
+                            end = Offset(cx + propRadius, cy + propRadius * 0.85f),
+                            strokeWidth = 2.4.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+                        drawLine(
+                            color = foeColor,
+                            start = Offset(cx + propRadius, cy - propRadius * 0.85f),
+                            end = Offset(cx - propRadius, cy + propRadius * 0.85f),
+                            strokeWidth = 2.4.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+                    }
+
+                    DungeonRoomType.BOSS_STAIRS -> {
+                        val bossColor = if (room.cleared) EmeraldSage else EmberCoral
+                        drawCircle(color = bossColor.copy(alpha = 0.26f), radius = propRadius * 1.35f, center = Offset(cx, cy))
+                        drawCircle(
+                            color = if (biome == DungeonBiome.FOREST_GROVE && !room.cleared) EmeraldSage else bossColor,
+                            radius = propRadius * 1.15f,
+                            center = Offset(cx, cy),
+                            style = Stroke(width = 2.4.dp.toPx())
+                        )
+                        drawCircle(color = GuildGold, radius = propRadius * 0.48f, center = Offset(cx, cy))
+                    }
+                }
+            }
+
+            // Hero Crest token overlay in current chamber
+            if (isCurrent) {
+                drawCircle(color = GuildGold, radius = propRadius * 1.1f, center = Offset(cx, cy))
+                drawCircle(color = ObsidianBg, radius = propRadius * 0.58f, center = Offset(cx, cy))
+                drawCircle(color = palette.accentColor, radius = propRadius * 0.28f, center = Offset(cx, cy))
+            }
+        }
+
+        // Crisp high-contrast micro label at chamber bottom
+        Surface(
+            color = ObsidianBg.copy(alpha = 0.86f),
+            shape = RoundedCornerShape(4.dp),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 4.dp)
+        ) {
+            Text(
+                text = symbol,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold
+                ),
+                color = when {
+                    isCurrent -> GuildGold
+                    isReachable -> palette.accentColor
+                    room.cleared -> EmeraldSage
+                    !isRevealed -> MaterialTheme.colorScheme.onSurfaceVariant
+                    else -> MaterialTheme.colorScheme.onSurface
+                },
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ShrineClueSearchMiniGame(
+    room: DungeonRoom,
+    biome: DungeonBiome,
+    floorNumber: Int,
+    lowGraphicsMode: Boolean,
+    onPlaySfx: (SoundEffectKind) -> Unit,
+    onCompleted: () -> Unit
+) {
+    val palette = remember(biome) { paletteForBiome(biome) }
+    val spots = remember(room.id, floorNumber, biome) {
+        MysteryDungeonGenerator.buildShrineClueSpots(room.id, floorNumber, biome)
+    }
+    var inspectedIndices by remember(room.id, floorNumber) {
+        mutableStateOf(if (room.cleared) spots.indices.toSet() else emptySet())
+    }
+    var lastDiscoveryFeedback by remember(room.id, floorNumber) {
+        mutableStateOf(
+            if (room.cleared) {
+                "All 3 hidden clues recorded at this shrine (+12 AP earned)!"
+            } else {
+                "Inspect the ${biome.displayName} shrine landmarks below to uncover 3 hidden runic clues."
+            }
+        )
+    }
+    var solvedDispatched by remember(room.id, floorNumber) { mutableStateOf(room.cleared) }
+
+    val foundCluesCount = spots.count { it.hasClue && inspectedIndices.contains(it.index) }
+
+    Surface(
+        color = ObsidianSurfaceHigh,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, if (room.cleared || foundCluesCount >= 3) EmeraldSage else palette.accentColor)
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Rounded.Search, contentDescription = null, tint = palette.accentColor, modifier = Modifier.size(18.dp))
+                    Text("Clue Search Mini-Game", style = MaterialTheme.typography.titleMedium, color = palette.accentColor)
+                }
+                Surface(
+                    color = ObsidianBg,
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, if (foundCluesCount >= 3) EmeraldSage else GuildGold)
+                ) {
+                    Text(
+                        text = "Clues $foundCluesCount / 3",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (foundCluesCount >= 3) EmeraldSage else GuildGold,
+                        modifier = Modifier
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                            .testTag("clue_shrine_progress")
+                    )
+                }
+            }
+
+            // Scenic biome shrine artwork Canvas
+            Surface(
+                color = palette.bedrock,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, palette.wallVisited),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(112.dp)
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val w = size.width
+                    val h = size.height
+                    // Ground horizon band
+                    drawRect(
+                        color = palette.floorRevealed,
+                        topLeft = Offset(0f, h * 0.56f),
+                        size = Size(w, h * 0.44f)
+                    )
+                    // Biome silhouette pillars/trees in backdrop
+                    when (biome) {
+                        DungeonBiome.FOREST_GROVE -> {
+                            drawRect(color = Color(0xFF6B4C2E), topLeft = Offset(w * 0.14f, h * 0.25f), size = Size(12.dp.toPx(), h * 0.46f))
+                            drawCircle(color = EmeraldSage.copy(alpha = 0.55f), radius = 26.dp.toPx(), center = Offset(w * 0.16f, h * 0.24f))
+                            drawRect(color = Color(0xFF6B4C2E), topLeft = Offset(w * 0.80f, h * 0.22f), size = Size(12.dp.toPx(), h * 0.48f))
+                            drawCircle(color = EmeraldSage.copy(alpha = 0.55f), radius = 28.dp.toPx(), center = Offset(w * 0.82f, h * 0.22f))
+                        }
+                        DungeonBiome.FROST_CAVERN -> {
+                            val peak1 = Path().apply {
+                                moveTo(w * 0.10f, h * 0.7f); lineTo(w * 0.18f, h * 0.15f); lineTo(w * 0.26f, h * 0.7f); close()
+                            }
+                            val peak2 = Path().apply {
+                                moveTo(w * 0.74f, h * 0.7f); lineTo(w * 0.82f, h * 0.18f); lineTo(w * 0.90f, h * 0.7f); close()
+                            }
+                            drawPath(peak1, color = palette.wallVisited.copy(alpha = 0.65f))
+                            drawPath(peak2, color = palette.wallVisited.copy(alpha = 0.65f))
+                        }
+                        else -> {
+                            drawRect(color = palette.wallVisited.copy(alpha = 0.55f), topLeft = Offset(w * 0.14f, h * 0.16f), size = Size(14.dp.toPx(), h * 0.55f))
+                            drawRect(color = palette.wallVisited.copy(alpha = 0.55f), topLeft = Offset(w * 0.81f, h * 0.16f), size = Size(14.dp.toPx(), h * 0.55f))
+                        }
+                    }
+
+                    // Center Shrine Pedestal
+                    drawRoundRect(
+                        color = palette.corridorLit,
+                        topLeft = Offset(w * 0.42f, h * 0.44f),
+                        size = Size(w * 0.16f, h * 0.34f),
+                        cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+                    )
+                    // Floating Clue Lantern Orbs matching found count (0..3)
+                    val orbOffsets = listOf(w * 0.32f, w * 0.50f, w * 0.68f)
+                    orbOffsets.forEachIndexed { idx, ox ->
+                        val lit = idx < foundCluesCount
+                        val oy = if (idx == 1) h * 0.28f else h * 0.38f
+                        if (lit && !lowGraphicsMode) {
+                            drawCircle(color = GuildGold.copy(alpha = 0.28f), radius = 14.dp.toPx(), center = Offset(ox, oy))
+                        }
+                        drawCircle(
+                            color = if (lit) GuildGold else palette.wallUnexplored,
+                            radius = if (lit) 7.dp.toPx() else 5.dp.toPx(),
+                            center = Offset(ox, oy)
+                        )
+                    }
+                }
+            }
+
+            Text(
+                text = lastDiscoveryFeedback,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (foundCluesCount >= 3) EmeraldSage else MaterialTheme.colorScheme.onSurface
+            )
+
+            // 5 Interactive Inspection Landmarks (min 48.dp touch target)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                spots.forEach { spot ->
+                    val inspected = inspectedIndices.contains(spot.index)
+                    val isFoundClue = inspected && spot.hasClue
+                    val isEmptyDecoy = inspected && !spot.hasClue
+                    OutlinedButton(
+                        onClick = {
+                            if (!inspected && !solvedDispatched) {
+                                val nextSet = inspectedIndices + spot.index
+                                inspectedIndices = nextSet
+                                val newFoundCount = spots.count { it.hasClue && nextSet.contains(it.index) }
+                                if (spot.hasClue) {
+                                    lastDiscoveryFeedback = "Found Clue ($newFoundCount/3) at ${spot.label}: ${spot.discoveryText}"
+                                    if (newFoundCount >= 3) {
+                                        solvedDispatched = true
+                                        onPlaySfx(SoundEffectKind.PUZZLE_SOLVE)
+                                        onCompleted()
+                                    } else {
+                                        onPlaySfx(SoundEffectKind.PUZZLE_TAP)
+                                    }
+                                } else {
+                                    lastDiscoveryFeedback = "${spot.label}: ${spot.discoveryText}"
+                                    onPlaySfx(SoundEffectKind.PUZZLE_TAP)
+                                }
+                            }
+                        },
+                        enabled = !inspected && !solvedDispatched,
+                        border = BorderStroke(
+                            1.dp,
+                            when {
+                                isFoundClue -> EmeraldSage
+                                isEmptyDecoy -> ObsidianOutline
+                                else -> palette.accentColor.copy(alpha = 0.7f)
+                            }
+                        ),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("clue_spot_${spot.index}")
+                    ) {
+                        Icon(
+                            imageVector = when {
+                                isFoundClue -> Icons.Rounded.AutoAwesome
+                                isEmptyDecoy -> Icons.Rounded.CheckCircle
+                                else -> Icons.Rounded.Search
+                            },
+                            contentDescription = null,
+                            tint = when {
+                                isFoundClue -> GuildGold
+                                isEmptyDecoy -> MaterialTheme.colorScheme.onSurfaceVariant
+                                else -> palette.accentColor
+                            },
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = when {
+                                isFoundClue -> "${spot.label} (Clue!)"
+                                isEmptyDecoy -> "${spot.label} (Empty)"
+                                else -> spot.label
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = when {
+                                isFoundClue -> EmeraldSage
+                                isEmptyDecoy -> MaterialTheme.colorScheme.onSurfaceVariant
+                                else -> MaterialTheme.colorScheme.onSurface
+                            }
+                        )
+                    }
+                }
             }
         }
     }

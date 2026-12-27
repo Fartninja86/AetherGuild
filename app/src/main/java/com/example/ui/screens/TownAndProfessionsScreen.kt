@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -86,15 +87,27 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.TextButton
 import com.example.R
 import com.example.audio.AmbientAudioState
 import com.example.audio.AmbientMusicZone
 import com.example.data.EndgameProgressionState
+import com.example.model.AcademyCatalog
 import com.example.model.AdventureLogEntry
 import com.example.model.AetherCreature
 import com.example.model.CraftRecipe
 import com.example.model.EndgameCatalog
+import com.example.model.EquipmentBreakthroughQuest
+import com.example.model.EquipmentSlot
 import com.example.model.GameWorldCatalog
+import com.example.model.GuildCastCatalog
+import com.example.model.GuildCharacterId
+import com.example.model.GuildSpeechMessage
+import com.example.model.GuildSummonQuest
+import com.example.model.LoadingTransitionContext
 import com.example.model.GuildQuestCatalog
 import com.example.model.GuildQuestTemplate
 import com.example.model.HeroProfile
@@ -103,11 +116,19 @@ import com.example.model.MasterSchoolTemplate
 import com.example.model.MasterShopItem
 import com.example.model.ProfessionType
 import com.example.model.QuestCategory
+import com.example.model.StageRatingCatalog
+import com.example.model.TownActionItem
+import com.example.model.TownActionKind
+import com.example.model.TownActivityAdvisor
 import com.example.model.TownDayPhase
 import com.example.model.TownEventTemplate
 import com.example.model.VillagerBlueprint
 import com.example.model.VillagerMemory
 import com.example.model.VillagerStoryChapter
+import com.example.ui.components.DismissibleHintBanner
+import com.example.ui.components.GameHintIds
+import com.example.ui.components.StageRatingBadge
+import com.example.ui.components.StageSubLevelMeter
 import com.example.ui.theme.AetherCyan
 import com.example.ui.theme.AmethystArcane
 import com.example.ui.theme.EmberCoral
@@ -131,14 +152,26 @@ fun TownAndProfessionsScreen(
     villagers: List<VillagerMemory>,
     journal: List<AdventureLogEntry>,
     activeCreature: AetherCreature?,
+    creatures: List<AetherCreature> = emptyList(),
     aiBusy: Boolean,
     lastMasterNarration: String?,
+    lastGuildSpeech: GuildSpeechMessage? = null,
+    activeGuildSpeakerId: GuildCharacterId? = null,
+    isGuildVoiceSpeaking: Boolean = false,
+    isGuildVoiceMuted: Boolean = false,
     dynamicQuests: List<GuildQuestTemplate>,
     dynamicEvents: List<TownEventTemplate>,
     endgameState: EndgameProgressionState = EndgameProgressionState(),
     audioState: AmbientAudioState = AmbientAudioState(),
+    animationsEnabled: Boolean = true,
+    lowGraphicsMode: Boolean = false,
+    showTownHint: Boolean = true,
+    onDismissTownHint: () -> Unit = {},
     onToggleZoneMute: (AmbientMusicZone) -> Unit = {},
     onActiveOverlayZoneChange: (inGuildHall: Boolean, inMiniGame: Boolean) -> Unit = { _, _ -> },
+    onSpeakGuildLine: (GuildCharacterId, String, Boolean) -> Unit = { _, _, _ -> },
+    onToggleGuildVoiceMute: (GuildCharacterId, String) -> Unit = { _, _ -> },
+    onClaimGuildSummon: (GuildSummonQuest) -> Unit = {},
     onAdvanceDayPhase: () -> Unit,
     onTalkToVillager: (VillagerBlueprint, VillagerMemory?, String) -> Unit,
     onClaimStoryChapter: (VillagerBlueprint, VillagerMemory?, VillagerStoryChapter) -> Unit = { _, _, _ -> },
@@ -153,33 +186,66 @@ fun TownAndProfessionsScreen(
     onOpenDungeonTab: () -> Unit,
     onTriggerTownEvent: (TownEventTemplate) -> Unit,
     onRestAtLodgings: (LodgingTierTemplate) -> Unit,
-    onTrainAtMasterSchool: (MasterSchoolTemplate) -> Unit
+    onTrainAtMasterSchool: (MasterSchoolTemplate) -> Unit,
+    onStartQualityQuest: (EquipmentBreakthroughQuest) -> Unit = {},
+    onStartBeginnerCombatTest: () -> Unit = {},
+    onLockedGuildClick: () -> Unit = {}
 ) {
     var selectedSubTab by remember { mutableStateOf(TownSubTab.VILLAGERS) }
     var activeVillagerDialog by remember { mutableStateOf<VillagerBlueprint?>(null) }
     var activeMasterShop by remember { mutableStateOf<VillagerBlueprint?>(null) }
     var activeWatchMaster by remember { mutableStateOf<ProfessionType?>(null) }
     var showGuildHall by remember { mutableStateOf(false) }
+    var showGuildLoading by remember { mutableStateOf(false) }
     var activeMiniGameQuest by remember { mutableStateOf<GuildQuestTemplate?>(null) }
+    var directoryExpanded by remember { mutableStateOf(true) }
+    var showReadyOnly by remember { mutableStateOf(false) }
 
     val inMiniGameNow = activeWatchMaster != null || activeMiniGameQuest != null
-    LaunchedEffect(showGuildHall, inMiniGameNow) {
-        onActiveOverlayZoneChange(showGuildHall, inMiniGameNow)
+    LaunchedEffect(showGuildHall, showGuildLoading, inMiniGameNow) {
+        onActiveOverlayZoneChange(showGuildHall || showGuildLoading, inMiniGameNow)
     }
 
-    val isGuildMember = GuildQuestCatalog.isGuildMember(hero)
-    val activeQuests = GuildQuestCatalog.activeQuests(hero, dynamicQuests)
-    val completedQuestsCount = GuildQuestCatalog.completedQuestCount(hero)
-    val guildRank = EndgameCatalog.computeGuildRank(
-        hero = hero,
-        claimedAchievementsCount = endgameState.claimedAchievementIds.size,
-        claimedStoriesCount = endgameState.claimedStoryChapterIds.size
-    )
-    val beginnerQuest = GuildQuestCatalog.quests.first { it.category == QuestCategory.BEGINNER_TRIAL }
+    val isGuildMember = remember(hero.unlockedNodeIds) { GuildQuestCatalog.isGuildMember(hero) }
+    val isGuildUnlocked = remember(hero.unlockedNodeIds) { AcademyCatalog.isGuildUnlocked(hero) }
+    val pendingGuildSummons = remember(hero, creatures) {
+        GuildCastCatalog.evaluateGuildSummons(hero, creatures)
+    }
+    val activeQuests = remember(hero.unlockedNodeIds, dynamicQuests) {
+        GuildQuestCatalog.activeQuests(hero, dynamicQuests)
+    }
+    val completedQuestsCount = remember(hero.unlockedNodeIds) {
+        GuildQuestCatalog.completedQuestCount(hero)
+    }
+    val guildRank = remember(hero, endgameState.claimedAchievementIds, endgameState.claimedStoryChapterIds) {
+        EndgameCatalog.computeGuildRank(
+            hero = hero,
+            claimedAchievementsCount = endgameState.claimedAchievementIds.size,
+            claimedStoriesCount = endgameState.claimedStoryChapterIds.size
+        )
+    }
+    val beginnerQuest = remember {
+        GuildQuestCatalog.quests.first { it.category == QuestCategory.BEGINNER_TRIAL }
+    }
+
+    fun openGuildWithLoading() {
+        if (isGuildUnlocked) {
+            showGuildLoading = true
+        } else {
+            onLockedGuildClick()
+        }
+    }
 
     fun launchQuest(quest: GuildQuestTemplate) {
         when (quest.category) {
-            QuestCategory.BEGINNER_TRIAL, QuestCategory.TOWN_MATCH, QuestCategory.TOWN_HIDDEN_OBJECTS -> {
+            QuestCategory.BEGINNER_TRIAL -> {
+                if (GuildQuestCatalog.isBeginnerSupplyDone(hero)) {
+                    onStartBeginnerCombatTest()
+                } else {
+                    activeMiniGameQuest = quest
+                }
+            }
+            QuestCategory.TOWN_MATCH, QuestCategory.TOWN_HIDDEN_OBJECTS -> {
                 activeMiniGameQuest = quest
             }
             QuestCategory.TOWN_PATROL_COMBAT -> onStartTownQuestCombat(quest)
@@ -188,8 +254,61 @@ fun TownAndProfessionsScreen(
     }
 
     val dayPhase = hero.dayPhaseEnum()
-    val effectiveTier = GameWorldCatalog.computeTownTier(hero, villagers).coerceAtLeast(hero.townTier.toInt())
-    val townInfo = GameWorldCatalog.townTiers.firstOrNull { it.tier == effectiveTier } ?: GameWorldCatalog.townTiers.first()
+    val effectiveTier = remember(hero, villagers) {
+        GameWorldCatalog.computeTownTier(hero, villagers).coerceAtLeast(hero.townTier.toInt())
+    }
+    val townInfo = remember(effectiveTier) {
+        GameWorldCatalog.townTiers.firstOrNull { it.tier == effectiveTier } ?: GameWorldCatalog.townTiers.first()
+    }
+    val townActions = remember(hero, villagers, activeCreature, dynamicQuests, dynamicEvents, endgameState) {
+        TownActivityAdvisor.buildTownDirectory(
+            hero = hero,
+            villagers = villagers,
+            activeCreature = activeCreature,
+            dynamicQuests = dynamicQuests,
+            dynamicEvents = dynamicEvents,
+            endgameState = endgameState
+        )
+    }
+
+    fun handleTownAction(item: TownActionItem) {
+        when (item.kind) {
+            TownActionKind.GUILD_HALL -> openGuildWithLoading()
+            TownActionKind.ACTIVE_QUEST -> {
+                val quest = activeQuests.firstOrNull { it.id == item.targetId } ?: beginnerQuest
+                launchQuest(quest)
+            }
+            TownActionKind.VILLAGER_STORY, TownActionKind.VILLAGER_CHAT -> {
+                activeVillagerDialog = GameWorldCatalog.villagers.firstOrNull { it.id == item.targetId }
+                    ?: GameWorldCatalog.villagers.first()
+            }
+            TownActionKind.MASTER_SHOP -> {
+                activeMasterShop = GameWorldCatalog.villagers.firstOrNull { it.id == item.targetId }
+            }
+            TownActionKind.PROFESSION_WATCH -> {
+                activeWatchMaster = ProfessionType.entries.firstOrNull { it.name == item.targetId }
+            }
+            TownActionKind.PROFESSION_TRAIN -> {
+                ProfessionType.entries.firstOrNull { it.name == item.targetId }?.let(onTrainWithTrainer)
+            }
+            TownActionKind.WORKSHOP_CRAFT -> {
+                GameWorldCatalog.craftRecipes.firstOrNull { it.id == item.targetId }?.let(onCraftRecipe)
+            }
+            TownActionKind.LODGING_REST -> {
+                GuildQuestCatalog.lodgings.firstOrNull { it.id == item.targetId }?.let(onRestAtLodgings)
+            }
+            TownActionKind.TOWN_EVENT -> {
+                (dynamicEvents + GuildQuestCatalog.townEvents).firstOrNull { it.id == item.targetId }
+                    ?.let(onTriggerTownEvent)
+            }
+            TownActionKind.MASTER_SCHOOL -> {
+                GuildQuestCatalog.masterSchools.firstOrNull { it.id == item.targetId }?.let(onTrainAtMasterSchool)
+            }
+            TownActionKind.QUALITY_QUEST -> {
+                GameWorldCatalog.findBreakthroughQuest(item.targetId)?.let(onStartQualityQuest)
+            }
+        }
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -248,6 +367,19 @@ fun TownAndProfessionsScreen(
             }
         }
 
+        if (isGuildUnlocked && pendingGuildSummons.isNotEmpty()) {
+            item(key = "guild_summons_banner_item") {
+                GuildSummonsBanner(
+                    summons = pendingGuildSummons,
+                    activeSpeakerId = activeGuildSpeakerId,
+                    isSpeaking = isGuildVoiceSpeaking,
+                    animationsEnabled = animationsEnabled,
+                    onOpenGuild = { openGuildWithLoading() },
+                    onSpeakSummons = { speakerId, line -> onSpeakGuildLine(speakerId, line, true) }
+                )
+            }
+        }
+
         item {
             Card(
                 colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
@@ -301,30 +433,183 @@ fun TownAndProfessionsScreen(
                     }
 
                     Button(
-                        onClick = { showGuildHall = true },
+                        onClick = { openGuildWithLoading() },
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (isGuildMember) ObsidianSurfaceHigh else GuildGold,
-                            contentColor = if (isGuildMember) GuildGold else ObsidianBg
+                            containerColor = when {
+                                !isGuildUnlocked -> ObsidianSurfaceHigh
+                                isGuildMember -> ObsidianSurfaceHigh
+                                else -> GuildGold
+                            },
+                            contentColor = when {
+                                !isGuildUnlocked -> MaterialTheme.colorScheme.onSurfaceVariant
+                                isGuildMember -> GuildGold
+                                else -> ObsidianBg
+                            }
                         ),
-                        border = if (isGuildMember) BorderStroke(1.dp, GuildGold) else null,
+                        border = when {
+                            !isGuildUnlocked -> BorderStroke(1.dp, ObsidianOutline)
+                            isGuildMember -> BorderStroke(1.dp, GuildGold)
+                            else -> null
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)
                             .testTag("visit_guild_button")
                     ) {
                         Icon(
-                            imageVector = if (isGuildMember) Icons.Rounded.Verified else Icons.Rounded.Shield,
+                            imageVector = when {
+                                !isGuildUnlocked -> Icons.Rounded.Lock
+                                isGuildMember -> Icons.Rounded.Verified
+                                else -> Icons.Rounded.Shield
+                            },
                             contentDescription = null,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            if (isGuildMember) {
-                                "Guild: ${guildRank.title} (${activeQuests.size} Active • $completedQuestsCount Done)"
-                            } else {
-                                "Go to Adventurer's Guild (Sign Up for Beginner Quest)"
+                            when {
+                                !isGuildUnlocked -> "Adventurer's Guild (Graduate Academy to Unlock)"
+                                isGuildMember -> "Guild: ${guildRank.title} (${activeQuests.size} Active • $completedQuestsCount Done)"
+                                else -> "Go to Adventurer's Guild (Sign Up for Beginner Quest)"
                             }
                         )
+                    }
+                }
+            }
+        }
+
+        item {
+            DismissibleHintBanner(
+                hintId = GameHintIds.TOWN_OVERVIEW,
+                text = "Everything you can do in Town is gathered right below—open shops, active quests, villager stories, crafting & practice.",
+                visible = showTownHint,
+                animationsEnabled = animationsEnabled,
+                accentColor = GuildGold,
+                onDismiss = { onDismissTownHint() }
+            )
+        }
+
+        item {
+            val readyCount = townActions.count { it.isReadyNow }
+            val displayedActions = if (showReadyOnly) townActions.filter { it.isReadyNow } else townActions
+            Card(
+                colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
+                border = BorderStroke(1.dp, GuildGold.copy(alpha = 0.7f)),
+                modifier = Modifier.testTag("town_actions_directory_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "What You Can Do in Town",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = GuildGold
+                            )
+                            Text(
+                                text = "$readyCount ready now • ${townActions.size} total town activities",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = EmeraldSage
+                            )
+                        }
+                        IconButton(
+                            onClick = { directoryExpanded = !directoryExpanded },
+                            modifier = Modifier.testTag("toggle_town_directory_button")
+                        ) {
+                            Icon(
+                                imageVector = if (directoryExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                contentDescription = if (directoryExpanded) "Collapse town directory" else "Expand town directory",
+                                tint = GuildGold
+                            )
+                        }
+                    }
+
+                    if (directoryExpanded) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            FilterChip(
+                                selected = !showReadyOnly,
+                                onClick = { showReadyOnly = false },
+                                label = { Text("All (${townActions.size})") },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = GuildGold,
+                                    selectedLabelColor = ObsidianBg
+                                ),
+                                modifier = Modifier.testTag("town_dir_filter_all")
+                            )
+                            FilterChip(
+                                selected = showReadyOnly,
+                                onClick = { showReadyOnly = true },
+                                label = { Text("Ready Now ($readyCount)") },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = EmeraldSage,
+                                    selectedLabelColor = ObsidianBg
+                                ),
+                                modifier = Modifier.testTag("town_dir_filter_ready")
+                            )
+                        }
+
+                        displayedActions.forEachIndexed { idx, action ->
+                            if (idx > 0) {
+                                HorizontalDivider(color = ObsidianOutline.copy(alpha = 0.55f))
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Surface(
+                                    color = if (action.isReadyNow) AetherCyan.copy(alpha = 0.16f) else ObsidianSurfaceHigh,
+                                    shape = RoundedCornerShape(8.dp),
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (action.isReadyNow) EmeraldSage.copy(alpha = 0.7f) else ObsidianOutline
+                                    )
+                                ) {
+                                    Text(
+                                        text = action.categoryTag,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (action.isReadyNow) EmeraldSage else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = action.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = if (action.isReadyNow) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = action.subtitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = { handleTownAction(action) },
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("town_action_${action.id}")
+                                ) {
+                                    Text(
+                                        text = action.ctaLabel,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (action.isReadyNow) GuildGold else AetherCyan
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -519,14 +804,15 @@ fun TownAndProfessionsScreen(
 
                 items(ProfessionType.entries, key = { it.name }) { profession ->
                     val xp = GameWorldCatalog.professionXpFor(hero, profession)
-                    val profLevel = GameWorldCatalog.professionLevel(xp)
-                    val levelProgress = (xp % 40L).toFloat() / 40f
+                    val profRating = StageRatingCatalog.forProfessionXp(xp)
+                    val levelProgress = StageRatingCatalog.professionProgressFraction(xp)
+                    val xpIntoStep = StageRatingCatalog.professionXpIntoStep(xp)
                     val masterBlueprint = GameWorldCatalog.villagers.firstOrNull { it.profession == profession }
                     val isSellingNow = masterBlueprint?.isSellingIn(dayPhase) == true
 
                     Card(
                         colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
-                        border = BorderStroke(1.dp, ObsidianOutline)
+                        border = BorderStroke(1.dp, Color(profRating.stage.colorHex).copy(alpha = 0.65f))
                     ) {
                         Column(
                             modifier = Modifier.padding(14.dp),
@@ -541,17 +827,13 @@ fun TownAndProfessionsScreen(
                                     Text(profession.displayName, style = MaterialTheme.typography.titleMedium, color = GuildGold)
                                     Text(profession.specialty, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
-                                Text("Lv.$profLevel", style = MaterialTheme.typography.labelLarge, color = AetherCyan)
+                                StageRatingBadge(rating = profRating)
                             }
 
-                            LinearProgressIndicator(
-                                progress = { levelProgress },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(7.dp)
-                                    .clip(RoundedCornerShape(4.dp)),
-                                color = AetherCyan,
-                                trackColor = ObsidianSurfaceHigh
+                            StageSubLevelMeter(
+                                rating = profRating,
+                                stepProgress = levelProgress,
+                                progressDetail = "$xpIntoStep/${StageRatingCatalog.XP_PER_PROFESSION_STEP} XP"
                             )
 
                             Row(
@@ -616,11 +898,26 @@ fun TownAndProfessionsScreen(
                     val currentProfLevel = GameWorldCatalog.professionLevel(
                         GameWorldCatalog.professionXpFor(hero, recipe.profession)
                     )
-                    val meetsReq = currentProfLevel >= recipe.requiredProfLevel && hero.gold >= recipe.goldCost
+                    val gearSlot = when (recipe.id) {
+                        "forge_weapon" -> EquipmentSlot.WEAPON
+                        "inscribe_charm" -> EquipmentSlot.CHARM
+                        else -> null
+                    }
+                    val currentGearTier = when (gearSlot) {
+                        EquipmentSlot.WEAPON -> hero.weaponTier
+                        EquipmentSlot.CHARM -> hero.charmTier
+                        null -> 0L
+                    }
+                    val isGearRecipe = gearSlot != null
+                    val atQualityCap = isGearRecipe && GameWorldCatalog.isAtQualityCap(currentGearTier)
+                    val atCeiling = isGearRecipe && GameWorldCatalog.isMaxEquipmentTier(currentGearTier)
+                    val pendingQualityQuest = gearSlot?.let { GameWorldCatalog.breakthroughQuestFor(it, currentGearTier) }
+                    val gearBlocked = atQualityCap || atCeiling
+                    val meetsReq = currentProfLevel >= recipe.requiredProfLevel && hero.gold >= recipe.goldCost && !gearBlocked
 
                     Card(
                         colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
-                        border = BorderStroke(1.dp, ObsidianOutline)
+                        border = BorderStroke(1.dp, if (atQualityCap) GuildGold else ObsidianOutline)
                     ) {
                         Row(
                             modifier = Modifier
@@ -629,13 +926,27 @@ fun TownAndProfessionsScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(recipe.title, style = MaterialTheme.typography.titleSmall)
+                                val reqStageLabel = GameWorldCatalog.professionReqLabel(recipe.requiredProfLevel)
                                 Text(
-                                    text = "${recipe.profession.displayName} Lv.${recipe.requiredProfLevel} • ${recipe.rewardSummary}",
+                                    text = "${recipe.profession.displayName} $reqStageLabel • ${recipe.rewardSummary}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = EmeraldSage
                                 )
+                                if (pendingQualityQuest != null) {
+                                    Text(
+                                        text = "Max ${pendingQualityQuest.fromQuality.displayName} reached — complete \"${pendingQualityQuest.title}\" for ${pendingQualityQuest.toQuality.displayName}!",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = GuildGold
+                                    )
+                                } else if (atCeiling) {
+                                    Text(
+                                        text = "Celestial Tier 10/10 ceiling reached!",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = AmethystArcane
+                                    )
+                                }
                             }
                             Spacer(Modifier.width(8.dp))
                             Button(
@@ -646,7 +957,13 @@ fun TownAndProfessionsScreen(
                             ) {
                                 Icon(Icons.Rounded.Build, contentDescription = null, modifier = Modifier.size(15.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("${recipe.goldCost}G")
+                                Text(
+                                    when {
+                                        atQualityCap -> "Quest"
+                                        atCeiling -> "MAX"
+                                        else -> "${recipe.goldCost}G"
+                                    }
+                                )
                             }
                         }
                     }
@@ -726,24 +1043,40 @@ fun TownAndProfessionsScreen(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = if (isGuildMember) "Adventurer's Guild Member" else "Not Yet a Guild Member",
+                                        text = when {
+                                            !isGuildUnlocked -> "Guild Locked — Academy Student"
+                                            isGuildMember -> "Adventurer's Guild Member"
+                                            else -> "Not Yet a Guild Member"
+                                        },
                                         style = MaterialTheme.typography.titleMedium,
-                                        color = if (isGuildMember) EmeraldSage else GuildGold
+                                        color = when {
+                                            !isGuildUnlocked -> MaterialTheme.colorScheme.onSurfaceVariant
+                                            isGuildMember -> EmeraldSage
+                                            else -> GuildGold
+                                        }
                                     )
                                     Text(
-                                        text = if (isGuildMember) {
-                                            "$completedQuestsCount Guild Quest(s) completed • Town & Dungeon contracts open"
-                                        } else {
-                                            "Visit the Guild or sign up for the Beginner Quest to join and unlock Town & Dungeon quests."
+                                        text = when {
+                                            !isGuildUnlocked -> "Complete the Academy tutorial banner above & graduate to unlock the Adventurer's Guild."
+                                            isGuildMember -> "$completedQuestsCount Guild Quest(s) completed • Town & Dungeon contracts open"
+                                            else -> "Visit the Guild or sign up for the Beginner Quest to join and unlock Town & Dungeon quests."
                                         },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                                 Icon(
-                                    imageVector = if (isGuildMember) Icons.Rounded.Verified else Icons.Rounded.Shield,
+                                    imageVector = when {
+                                        !isGuildUnlocked -> Icons.Rounded.Lock
+                                        isGuildMember -> Icons.Rounded.Verified
+                                        else -> Icons.Rounded.Shield
+                                    },
                                     contentDescription = null,
-                                    tint = if (isGuildMember) EmeraldSage else GuildGold
+                                    tint = when {
+                                        !isGuildUnlocked -> MaterialTheme.colorScheme.onSurfaceVariant
+                                        isGuildMember -> EmeraldSage
+                                        else -> GuildGold
+                                    }
                                 )
                             }
 
@@ -752,18 +1085,28 @@ fun TownAndProfessionsScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Button(
-                                    onClick = { showGuildHall = true },
-                                    colors = ButtonDefaults.buttonColors(containerColor = GuildGold, contentColor = ObsidianBg),
+                                    onClick = {
+                                        if (isGuildUnlocked) openGuildWithLoading() else onLockedGuildClick()
+                                    },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = if (isGuildUnlocked) GuildGold else ObsidianSurfaceHigh,
+                                        contentColor = if (isGuildUnlocked) ObsidianBg else MaterialTheme.colorScheme.onSurfaceVariant
+                                    ),
+                                    border = if (!isGuildUnlocked) BorderStroke(1.dp, ObsidianOutline) else null,
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(48.dp)
                                         .testTag("active_quests_open_guild_button")
                                 ) {
-                                    Icon(Icons.Rounded.AssignmentTurnedIn, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Icon(
+                                        if (isGuildUnlocked) Icons.Rounded.AssignmentTurnedIn else Icons.Rounded.Lock,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
                                     Spacer(Modifier.width(6.dp))
-                                    Text("Guild Hall")
+                                    Text(if (isGuildUnlocked) "Guild Hall" else "Guild Locked")
                                 }
-                                if (!isGuildMember && !GuildQuestCatalog.isQuestActive(hero, beginnerQuest.id) && !GuildQuestCatalog.isQuestCompleted(hero, beginnerQuest.id)) {
+                                if (isGuildUnlocked && !isGuildMember && !GuildQuestCatalog.isQuestActive(hero, beginnerQuest.id) && !GuildQuestCatalog.isQuestCompleted(hero, beginnerQuest.id)) {
                                     OutlinedButton(
                                         onClick = { onAcceptGuildQuest(beginnerQuest) },
                                         modifier = Modifier
@@ -859,6 +1202,57 @@ fun TownAndProfessionsScreen(
                     }
                 }
 
+                val qualityBreakthroughQuests = GameWorldCatalog.activeBreakthroughQuests(hero)
+                if (qualityBreakthroughQuests.isNotEmpty()) {
+                    item {
+                        Text(
+                            text = "Equipment Quality Quests (${qualityBreakthroughQuests.size})",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = GuildGold
+                        )
+                    }
+                    items(qualityBreakthroughQuests, key = { it.id }) { qQuest ->
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
+                            border = BorderStroke(1.5.dp, GuildGold)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(qQuest.title, style = MaterialTheme.typography.titleSmall, color = GuildGold, modifier = Modifier.weight(1f))
+                                    Text(
+                                        text = "${qQuest.fromQuality.displayName} -> ${qQuest.toQuality.displayName}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = AmethystArcane
+                                    )
+                                }
+                                Text("${qQuest.giver}: ${qQuest.description}", style = MaterialTheme.typography.bodySmall)
+                                Text(
+                                    text = "Rewards: Ascends ${qQuest.slot.label} to ${qQuest.toQuality.displayName} Tier 1/10 • +${qQuest.rewardGold}G • +${qQuest.rewardXp} XP",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = EmeraldSage
+                                )
+                                Button(
+                                    onClick = { onStartQualityQuest(qQuest) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = GuildGold, contentColor = ObsidianBg),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("town_launch_${qQuest.id}")
+                                ) {
+                                    Text("Start Breakthrough Trial -> ${qQuest.toQuality.displayName}")
+                                }
+                            }
+                        }
+                    }
+                }
+
                 item {
                     Text(
                         text = "Active Quests (${activeQuests.size})",
@@ -925,7 +1319,7 @@ fun TownAndProfessionsScreen(
                                         .height(48.dp)
                                         .testTag("run_active_quest_${quest.id}")
                                 ) {
-                                    Text(questActionButtonLabel(quest))
+                                    Text(questActionButtonLabel(quest, hero))
                                 }
                             }
                         }
@@ -1090,14 +1484,45 @@ fun TownAndProfessionsScreen(
         )
     }
 
+    if (showGuildLoading) {
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = {},
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            CharacterLoadingOverlay(
+                context = LoadingTransitionContext.OPENING_GUILD,
+                durationMillis = 1050,
+                animationsEnabled = animationsEnabled,
+                onSpeakQuip = { speakerId, line ->
+                    if (speakerId != null) {
+                        onSpeakGuildLine(speakerId, line, false)
+                    }
+                },
+                onFinished = {
+                    showGuildLoading = false
+                    showGuildHall = true
+                }
+            )
+        }
+    }
+
     if (showGuildHall) {
         GuildHallDialog(
             hero = hero,
+            creatures = creatures,
             dynamicQuests = dynamicQuests,
             aiBusy = aiBusy,
             endgameState = endgameState,
             isMusicMuted = !audioState.isZoneAudible(AmbientMusicZone.GUILD),
+            animationsEnabled = animationsEnabled,
+            lastGuildSpeech = lastGuildSpeech,
+            activeSpeakerId = activeGuildSpeakerId,
+            isGuildVoiceSpeaking = isGuildVoiceSpeaking,
+            isGuildVoiceMuted = isGuildVoiceMuted,
             onToggleMusicMute = { onToggleZoneMute(AmbientMusicZone.GUILD) },
+            onSpeakGuildLine = onSpeakGuildLine,
+            onToggleGuildVoiceMute = onToggleGuildVoiceMute,
+            onClaimGuildSummon = onClaimGuildSummon,
             onDismiss = { showGuildHall = false },
             onRefreshAiQuests = onRefreshAiQuests,
             onAcceptQuest = { quest ->
@@ -1106,7 +1531,9 @@ fun TownAndProfessionsScreen(
             },
             onLaunchQuestAction = { quest ->
                 launchQuest(quest)
-            }
+            },
+            onStartQualityQuest = onStartQualityQuest,
+            onStartBeginnerCombatTest = onStartBeginnerCombatTest
         )
     }
 
@@ -1130,6 +1557,8 @@ fun TownAndProfessionsScreen(
                     quest = quest,
                     heroLevel = hero.level.toInt(),
                     isMusicMuted = !audioState.isZoneAudible(AmbientMusicZone.MINI_GAME),
+                    animationsEnabled = animationsEnabled,
+                    lowGraphicsMode = lowGraphicsMode,
                     onToggleMusicMute = { onToggleZoneMute(AmbientMusicZone.MINI_GAME) },
                     onDismiss = { activeMiniGameQuest = null },
                     onCompleteQuest = { bonusGold, bonusAp ->
@@ -1212,14 +1641,25 @@ private fun MasterShopDialog(
                     wares.forEach { item ->
                         val affordable = hero.gold >= item.goldCost
                         val needsCompanion = item.effect == com.example.model.MasterShopEffect.UPGRADE_COMPANION_GEAR && activeCreature == null
-                        val maxWeapon = item.effect == com.example.model.MasterShopEffect.UPGRADE_WEAPON && hero.weaponTier >= 10L
-                        val maxCharm = item.effect == com.example.model.MasterShopEffect.UPGRADE_CHARM && hero.charmTier >= 10L
-                        val canBuy = affordable && !needsCompanion && !maxWeapon && !maxCharm
+                        val isWeaponItem = item.effect == com.example.model.MasterShopEffect.UPGRADE_WEAPON
+                        val isCharmItem = item.effect == com.example.model.MasterShopEffect.UPGRADE_CHARM
+                        val currentGearTier = when {
+                            isWeaponItem -> hero.weaponTier
+                            isCharmItem -> hero.charmTier
+                            else -> 0L
+                        }
+                        val gearMaxed = (isWeaponItem || isCharmItem) && GameWorldCatalog.isMaxEquipmentTier(currentGearTier)
+                        val qualityQuestPending = when {
+                            isWeaponItem -> GameWorldCatalog.breakthroughQuestFor(EquipmentSlot.WEAPON, hero.weaponTier)
+                            isCharmItem -> GameWorldCatalog.breakthroughQuestFor(EquipmentSlot.CHARM, hero.charmTier)
+                            else -> null
+                        }
+                        val canBuy = affordable && !needsCompanion && !gearMaxed && qualityQuestPending == null
 
                         Surface(
                             color = ObsidianSurfaceHigh,
                             shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.dp, ObsidianOutline),
+                            border = BorderStroke(1.dp, if (qualityQuestPending != null) GuildGold else ObsidianOutline),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
@@ -1231,6 +1671,13 @@ private fun MasterShopDialog(
                                     Text(item.categoryLabel, style = MaterialTheme.typography.labelSmall, color = EmeraldSage)
                                     Text(item.name, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
                                     Text(item.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    if (qualityQuestPending != null) {
+                                        Text(
+                                            text = "Quality cap (${qualityQuestPending.fromQuality.displayName} 10/10) — complete \"${qualityQuestPending.title}\" to unlock ${qualityQuestPending.toQuality.displayName}.",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = GuildGold
+                                        )
+                                    }
                                 }
                                 Spacer(Modifier.width(8.dp))
                                 Button(
@@ -1241,7 +1688,13 @@ private fun MasterShopDialog(
                                 ) {
                                     Icon(Icons.Rounded.ShoppingBag, contentDescription = null, modifier = Modifier.size(15.dp))
                                     Spacer(Modifier.width(4.dp))
-                                    Text(if (maxWeapon || maxCharm) "MAX" else "${item.goldCost}G")
+                                    Text(
+                                        when {
+                                            qualityQuestPending != null -> "QUEST"
+                                            gearMaxed -> "MAX"
+                                            else -> "${item.goldCost}G"
+                                        }
+                                    )
                                 }
                             }
                         }

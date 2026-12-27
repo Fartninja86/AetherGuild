@@ -164,11 +164,11 @@ class RpgRepository(
                 "element" to starterCreature.element,
                 "lore" to starterCreature.lore.take(600),
                 "personality" to starterCreature.personality.take(100),
-                "level" to starterCreature.level.coerceIn(1L, 99L),
+                "level" to starterCreature.level.coerceAtLeast(1L),
                 "bond" to starterCreature.bond.coerceIn(0L, 100L),
-                "baseAtk" to starterCreature.baseAtk.coerceIn(1L, 999L),
-                "baseDef" to starterCreature.baseDef.coerceIn(1L, 999L),
-                "baseSpd" to starterCreature.baseSpd.coerceIn(1L, 999L),
+                "baseAtk" to starterCreature.baseAtk.coerceAtLeast(1L),
+                "baseDef" to starterCreature.baseDef.coerceAtLeast(1L),
+                "baseSpd" to starterCreature.baseSpd.coerceAtLeast(1L),
                 "abilityName" to starterCreature.abilityName.take(50),
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
@@ -189,7 +189,7 @@ class RpgRepository(
                 "abilitySpheres" to 1L,
                 "keySpheres" to 1L,
                 "activeNodeId" to heroClass.startNodeId,
-                "unlockedNodeIds" to (listOf(heroClass.startNodeId) + initialUnlockedTokens).distinct().take(120),
+                "unlockedNodeIds" to (listOf(heroClass.startNodeId) + initialUnlockedTokens).distinct().take(160),
                 "townTier" to 1L,
                 "townDayPhase" to TownDayPhase.MORNING.name,
                 "dungeonsCleared" to 0L,
@@ -319,11 +319,11 @@ class RpgRepository(
                     "element" to creature.element,
                     "lore" to creature.lore.take(600),
                     "personality" to creature.personality.take(100),
-                    "level" to creature.level.coerceIn(1L, 99L),
+                    "level" to creature.level.coerceAtLeast(1L),
                     "bond" to creature.bond.coerceIn(0L, 100L),
-                    "baseAtk" to creature.baseAtk.coerceIn(1L, 999L),
-                    "baseDef" to creature.baseDef.coerceIn(1L, 999L),
-                    "baseSpd" to creature.baseSpd.coerceIn(1L, 999L),
+                    "baseAtk" to creature.baseAtk.coerceAtLeast(1L),
+                    "baseDef" to creature.baseDef.coerceAtLeast(1L),
+                    "baseSpd" to creature.baseSpd.coerceAtLeast(1L),
                     "abilityName" to creature.abilityName.take(50),
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
@@ -355,6 +355,22 @@ class RpgRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun deleteCreature(creatureId: String): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/creatures/$creatureId"
+        return try {
+            val uid = requireUserId()
+            val docRef = db.collection("users").document(uid).collection("creatures").document(creatureId)
+            docPath = docRef.path
+            docRef.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
             Result.failure(e)
         }
     }

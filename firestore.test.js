@@ -222,3 +222,66 @@ test("Authenticated owner: villagers, creatures, and journal subcollections CRUD
   await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("creatures").get());
   await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("journal").get());
 });
+
+test("Uncapped levels (> 99) and 70-tier equipment quality bounds validate cleanly", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const created = new Date(Date.now() - 10000);
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).set(validHeroPayload(ALICE_UID, created))
+  );
+
+  // Hero level beyond 99 and equipment tiers across qualities (up to 70) succeed
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      level: 175,
+      xp: 2500000,
+      sphereLevels: 1200,
+      weaponTier: 70,
+      charmTier: 41,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Out-of-bounds level (< 1) and equipment tiers (< 1 or > 70) fail
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      level: 0,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      weaponTier: 71,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      charmTier: 0,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Uncapped creature level and scaled stats succeed
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("creatures").doc("creature_uncapped").set({
+      userId: ALICE_UID,
+      speciesId: "ember_lynx",
+      customName: "Solaris",
+      epithet: "Celestial Flame",
+      element: "EMBER",
+      lore: "Ascended beyond mortal bounds.",
+      personality: "Radiant and fearless",
+      level: 240,
+      bond: 100,
+      baseAtk: 1450,
+      baseDef: 1120,
+      baseSpd: 1080,
+      abilityName: "Supernova Fang",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+});
+

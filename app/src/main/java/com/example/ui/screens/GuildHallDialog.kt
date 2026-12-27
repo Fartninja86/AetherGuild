@@ -41,6 +41,11 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,11 +53,23 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.example.data.EndgameProgressionState
+import com.example.model.AetherCreature
 import com.example.model.EndgameCatalog
+import com.example.model.EquipmentBreakthroughQuest
+import com.example.model.GameWorldCatalog
+import com.example.model.GearPerkId
+import com.example.model.GuildCastCatalog
+import com.example.model.GuildCharacterId
+import com.example.model.GuildCharacterProfile
 import com.example.model.GuildQuestCatalog
 import com.example.model.GuildQuestTemplate
+import com.example.model.GuildSpeechMessage
+import com.example.model.GuildSummonQuest
 import com.example.model.HeroProfile
 import com.example.model.QuestCategory
+import com.example.model.SphereGridCatalog
+import com.example.ui.components.StageRatingBadge
+import com.example.ui.components.StageSubLevelMeter
 import com.example.ui.theme.AetherCyan
 import com.example.ui.theme.AmethystArcane
 import com.example.ui.theme.EmberCoral
@@ -66,40 +83,101 @@ import com.example.ui.theme.ObsidianSurfaceHigh
 @Composable
 fun GuildHallDialog(
     hero: HeroProfile,
+    creatures: List<AetherCreature> = emptyList(),
     dynamicQuests: List<GuildQuestTemplate>,
     aiBusy: Boolean,
     endgameState: EndgameProgressionState = EndgameProgressionState(),
     isMusicMuted: Boolean = false,
+    animationsEnabled: Boolean = true,
+    lastGuildSpeech: GuildSpeechMessage? = null,
+    activeSpeakerId: GuildCharacterId? = null,
+    isGuildVoiceSpeaking: Boolean = false,
+    isGuildVoiceMuted: Boolean = false,
     onToggleMusicMute: () -> Unit = {},
+    onSpeakGuildLine: (GuildCharacterId, String, Boolean) -> Unit = { _, _, _ -> },
+    onToggleGuildVoiceMute: (GuildCharacterId, String) -> Unit = { _, _ -> },
+    onClaimGuildSummon: (GuildSummonQuest) -> Unit = {},
     onDismiss: () -> Unit,
     onRefreshAiQuests: () -> Unit,
     onAcceptQuest: (GuildQuestTemplate) -> Unit,
-    onLaunchQuestAction: (GuildQuestTemplate) -> Unit
+    onLaunchQuestAction: (GuildQuestTemplate) -> Unit,
+    onStartQualityQuest: (EquipmentBreakthroughQuest) -> Unit = {},
+    onStartBeginnerCombatTest: () -> Unit = {}
 ) {
     BackHandler(onBack = onDismiss)
 
-    val isMember = GuildQuestCatalog.isGuildMember(hero)
-    val completedCount = GuildQuestCatalog.completedQuestCount(hero)
-    val guildScore = EndgameCatalog.guildRankScore(
-        hero = hero,
-        claimedAchievementsCount = endgameState.claimedAchievementIds.size,
-        claimedStoriesCount = endgameState.claimedStoryChapterIds.size
-    )
-    val guildRank = EndgameCatalog.computeGuildRank(
-        hero = hero,
-        claimedAchievementsCount = endgameState.claimedAchievementIds.size,
-        claimedStoriesCount = endgameState.claimedStoryChapterIds.size
-    )
-    val nextRank = guildRank.next()
-    val beginnerQuest = GuildQuestCatalog.quests.first { it.category == QuestCategory.BEGINNER_TRIAL }
-    val beginnerActive = GuildQuestCatalog.isQuestActive(hero, beginnerQuest.id)
-    val beginnerDone = GuildQuestCatalog.isQuestCompleted(hero, beginnerQuest.id)
+    var selectedProfile by remember { mutableStateOf<GuildCharacterProfile?>(null) }
+    var bannerJokeSeed by remember { mutableStateOf(0) }
+    var bannerJokeOverride by remember { mutableStateOf<String?>(null) }
+    val pendingSummons = remember(hero, creatures) {
+        GuildCastCatalog.evaluateGuildSummons(hero, creatures)
+    }
+    val bannerSpeakerId = lastGuildSpeech?.speakerId
+        ?: pendingSummons.firstOrNull()?.callerId
+        ?: GuildCharacterId.EVELYN_MERCER
+    val bannerSpeaker = remember(bannerSpeakerId) { GuildCastCatalog.profileFor(bannerSpeakerId) }
+    val bannerMood = if (bannerJokeOverride != null) {
+        "UNHINGED JOKE"
+    } else {
+        lastGuildSpeech?.moodLabel
+            ?: pendingSummons.firstOrNull()?.urgencyLabel
+            ?: if (GuildQuestCatalog.isGuildMember(hero)) "FRONT DESK • ON DUTY" else "REGISTRATION DESK"
+    }
+    val bannerLine = bannerJokeOverride
+        ?: lastGuildSpeech?.text
+        ?: pendingSummons.firstOrNull()?.spokenLine
+        ?: GuildCastCatalog.opinionatedRegistrationLine(bannerSpeakerId, hero, creatures)
 
-    val activeQuests = GuildQuestCatalog.activeQuests(hero, dynamicQuests)
-    val availableQuests = GuildQuestCatalog.availableQuestsToAccept(hero, dynamicQuests)
-        .filterNot { it.id == beginnerQuest.id }
-    val lockedQuests = GuildQuestCatalog.lockedPreviewQuests(hero)
-        .filterNot { it.id == beginnerQuest.id }
+    LaunchedEffect(bannerSpeakerId, bannerLine) {
+        if (bannerJokeOverride == null) {
+            onSpeakGuildLine(bannerSpeakerId, bannerLine, false)
+        }
+    }
+
+    val isMember = remember(hero.unlockedNodeIds) { GuildQuestCatalog.isGuildMember(hero) }
+    val beginnerSupplyDone = remember(hero.unlockedNodeIds) { GuildQuestCatalog.isBeginnerSupplyDone(hero) }
+    val completedCount = remember(hero.unlockedNodeIds) { GuildQuestCatalog.completedQuestCount(hero) }
+    val guildScore = remember(hero, endgameState.claimedAchievementIds, endgameState.claimedStoryChapterIds) {
+        EndgameCatalog.guildRankScore(
+            hero = hero,
+            claimedAchievementsCount = endgameState.claimedAchievementIds.size,
+            claimedStoriesCount = endgameState.claimedStoryChapterIds.size
+        )
+    }
+    val guildRank = remember(hero, endgameState.claimedAchievementIds, endgameState.claimedStoryChapterIds) {
+        EndgameCatalog.computeGuildRank(
+            hero = hero,
+            claimedAchievementsCount = endgameState.claimedAchievementIds.size,
+            claimedStoriesCount = endgameState.claimedStoryChapterIds.size
+        )
+    }
+    val equippedPerk = remember(endgameState.equippedPerkId) { GearPerkId.fromId(endgameState.equippedPerkId) }
+    val skillRating = remember(hero, equippedPerk, guildRank) {
+        SphereGridCatalog.evaluateSkillPlatform(
+            profile = hero,
+            activeCreature = null,
+            equippedPerk = equippedPerk,
+            guildRank = guildRank
+        )
+    }
+    val nextRank = guildRank.next()
+    val beginnerQuest = remember {
+        GuildQuestCatalog.quests.first { it.category == QuestCategory.BEGINNER_TRIAL }
+    }
+    val beginnerActive = remember(hero.unlockedNodeIds) { GuildQuestCatalog.isQuestActive(hero, beginnerQuest.id) }
+    val beginnerDone = remember(hero.unlockedNodeIds) { GuildQuestCatalog.isQuestCompleted(hero, beginnerQuest.id) }
+
+    val activeQuests = remember(hero.unlockedNodeIds, dynamicQuests) {
+        GuildQuestCatalog.activeQuests(hero, dynamicQuests)
+    }
+    val availableQuests = remember(hero.unlockedNodeIds, dynamicQuests) {
+        GuildQuestCatalog.availableQuestsToAccept(hero, dynamicQuests)
+            .filterNot { it.id == beginnerQuest.id }
+    }
+    val lockedQuests = remember(hero.unlockedNodeIds) {
+        GuildQuestCatalog.lockedPreviewQuests(hero)
+            .filterNot { it.id == beginnerQuest.id }
+    }
 
     Dialog(onDismissRequest = onDismiss) {
         Card(
@@ -154,6 +232,44 @@ fun GuildHallDialog(
                     }
                 }
 
+                // Active Speaking Secretary / Trainer / Guildmaster Voice Banner
+                GuildCouncilVoiceBanner(
+                    profile = bannerSpeaker,
+                    moodLabel = bannerMood,
+                    spokenText = bannerLine,
+                    isSpeaking = isGuildVoiceSpeaking && activeSpeakerId == bannerSpeaker.id,
+                    isVoiceMuted = isGuildVoiceMuted,
+                    animationsEnabled = animationsEnabled,
+                    onReplay = { onSpeakGuildLine(bannerSpeaker.id, bannerLine, true) },
+                    onTellJoke = {
+                        val joke = GuildCastCatalog.unhingedJoke(bannerSpeaker.id, hero, creatures, bannerJokeSeed)
+                        bannerJokeSeed += 1
+                        bannerJokeOverride = joke
+                        onSpeakGuildLine(bannerSpeaker.id, joke, true)
+                    },
+                    onToggleMute = { onToggleGuildVoiceMute(bannerSpeaker.id, bannerLine) },
+                    onOpenProfile = { selectedProfile = bannerSpeaker }
+                )
+
+                // Guild Council Roster & Rule-Driven Summons Quests
+                GuildCouncilSection(
+                    summons = pendingSummons,
+                    activeSpeakerId = activeSpeakerId,
+                    isSpeaking = isGuildVoiceSpeaking,
+                    animationsEnabled = animationsEnabled,
+                    onSelectCharacter = { member ->
+                        selectedProfile = member
+                        onSpeakGuildLine(member.id, member.greetingLine, true)
+                    },
+                    onSpeakLine = { id, line -> onSpeakGuildLine(id, line, true) },
+                    onClaimSummons = { summon ->
+                        onClaimGuildSummon(summon)
+                        if (summon.actionType == com.example.model.GuildSummonAction.START_COMBAT_TEST) {
+                            onDismiss()
+                        }
+                    }
+                )
+
                 // Guild Rank Standing & Passive Stat Bonus Card
                 Surface(
                     color = ObsidianSurfaceHigh,
@@ -201,6 +317,64 @@ fun GuildHallDialog(
                         } else {
                             Text("Highest Guild Standing Achieved!", style = MaterialTheme.typography.labelSmall, color = GuildGold)
                         }
+                        Surface(
+                            color = ObsidianBg,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, GuildGold.copy(alpha = 0.55f))
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Skill Platform: ${skillRating.overallRating.fullLabel}",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = GuildGold,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    StageRatingBadge(rating = skillRating.overallRating)
+                                }
+                                StageSubLevelMeter(
+                                    rating = skillRating.overallRating,
+                                    stepProgress = skillRating.stepProgress,
+                                    progressDetail = "Score ${skillRating.totalScore} • ${skillRating.unlockedSkillCount} Active Skills"
+                                )
+                                Text(
+                                    text = "Dummy Trial: ${skillRating.dummyTrialRating?.fullLabel ?: "Unassessed (Trial Pending)"}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = EmeraldSage
+                                )
+                                Text(
+                                    text = skillRating.guildAppraisalNote,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                if (isMember) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            onDismiss()
+                                            onStartBeginnerCombatTest()
+                                        },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(48.dp)
+                                            .padding(top = 4.dp)
+                                            .testTag("guild_retest_dummy_button")
+                                    ) {
+                                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp), tint = AetherCyan)
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("Spar Guild Dummy (Re-Test Skills)")
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -229,13 +403,63 @@ fun GuildHallDialog(
                             modifier = Modifier.padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text("BEGINNER QUEST • JOIN THE GUILD", style = MaterialTheme.typography.labelSmall, color = GuildGold)
+                            Text("BEGINNER QUEST • 2-PART GUILD INITIATION", style = MaterialTheme.typography.labelSmall, color = GuildGold)
                             Text(beginnerQuest.title, style = MaterialTheme.typography.titleSmall)
                             Text(
                                 text = "${beginnerQuest.giver}: \"${beginnerQuest.description}\"",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            Surface(
+                                color = ObsidianBg,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, ObsidianOutline)
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.CheckCircle,
+                                            contentDescription = null,
+                                            tint = if (beginnerSupplyDone) EmeraldSage else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = if (beginnerSupplyDone) "Part 1: Supply Sorting Match (Completed)" else "Part 1: Supply Sorting Match (Pending)",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (beginnerSupplyDone) EmeraldSage else AetherCyan
+                                        )
+                                    }
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Shield,
+                                            contentDescription = null,
+                                            tint = if (beginnerSupplyDone) GuildGold else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = "Part 2: Combat Test vs. Guild Training Dummy",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (beginnerSupplyDone) GuildGold else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Text(
+                                        text = "Skill Platform Preview: ${skillRating.overallRating.fullLabel} • Score ${skillRating.totalScore}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = AmethystArcane
+                                    )
+                                }
+                            }
                             Text(
                                 text = "Rewards: +${beginnerQuest.rewardGold}G, +${beginnerQuest.rewardAp} AP, ${beginnerQuest.rewardSphereSummary}",
                                 style = MaterialTheme.typography.labelSmall,
@@ -254,7 +478,7 @@ fun GuildHallDialog(
                                     Spacer(Modifier.width(6.dp))
                                     Text("Sign Up for Beginner Quest")
                                 }
-                            } else {
+                            } else if (!beginnerSupplyDone) {
                                 Button(
                                     onClick = {
                                         onDismiss()
@@ -268,7 +492,63 @@ fun GuildHallDialog(
                                 ) {
                                     Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text("Start Initiation Supply Match")
+                                    Text("Part 1/2: Play Supply Sorting Match")
+                                }
+                            } else {
+                                Button(
+                                    onClick = {
+                                        onDismiss()
+                                        onStartBeginnerCombatTest()
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = GuildGold, contentColor = ObsidianBg),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("start_beginner_combat_test_button")
+                                ) {
+                                    Icon(Icons.Rounded.Shield, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Part 2/2: Combat Test vs. Guild Dummy")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Triggered Equipment Quality Breakthrough Quests
+                val qualityQuests = GameWorldCatalog.activeBreakthroughQuests(hero)
+                if (qualityQuests.isNotEmpty()) {
+                    Text("Triggered Equipment Quality Quests", style = MaterialTheme.typography.titleSmall, color = GuildGold)
+                    qualityQuests.forEach { qQuest ->
+                        Surface(
+                            color = ObsidianSurfaceHigh,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.5.dp, GuildGold)
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(qQuest.title, style = MaterialTheme.typography.titleSmall, color = GuildGold)
+                                Text(
+                                    text = "${qQuest.giver}: ${qQuest.description}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = "Rewards: Ascends ${qQuest.slot.label} to ${qQuest.toQuality.displayName} (Tier 1/10) • +${qQuest.rewardGold}G • +${qQuest.rewardAp} AP",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = EmeraldSage
+                                )
+                                Button(
+                                    onClick = {
+                                        onDismiss()
+                                        onStartQualityQuest(qQuest)
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = AmethystArcane, contentColor = ObsidianBg),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("guild_launch_${qQuest.id}")
+                                ) {
+                                    Text("Start Breakthrough Trial -> ${qQuest.toQuality.displayName}")
                                 }
                             }
                         }
@@ -309,7 +589,7 @@ fun GuildHallDialog(
                                         .height(48.dp)
                                         .testTag("guild_launch_${quest.id}")
                                 ) {
-                                    Text(questActionButtonLabel(quest))
+                                    Text(questActionButtonLabel(quest, hero))
                                 }
                             }
                         }
@@ -536,10 +816,35 @@ fun GuildHallDialog(
             }
         }
     }
+
+    selectedProfile?.let { profile ->
+        GuildCharacterProfileDialog(
+            profile = profile,
+            hero = hero,
+            creatures = creatures,
+            pendingSummons = pendingSummons,
+            isSpeaking = isGuildVoiceSpeaking && activeSpeakerId == profile.id,
+            animationsEnabled = animationsEnabled,
+            onSpeakLine = { id, line -> onSpeakGuildLine(id, line, true) },
+            onClaimSummons = { summon ->
+                onClaimGuildSummon(summon)
+                if (summon.actionType == com.example.model.GuildSummonAction.START_COMBAT_TEST) {
+                    onDismiss()
+                }
+            },
+            onDismiss = { selectedProfile = null }
+        )
+    }
 }
 
-fun questActionButtonLabel(quest: GuildQuestTemplate): String = when (quest.category) {
-    QuestCategory.BEGINNER_TRIAL -> "Play Initiation Supply Match"
+fun questActionButtonLabel(quest: GuildQuestTemplate, hero: HeroProfile? = null): String = when (quest.category) {
+    QuestCategory.BEGINNER_TRIAL -> {
+        if (hero != null && GuildQuestCatalog.isBeginnerSupplyDone(hero)) {
+            "Part 2/2: Combat Test vs. Guild Dummy"
+        } else {
+            "Part 1/2: Supply Sorting Match"
+        }
+    }
     QuestCategory.TOWN_MATCH -> "Play Item Matching Mini-Game"
     QuestCategory.TOWN_HIDDEN_OBJECTS -> "Search Town Scene"
     QuestCategory.TOWN_PATROL_COMBAT -> "Confront ${quest.targetFoeName}"
