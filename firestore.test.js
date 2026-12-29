@@ -285,3 +285,37 @@ test("Uncapped levels (> 99) and 70-tier equipment quality bounds validate clean
   );
 });
 
+test("All 17 HeroClass values (including SPELLGUNNER) and up to 600 unlockedNodeIds succeed", async () => {
+  const allClasses = [
+    "AETHERBLADE", "SHADOW_ASSASSIN", "BERSERKER", "DRAGOON",
+    "VERDANT_WARDEN", "SPELLGUNNER", "STARFALL_ARCHER", "AEGIS_PALADIN",
+    "RUNESMITH", "IRON_BASTION", "CHRONOMANCER", "PYROMANCER",
+    "FROSTWEAVER", "SPELLBLADE", "SOUL_REAVER", "BEAST_CALLER",
+    "ALCHEMIST_TACTICIAN",
+  ];
+  const now = new Date(Date.now() - 5000);
+
+  for (let i = 0; i < allClasses.length; i++) {
+    const uid = `hero_class_${i}`;
+    const db = testEnv.authenticatedContext(uid).firestore();
+    const payload = validHeroPayload(uid, now);
+    payload.heroClass = allClasses[i];
+    payload.unlockedNodeIds = ["ab_start", "race_drakkin", "gender_male", "init_stage_r_1"];
+    await assertSucceeds(db.collection("users").doc(uid).set(payload));
+  }
+
+  // Boundary: 600 tokens succeeds, 601 fails
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const boundaryPayload = validHeroPayload(ALICE_UID, now);
+  boundaryPayload.heroClass = "SPELLGUNNER";
+  boundaryPayload.unlockedNodeIds = Array.from({ length: 600 }, (_, i) => `tok_${i}`);
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).set(boundaryPayload));
+
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      unlockedNodeIds: Array.from({ length: 601 }, (_, i) => `tok_${i}`),
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+});
+

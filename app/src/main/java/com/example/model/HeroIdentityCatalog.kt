@@ -165,6 +165,71 @@ enum class HeroCloakStyle(val label: String, val tagline: String) {
     EMBER_PLATE("Ember Plate", "Forged brass gorget & glowing seams")
 }
 
+enum class StudioLightingMood(
+    val label: String,
+    @DrawableRes val backdropResId: Int?,
+    val tintHex: Long
+) {
+    DAWN_HEARTH("Dawn Hearth", R.drawable.img_studio_dawn_hearth_1798541077298, 0x33FFD54F),
+    MOONLIT_SANCTUM("Moonlit Sanctum", R.drawable.img_studio_moonlit_sanctum_1798541080068, 0x334CC4E8),
+    EMBER_FORGE("Ember Forge", R.drawable.img_studio_ember_forge_1798541079023, 0x36FF7043),
+    NEUTRAL_STUDIO("Obsidian Studio", null, 0x00000000)
+}
+
+enum class ArmorTextureFinish(
+    val label: String,
+    val usesHdOverlay: Boolean,
+    val tintHex: Long,
+    val sheenAlpha: Float
+) {
+    MATTE_LEATHER("Matte Leather", false, 0xFF6D4C41, 0.14f),
+    BRUSHED_STEEL("HD Brushed Steel", true, 0xFFB0BEC5, 0.34f),
+    MOLTEN_BRASS("HD Molten Brass", true, 0xFFFFB300, 0.38f),
+    STARLIT_SILK("HD Starlit Silk", true, 0xFF80DEEA, 0.32f),
+    OBSIDIAN_SCALE("HD Obsidian Scale", true, 0xFF9575CD, 0.36f)
+}
+
+enum class HairStyleOption(val label: String) {
+    SWEPT_VANGUARD("Swept"),
+    CROWN_BRAID("Crown Braid"),
+    WILD_MANE("Wild Mane"),
+    RONIN_KNOT("Ronin Knot"),
+    NOBLE_WAVE("Noble Wave"),
+    SHORT_TACTICAL("Tactical")
+}
+
+enum class BodyBuildOption(val label: String, val widthFactor: Float) {
+    LITHESOME("Lithesome", 0.90f),
+    BALANCED("Balanced", 1.00f),
+    STALWART("Stalwart", 1.12f),
+    TITANIC("Titanic", 1.24f)
+}
+
+enum class HeroVoiceArchetype(val label: String, val battleCry: String) {
+    RESOLUTE("Resolute", "Stand firm—we hold the dawn!"),
+    ARCANE("Arcane", "Threads of fate, bend to my will!"),
+    FIERCE("Fierce", "Steel and thunder! No retreat!"),
+    SERENE("Serene", "Breathe deep. Strike true."),
+    WANDERER("Wanderer", "Another road, another legend.")
+}
+
+enum class HeroOrnamentStyle(val label: String) {
+    NONE("None"),
+    BROW_CIRCLET("Circlet"),
+    EAR_RUNES("Ear Runes"),
+    EMBER_HORNS("Crown Horns"),
+    STAR_HALO("Star Halo"),
+    BATTLE_VISOR("Visor")
+}
+
+enum class HeroAuraPreset(val label: String) {
+    SOFT_GLEAM("Soft Gleam"),
+    GOLDEN_EMBERS("Embers"),
+    AETHER_RING("Aether Ring"),
+    VOID_WISPS("Void Wisps"),
+    EMERALD_PETALS("Petals")
+}
+
 data class CharacterAppearanceCustom(
     val primaryAccentIndex: Int = 0,
     val secondaryAccentIndex: Int = 1,
@@ -174,7 +239,18 @@ data class CharacterAppearanceCustom(
     val hueShiftDegrees: Float = 0f,
     val brightnessShift: Float = 0f,
     val contrastFactor: Float = 1.02f,
-    val constellationCount: Int = 5
+    val constellationCount: Int = 5,
+    val hairStyle: HairStyleOption = HairStyleOption.SWEPT_VANGUARD,
+    val hairColorIndex: Int = 0,
+    val eyeGlowIndex: Int = 1,
+    val bodyBuild: BodyBuildOption = BodyBuildOption.BALANCED,
+    val statureScale: Float = 1.0f,
+    val voiceArchetype: HeroVoiceArchetype = HeroVoiceArchetype.RESOLUTE,
+    val armorFinish: ArmorTextureFinish = ArmorTextureFinish.BRUSHED_STEEL,
+    val lightingMood: StudioLightingMood = StudioLightingMood.DAWN_HEARTH,
+    val ornamentStyle: HeroOrnamentStyle = HeroOrnamentStyle.BROW_CIRCLET,
+    val auraPreset: HeroAuraPreset = HeroAuraPreset.AETHER_RING,
+    val hdTexturesEnabled: Boolean = true
 )
 
 data class CharacterAppearanceDna(
@@ -192,7 +268,18 @@ data class CharacterAppearanceDna(
     val cloakStyle: HeroCloakStyle = HeroCloakStyle.NOMAD_CLOAK,
     val constellationCount: Int,
     val signatureFinisherTitle: String,
-    val uniqueLookSummary: String
+    val uniqueLookSummary: String,
+    val hairStyle: HairStyleOption = HairStyleOption.SWEPT_VANGUARD,
+    val hairColor: Color = Color(0xFF2B211B),
+    val eyeGlowColor: Color = Color(0xFF4BE2EC),
+    val bodyBuild: BodyBuildOption = BodyBuildOption.BALANCED,
+    val statureScale: Float = 1.0f,
+    val voiceArchetype: HeroVoiceArchetype = HeroVoiceArchetype.RESOLUTE,
+    val armorFinish: ArmorTextureFinish = ArmorTextureFinish.BRUSHED_STEEL,
+    val lightingMood: StudioLightingMood = StudioLightingMood.DAWN_HEARTH,
+    val ornamentStyle: HeroOrnamentStyle = HeroOrnamentStyle.BROW_CIRCLET,
+    val auraPreset: HeroAuraPreset = HeroAuraPreset.AETHER_RING,
+    val hdTexturesEnabled: Boolean = true
 )
 
 object HeroIdentityCatalog {
@@ -219,6 +306,28 @@ object HeroIdentityCatalog {
         Color(0xFF5E96FF),
         Color(0xFFF06292),
         Color(0xFFFFD54F)
+    )
+
+    val hairColorPalette = listOf(
+        Color(0xFF231B18), // Obsidian Ink
+        Color(0xFFE7C78D), // Golden Wheat
+        Color(0xFF8D4029), // Ember Auburn
+        Color(0xFFDCE6F2), // Silver Frost
+        Color(0xFF4A3163), // Twilight Plum
+        Color(0xFF2C5C69), // Abyssal Teal
+        Color(0xFFB71C1C), // Crimson Flame
+        Color(0xFF3E6B4F)  // Moss Jade
+    )
+
+    val eyeGlowPalette = listOf(
+        Color(0xFFF3C65F), // Guild Gold
+        Color(0xFF4BE2EC), // Aether Cyan
+        Color(0xFFFF7043), // Dragon Ember
+        Color(0xFF69F0AE), // Spirit Jade
+        Color(0xFFB388FF), // Void Amethyst
+        Color(0xFFFFFFFF), // Astral White
+        Color(0xFFF48FB1), // Rose Starlight
+        Color(0xFF80D8FF)  // Glacial Sky
     )
 
     private val finisherAdjectives = listOf(
@@ -345,7 +454,18 @@ object HeroIdentityCatalog {
             hueShiftDegrees = ((mix1 % 53) - 26).toFloat(),
             brightnessShift = ((mix2 % 23) - 11).toFloat(),
             contrastFactor = 0.94f + ((mix3 % 18) / 100f),
-            constellationCount = 3 + (mix3 % 5)
+            constellationCount = 3 + (mix3 % 5),
+            hairStyle = HairStyleOption.entries[mix1 % HairStyleOption.entries.size],
+            hairColorIndex = mix2 % hairColorPalette.size,
+            eyeGlowIndex = mix3 % eyeGlowPalette.size,
+            bodyBuild = BodyBuildOption.entries[mix1 % BodyBuildOption.entries.size],
+            statureScale = 0.92f + ((mix2 % 18) / 100f),
+            voiceArchetype = HeroVoiceArchetype.entries[mix3 % HeroVoiceArchetype.entries.size],
+            armorFinish = ArmorTextureFinish.entries[mix1 % ArmorTextureFinish.entries.size],
+            lightingMood = StudioLightingMood.entries[mix2 % 3], // prefer one of the 3 HD backdrops
+            ornamentStyle = HeroOrnamentStyle.entries[mix3 % HeroOrnamentStyle.entries.size],
+            auraPreset = HeroAuraPreset.entries[mix1 % HeroAuraPreset.entries.size],
+            hdTexturesEnabled = true
         )
     }
 
@@ -382,6 +502,18 @@ object HeroIdentityCatalog {
         val cloak = custom?.cloakStyle ?: HeroCloakStyle.entries[mix3 % HeroCloakStyle.entries.size]
         val stars = custom?.constellationCount?.coerceIn(0, 7) ?: (3 + (mix3 % 5))
 
+        val hairStyle = custom?.hairStyle ?: HairStyleOption.entries[mix1 % HairStyleOption.entries.size]
+        val hairColor = hairColorPalette[(custom?.hairColorIndex ?: (mix2 % hairColorPalette.size)).coerceIn(0, hairColorPalette.lastIndex)]
+        val eyeGlow = eyeGlowPalette[(custom?.eyeGlowIndex ?: (mix3 % eyeGlowPalette.size)).coerceIn(0, eyeGlowPalette.lastIndex)]
+        val bodyBuild = custom?.bodyBuild ?: BodyBuildOption.entries[mix1 % BodyBuildOption.entries.size]
+        val stature = custom?.statureScale?.coerceIn(0.88f, 1.14f) ?: 1.0f
+        val voice = custom?.voiceArchetype ?: HeroVoiceArchetype.entries[mix3 % HeroVoiceArchetype.entries.size]
+        val armorFinish = custom?.armorFinish ?: ArmorTextureFinish.BRUSHED_STEEL
+        val lightingMood = custom?.lightingMood ?: StudioLightingMood.DAWN_HEARTH
+        val ornament = custom?.ornamentStyle ?: HeroOrnamentStyle.BROW_CIRCLET
+        val aura = custom?.auraPreset ?: HeroAuraPreset.AETHER_RING
+        val hdEnabled = custom?.hdTexturesEnabled ?: true
+
         val adj = finisherAdjectives[mix1 % finisherAdjectives.size]
         val nouns = finisherNouns[heroClass] ?: listOf("Aether Finisher")
         val noun = nouns[mix2 % nouns.size]
@@ -389,7 +521,7 @@ object HeroIdentityCatalog {
 
         val idDisplay = seedCode.removePrefix("seed_").uppercase()
         val markText = if (mark == DistinguishingMark.NONE) cloak.label else "${mark.label} • ${cloak.label}"
-        val summary = "${gender.displayName} ${race.displayName} • $markText • #$idDisplay"
+        val summary = "${gender.displayName} ${race.displayName} • ${armorFinish.label} • $markText • #$idDisplay"
 
         return CharacterAppearanceDna(
             seedCode = seedCode,
@@ -406,7 +538,18 @@ object HeroIdentityCatalog {
             cloakStyle = cloak,
             constellationCount = stars,
             signatureFinisherTitle = finisherTitle,
-            uniqueLookSummary = summary
+            uniqueLookSummary = summary,
+            hairStyle = hairStyle,
+            hairColor = hairColor,
+            eyeGlowColor = eyeGlow,
+            bodyBuild = bodyBuild,
+            statureScale = stature,
+            voiceArchetype = voice,
+            armorFinish = armorFinish,
+            lightingMood = lightingMood,
+            ornamentStyle = ornament,
+            auraPreset = aura,
+            hdTexturesEnabled = hdEnabled
         )
     }
 }
@@ -442,6 +585,17 @@ class CharacterAppearanceStore(context: Context, private val userId: String) {
             .putFloat(KEY_BRIGHTNESS, custom.brightnessShift)
             .putFloat(KEY_CONTRAST, custom.contrastFactor)
             .putInt(KEY_STARS, custom.constellationCount)
+            .putString(KEY_HAIR_STYLE, custom.hairStyle.name)
+            .putInt(KEY_HAIR_COLOR, custom.hairColorIndex)
+            .putInt(KEY_EYE_GLOW, custom.eyeGlowIndex)
+            .putString(KEY_BODY_BUILD, custom.bodyBuild.name)
+            .putFloat(KEY_STATURE, custom.statureScale)
+            .putString(KEY_VOICE, custom.voiceArchetype.name)
+            .putString(KEY_ARMOR_FINISH, custom.armorFinish.name)
+            .putString(KEY_LIGHTING_MOOD, custom.lightingMood.name)
+            .putString(KEY_ORNAMENT, custom.ornamentStyle.name)
+            .putString(KEY_AURA, custom.auraPreset.name)
+            .putBoolean(KEY_HD_TEX, custom.hdTexturesEnabled)
             .apply()
         CharacterAppearanceBus.notifyChanged()
     }
@@ -460,7 +614,25 @@ class CharacterAppearanceStore(context: Context, private val userId: String) {
             hueShiftDegrees = prefs.getFloat(KEY_HUE, 0f).coerceIn(-36f, 36f),
             brightnessShift = prefs.getFloat(KEY_BRIGHTNESS, 0f).coerceIn(-20f, 20f),
             contrastFactor = prefs.getFloat(KEY_CONTRAST, 1.02f).coerceIn(0.86f, 1.24f),
-            constellationCount = prefs.getInt(KEY_STARS, 5).coerceIn(0, 7)
+            constellationCount = prefs.getInt(KEY_STARS, 5).coerceIn(0, 7),
+            hairStyle = HairStyleOption.entries.firstOrNull { it.name == prefs.getString(KEY_HAIR_STYLE, null) }
+                ?: HairStyleOption.SWEPT_VANGUARD,
+            hairColorIndex = prefs.getInt(KEY_HAIR_COLOR, 0).coerceIn(0, HeroIdentityCatalog.hairColorPalette.lastIndex),
+            eyeGlowIndex = prefs.getInt(KEY_EYE_GLOW, 1).coerceIn(0, HeroIdentityCatalog.eyeGlowPalette.lastIndex),
+            bodyBuild = BodyBuildOption.entries.firstOrNull { it.name == prefs.getString(KEY_BODY_BUILD, null) }
+                ?: BodyBuildOption.BALANCED,
+            statureScale = prefs.getFloat(KEY_STATURE, 1.0f).coerceIn(0.88f, 1.14f),
+            voiceArchetype = HeroVoiceArchetype.entries.firstOrNull { it.name == prefs.getString(KEY_VOICE, null) }
+                ?: HeroVoiceArchetype.RESOLUTE,
+            armorFinish = ArmorTextureFinish.entries.firstOrNull { it.name == prefs.getString(KEY_ARMOR_FINISH, null) }
+                ?: ArmorTextureFinish.BRUSHED_STEEL,
+            lightingMood = StudioLightingMood.entries.firstOrNull { it.name == prefs.getString(KEY_LIGHTING_MOOD, null) }
+                ?: StudioLightingMood.DAWN_HEARTH,
+            ornamentStyle = HeroOrnamentStyle.entries.firstOrNull { it.name == prefs.getString(KEY_ORNAMENT, null) }
+                ?: HeroOrnamentStyle.BROW_CIRCLET,
+            auraPreset = HeroAuraPreset.entries.firstOrNull { it.name == prefs.getString(KEY_AURA, null) }
+                ?: HeroAuraPreset.AETHER_RING,
+            hdTexturesEnabled = prefs.getBoolean(KEY_HD_TEX, true)
         )
     }
 
@@ -480,5 +652,16 @@ class CharacterAppearanceStore(context: Context, private val userId: String) {
         private const val KEY_BRIGHTNESS = "brightness_shift"
         private const val KEY_CONTRAST = "contrast_factor"
         private const val KEY_STARS = "constellation_count"
+        private const val KEY_HAIR_STYLE = "hair_style"
+        private const val KEY_HAIR_COLOR = "hair_color_idx"
+        private const val KEY_EYE_GLOW = "eye_glow_idx"
+        private const val KEY_BODY_BUILD = "body_build"
+        private const val KEY_STATURE = "stature_scale"
+        private const val KEY_VOICE = "voice_archetype"
+        private const val KEY_ARMOR_FINISH = "armor_finish"
+        private const val KEY_LIGHTING_MOOD = "lighting_mood"
+        private const val KEY_ORNAMENT = "ornament_style"
+        private const val KEY_AURA = "aura_preset"
+        private const val KEY_HD_TEX = "hd_textures"
     }
 }

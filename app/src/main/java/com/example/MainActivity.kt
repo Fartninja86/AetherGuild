@@ -96,6 +96,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.audio.AmbientMusicPlayer
 import com.example.audio.AmbientMusicZone
 import com.example.audio.CharacterVoiceEngine
+import com.example.audio.EventMusicGenre
 import com.example.audio.GuildVoicePlayer
 import com.example.audio.NeuralVoiceSpec
 import com.example.audio.SoundEffectKind
@@ -138,6 +139,7 @@ import com.example.ui.components.ActiveAreaRadarDialog
 import com.example.ui.components.ActiveCornerMinimapHud
 import com.example.ui.components.GameHintIds
 import com.example.ui.components.HeroPortraitAvatar
+import com.example.ui.components.NowPlayingLyricsBar
 import com.example.ui.screens.AcademySortingScreen
 import com.example.ui.screens.AcademyTutorialScreen
 import com.example.ui.screens.ActionCombatOverlay
@@ -614,14 +616,24 @@ private fun AetherguildRoot(
                     )
                 }
 
+                var activeWildGenre by remember { mutableStateOf<EventMusicGenre?>(null) }
+                var balladBusy by remember { mutableStateOf(false) }
+                var balladError by remember { mutableStateOf<String?>(null) }
+
                 val currentMusicZone = when {
                     selectedTab == MainTab.TOWN && inMiniGameOverlay -> AmbientMusicZone.MINI_GAME
                     selectedTab == MainTab.TOWN && inGuildHallOverlay -> AmbientMusicZone.GUILD
                     selectedTab == MainTab.DUNGEON -> AmbientMusicZone.DUNGEON
                     else -> AmbientMusicZone.TOWN
                 }
-                LaunchedEffect(currentMusicZone) {
+                LaunchedEffect(currentMusicZone, activeWildGenre) {
                     musicPlayer.setZone(currentMusicZone)
+                    val wildGenre = activeWildGenre
+                    if (wildGenre != null && selectedTab == MainTab.TOWN) {
+                        musicPlayer.setEventGenre(wildGenre, forceLock = false)
+                    } else if (!audioState.genreLocked) {
+                        musicPlayer.setEventGenre(EventMusicGenre.forZone(currentMusicZone), forceLock = false)
+                    }
                 }
                 LaunchedEffect(hero.heroName) {
                     viewModel.syncSagaHeroName(hero.heroName)
@@ -1214,6 +1226,7 @@ private fun AetherguildRoot(
                                                     viewModel.triggerTownEvent(hero, event)
                                                 },
                                                 onRestAtLodgings = { lodging ->
+                                                    musicPlayer.setEventGenre(EventMusicGenre.CAMP_LULLABY, forceLock = false)
                                                     viewModel.restAtLodgings(hero, lodging)
                                                 },
                                                 onTrainAtMasterSchool = { school ->
@@ -1310,7 +1323,8 @@ private fun AetherguildRoot(
                                                 onDiscoverMapNode = { node -> viewModel.discoverMapNodeOnFoot(node) },
                                                 onGrantOpenWorldReward = { goldDelta, xpDelta, label ->
                                                     viewModel.grantOpenWorldReward(hero, goldDelta, xpDelta, label)
-                                                }
+                                                },
+                                                onEventGenreChange = { genre -> activeWildGenre = genre }
                                             )
 
                                             MainTab.SPHERE_GRID -> SphereGridScreen(
@@ -1412,6 +1426,44 @@ private fun AetherguildRoot(
                                             modifier = Modifier
                                                 .align(Alignment.TopEnd)
                                                 .padding(top = 8.dp, end = 8.dp)
+                                        )
+
+                                        NowPlayingLyricsBar(
+                                            audioState = audioState,
+                                            animationsEnabled = perfState.animationsEnabled,
+                                            lowGraphicsMode = perfState.lowGraphicsMode,
+                                            balladBusy = balladBusy,
+                                            balladError = balladError,
+                                            onToggleMasterMute = { musicPlayer.toggleMasterMute() },
+                                            onToggleLyricsVisible = { musicPlayer.setLyricsVisible(it) },
+                                            onSelectGenre = { genre ->
+                                                balladError = null
+                                                musicPlayer.setEventGenre(genre, forceLock = true)
+                                            },
+                                            onToggleGenreLock = { musicPlayer.toggleGenreLock() },
+                                            onComposeAiBallad = { genre ->
+                                                if (!balladBusy) {
+                                                    balladBusy = true
+                                                    balladError = null
+                                                    scope.launch {
+                                                        val result = aiPerfAdvisor.composeEventBallad(
+                                                            heroName = hero.heroName,
+                                                            heroClassLabel = hero.heroClassEnum().displayName,
+                                                            companionName = activeCreature?.customName,
+                                                            genre = genre
+                                                        )
+                                                        result.onSuccess { ballad ->
+                                                            musicPlayer.setCustomBallad(ballad)
+                                                        }.onFailure {
+                                                            balladError = "AI bard unavailable right now — enjoying built-in lyrics."
+                                                        }
+                                                        balladBusy = false
+                                                    }
+                                                }
+                                            },
+                                            modifier = Modifier
+                                                .align(Alignment.BottomStart)
+                                                .padding(start = 10.dp, bottom = 10.dp)
                                         )
                                     }
                                 }

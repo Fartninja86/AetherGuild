@@ -1,6 +1,8 @@
 package com.example.data
 
 import android.util.Log
+import com.example.audio.CustomBardBallad
+import com.example.audio.EventMusicGenre
 import com.example.model.ArenaRivalTemplate
 import com.example.model.CreatureSpecies
 import com.example.model.DungeonPuzzle
@@ -263,6 +265,18 @@ class AetherAiEngine {
 
     private val primaryBastionCommandModel by lazy { jsonModel("gemini-4-hydrogen", ThinkingLevel.LOW, bastionCommandSchema) }
     private val fallbackBastionCommandModel by lazy { jsonModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL, bastionCommandSchema) }
+
+    private val bardBalladSchema = Schema.obj(
+        properties = mapOf(
+            "title" to Schema.string(description = "Poetic fantasy song title under 38 chars"),
+            "mood" to Schema.string(description = "Short 2-3 word musical mood descriptor"),
+            "verses" to Schema.array(
+                items = Schema.string(description = "Single singable rhythmic lyric line under 64 chars")
+            )
+        )
+    )
+    private val primaryBalladModel by lazy { jsonModel("gemini-4-hydrogen", ThinkingLevel.LOW, bardBalladSchema) }
+    private val fallbackBalladModel by lazy { jsonModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL, bardBalladSchema) }
 
     private suspend fun streamJson(
         primary: GenerativeModel,
@@ -663,6 +677,48 @@ class AetherAiEngine {
         throw e
     } catch (e: Exception) {
         Log.w(TAG, "evaluateNationalDefenceAndRescue failed; deterministic commander remains active", e)
+        Result.failure(e)
+    }
+
+    suspend fun composeEventBallad(
+        heroName: String,
+        heroClassLabel: String,
+        companionName: String?,
+        genre: EventMusicGenre
+    ): Result<CustomBardBallad> = try {
+        val safeHero = heroName.trim().ifBlank { "Exile" }
+        val compLine = companionName?.takeIf { it.isNotBlank() }?.let { "Companion: $it." } ?: "Traveling solo."
+        val prompt = """
+            Compose a short, evocative 4-line RPG bardic ballad for Riftborn Exile.
+            Song Style / Genre: ${genre.genreLabel} (${genre.eventCue}, ${genre.bpm} BPM).
+            Hero: $safeHero, a $heroClassLabel. $compLine
+            Keep each verse under 58 characters, rhythmic, uplifting or atmospheric to match the genre, PG-13, with zero markdown.
+        """.trimIndent()
+        val json = streamJson(primaryBalladModel, fallbackBalladModel, prompt)
+        val title = json.optString("title", genre.title).trim().ifBlank { genre.title }.take(40)
+        val mood = json.optString("mood", genre.eventCue).trim().ifBlank { genre.eventCue }.take(32)
+        val rawVerses = json.optJSONArray("verses")
+        val verses = buildList {
+            if (rawVerses != null) {
+                for (i in 0 until rawVerses.length()) {
+                    val line = rawVerses.optString(i).trim()
+                    if (line.isNotEmpty()) add(line.take(72))
+                }
+            }
+        }.ifEmpty { genre.lyrics }.take(6)
+        Result.success(
+            CustomBardBallad(
+                genre = genre,
+                title = title,
+                mood = mood,
+                verses = verses,
+                isAiGenerated = true
+            )
+        )
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "composeEventBallad failed; keeping built-in lyrics", e)
         Result.failure(e)
     }
 }

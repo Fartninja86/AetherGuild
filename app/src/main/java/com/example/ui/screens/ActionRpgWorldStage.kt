@@ -118,6 +118,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.audio.EventMusicGenre
 import com.example.audio.SoundEffectKind
 import com.example.model.AetherCreature
 import com.example.model.GameWorldCatalog
@@ -292,6 +293,7 @@ fun ActionRpgWorldStage(
     storyProgress: NomadStoryProgress = NomadStoryProgress(),
     onDiscoverMapNode: (WorldMapNode) -> Unit = {},
     onGrantOpenWorldReward: (goldDelta: Long, xpDelta: Long, label: String) -> Unit = { _, _, _ -> },
+    onEventGenreChange: (EventMusicGenre?) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     // ── Player Walkable Position & Kinematics ─────────────────────────────────
@@ -359,6 +361,26 @@ fun ActionRpgWorldStage(
         activeWildInstance = null
         targetedWildActorId = null
         nextWildSpawnTick = worldTick + 1600
+    }
+
+    LaunchedEffect(activeWalkableDungeon, activeWildInstance?.kind) {
+        val genre = when {
+            activeWalkableDungeon != null -> EventMusicGenre.DUNGEON_SYNTH
+            activeWildInstance != null -> when (activeWildInstance?.kind) {
+                WildEventKind.MONSTER_SKIRMISH,
+                WildEventKind.FACTION_CLASH,
+                WildEventKind.RESCUE_AMBUSH,
+                WildEventKind.SURVIVE_HORDE -> EventMusicGenre.BATTLE_ROCK
+                WildEventKind.BAD_WEATHER -> EventMusicGenre.STORM_STRINGS
+                WildEventKind.CULTIVATION_FRUIT -> EventMusicGenre.MYSTICAL_LOFI
+                WildEventKind.TREASURE_DROP,
+                WildEventKind.SUPPLY_CONVOY -> EventMusicGenre.HEROIC_FANFARE
+                WildEventKind.WELLSPRING_GUARDIAN -> EventMusicGenre.SACRED_CHOIR
+                null -> null
+            }
+            else -> null
+        }
+        onEventGenreChange(genre)
     }
 
     // If inside a walkable dungeon zone, render the dedicated full-screen dungeon stage

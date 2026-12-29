@@ -110,6 +110,7 @@ internal fun AppearanceStudioTab(
     selectedGender: HeroGender,
     selectedRace: HeroRace,
     customLook: CharacterAppearanceCustom,
+    lowGraphicsMode: Boolean = false,
     onSelectGender: (HeroGender) -> Unit,
     onSelectRace: (HeroRace) -> Unit,
     onUpdateLook: (CharacterAppearanceCustom) -> Unit
@@ -310,6 +311,13 @@ internal fun AppearanceStudioTab(
                 }
             }
         }
+
+        // HD Studio Textures, Lighting, Hair, Eyes, Ornaments, Body Build, Aura & Voice
+        HdCustomizationPanel(
+            customLook = customLook,
+            lowGraphicsMode = lowGraphicsMode,
+            onUpdateLook = onUpdateLook
+        )
     }
 }
 
@@ -984,7 +992,7 @@ internal fun SummaryStudioTab(
 }
 
 @Composable
-private fun StudioSectionLabel(text: String) {
+internal fun StudioSectionLabel(text: String) {
     Text(
         text = text.uppercase(),
         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),

@@ -98,6 +98,7 @@ import androidx.compose.material3.TextButton
 import com.example.R
 import com.example.audio.AmbientAudioState
 import com.example.audio.AmbientMusicZone
+import com.example.audio.EventMusicGenre
 import com.example.audio.SoundEffectKind
 import com.example.data.EndgameProgressionState
 import com.example.model.AcademyCatalog
@@ -258,7 +259,8 @@ fun TownAndProfessionsScreen(
     onShiftMusicZone: (AmbientMusicZone) -> Unit = {},
     onStopCustomVoice: () -> Unit = {},
     onDiscoverMapNode: (WorldMapNode) -> Unit = {},
-    onGrantOpenWorldReward: (goldDelta: Long, xpDelta: Long, label: String) -> Unit = { _, _, _ -> }
+    onGrantOpenWorldReward: (goldDelta: Long, xpDelta: Long, label: String) -> Unit = { _, _, _ -> },
+    onEventGenreChange: (EventMusicGenre?) -> Unit = {}
 ) {
     var selectedSubTab by remember { mutableStateOf(TownSubTab.VILLAGERS) }
     var showMechanicsTutorial by remember { mutableStateOf(false) }
@@ -448,6 +450,7 @@ fun TownAndProfessionsScreen(
             storyProgress = storyProgress,
             onDiscoverMapNode = onDiscoverMapNode,
             onGrantOpenWorldReward = onGrantOpenWorldReward,
+            onEventGenreChange = onEventGenreChange,
             modifier = Modifier.fillMaxSize()
         )
     } else {

@@ -27,7 +27,13 @@ service cloud.firestore {
     }
 
     function isValidHeroClass(val) {
-      return val in ['AETHERBLADE', 'CHRONOMANCER', 'VERDANT_WARDEN', 'RUNESMITH'];
+      return val in [
+        'AETHERBLADE', 'SHADOW_ASSASSIN', 'BERSERKER', 'DRAGOON',
+        'VERDANT_WARDEN', 'SPELLGUNNER', 'STARFALL_ARCHER', 'AEGIS_PALADIN',
+        'RUNESMITH', 'IRON_BASTION', 'CHRONOMANCER', 'PYROMANCER',
+        'FROSTWEAVER', 'SPELLBLADE', 'SOUL_REAVER', 'BEAST_CALLER',
+        'ALCHEMIST_TACTICIAN'
+      ];
     }
 
     function isValidDayPhase(val) {
@@ -56,7 +62,7 @@ service cloud.firestore {
              data.abilitySpheres is int && data.abilitySpheres >= 0 && data.abilitySpheres <= 99999 &&
              data.keySpheres is int && data.keySpheres >= 0 && data.keySpheres <= 9999 &&
              data.activeNodeId is string && data.activeNodeId.size() >= 1 && data.activeNodeId.size() <= 64 &&
-             data.unlockedNodeIds is list && data.unlockedNodeIds.size() >= 1 && data.unlockedNodeIds.size() <= 160 &&
+             data.unlockedNodeIds is list && data.unlockedNodeIds.size() >= 1 && data.unlockedNodeIds.size() <= 600 &&
              data.unlockedNodeIds[0] is string &&
              data.townTier is int && data.townTier >= 1 && data.townTier <= 4 &&
              data.townDayPhase is string && isValidDayPhase(data.townDayPhase) &&

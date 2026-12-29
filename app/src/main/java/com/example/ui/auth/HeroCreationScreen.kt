@@ -57,6 +57,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.CharacterAppearanceCustom
 import com.example.model.HeroClass
@@ -166,7 +167,10 @@ fun HeroCreationScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp)
+                    ) {
                         if (onBackToTitle != null) {
                             IconButton(
                                 onClick = onBackToTitle,
@@ -175,16 +179,20 @@ fun HeroCreationScreen(
                                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back to title screen", tint = GuildGold)
                             }
                         }
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "CHARACTER STUDIO",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = GuildGold
+                                color = GuildGold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = "Craft your hero before entering Oakhaven",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = AetherCyan
+                                color = AetherCyan,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -200,66 +208,108 @@ fun HeroCreationScreen(
                             .height(48.dp)
                             .testTag("shuffle_unique_look_button")
                     ) {
-                        Icon(Icons.Rounded.Casino, contentDescription = null, modifier = Modifier.size(16.dp), tint = GuildGold)
+                        Icon(Icons.Rounded.Casino, contentDescription = "Randomize hero look", modifier = Modifier.size(16.dp), tint = GuildGold)
                         Spacer(Modifier.width(4.dp))
-                        Text("Random", style = MaterialTheme.typography.labelSmall, color = GuildGold)
+                        Text("Random", style = MaterialTheme.typography.labelSmall, color = GuildGold, maxLines = 1)
                     }
                 }
             }
 
             val showcaseStage: @Composable (Modifier) -> Unit = { mod ->
+                val effectiveHd = customLook.hdTexturesEnabled && !lowGraphicsMode
                 Surface(
                     color = Color(0xCC0D1124),
                     shape = RoundedCornerShape(20.dp),
-                    border = BorderStroke(1.5.dp, previewDna.primaryAccent.copy(alpha = 0.8f)),
+                    border = BorderStroke(1.5.dp, previewDna.primaryAccent.copy(alpha = 0.85f)),
                     modifier = mod
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier.size(if (isLandscapeWide) 104.dp else 116.dp),
-                            contentAlignment = Alignment.Center
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        HdStudioShowcaseBackdrop(
+                            mood = customLook.lightingMood,
+                            hdEnabled = customLook.hdTexturesEnabled,
+                            lowGraphicsMode = lowGraphicsMode,
+                            modifier = Modifier.matchParentSize()
+                        )
+                        HdArmorTextureOverlay(
+                            armorFinish = customLook.armorFinish,
+                            hdEnabled = customLook.hdTexturesEnabled,
+                            lowGraphicsMode = lowGraphicsMode,
+                            modifier = Modifier.matchParentSize()
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
                             Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(stageAuraBrush, CircleShape)
-                            )
-                            HeroPortraitAvatarFromDna(
-                                dna = previewDna,
-                                size = if (isLandscapeWide) 90.dp else 100.dp,
-                                lowGraphicsMode = lowGraphicsMode,
-                                showBadges = true
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                text = heroName.ifBlank { "Exile" },
-                                style = MaterialTheme.typography.titleLarge,
-                                color = GuildGold,
-                                maxLines = 1
-                            )
-                            Text(
-                                text = "${selectedGender.displayName} ${selectedRace.displayName}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = AetherCyan
-                            )
-                            Text(
-                                text = "${selectedClass.displayName} • ${customLook.cloakStyle.label}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFFD5DCF0)
-                            )
-                            Text(
-                                text = "Finisher: ${previewDna.signatureFinisherTitle}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = AmethystArcane,
-                                maxLines = 1
-                            )
+                                modifier = Modifier.size(if (isLandscapeWide) 104.dp else 116.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(stageAuraBrush, CircleShape)
+                                )
+                                HeroPortraitAvatarFromDna(
+                                    dna = previewDna,
+                                    size = if (isLandscapeWide) 90.dp else 100.dp,
+                                    lowGraphicsMode = lowGraphicsMode,
+                                    showBadges = true
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = heroName.ifBlank { "Exile" },
+                                        style = MaterialTheme.typography.titleLarge,
+                                        color = GuildGold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    Surface(
+                                        color = if (effectiveHd) GuildGold.copy(alpha = 0.22f) else AetherCyan.copy(alpha = 0.18f),
+                                        shape = RoundedCornerShape(6.dp),
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (effectiveHd) GuildGold.copy(alpha = 0.8f) else AetherCyan.copy(alpha = 0.65f)
+                                        )
+                                    ) {
+                                        Text(
+                                            text = if (effectiveHd) "HD" else "LITE",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = if (effectiveHd) GuildGold else AetherCyan,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = "${selectedGender.displayName} ${selectedRace.displayName} • ${customLook.bodyBuild.label}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = AetherCyan,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${selectedClass.displayName} • ${customLook.armorFinish.label}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFFD5DCF0),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${customLook.lightingMood.label} • ${previewDna.signatureFinisherTitle}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = AmethystArcane,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
@@ -320,6 +370,7 @@ fun HeroCreationScreen(
                                 selectedGender = selectedGender,
                                 selectedRace = selectedRace,
                                 customLook = customLook,
+                                lowGraphicsMode = lowGraphicsMode,
                                 onSelectGender = { selectedGender = it },
                                 onSelectRace = { selectedRace = it },
                                 onUpdateLook = { customLook = it }
