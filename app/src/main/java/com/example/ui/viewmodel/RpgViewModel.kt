@@ -31,6 +31,8 @@ import com.example.model.DungeonRunState
 import com.example.model.EndgameCatalog
 import com.example.model.EquipmentBreakthroughQuest
 import com.example.model.EquipmentSlot
+import com.example.model.FamilyEmotionalEvent
+import com.example.model.FamilyGuidanceChoice
 import com.example.model.FinisherAuraStyle
 import com.example.model.GameWorldCatalog
 import com.example.model.GearPerkId
@@ -47,12 +49,37 @@ import com.example.model.HeroIdentityCatalog
 import com.example.model.HeroProfile
 import com.example.model.HeroRace
 import com.example.model.HiddenDungeonTemplate
+import com.example.model.LivingTownEcosystemCatalog
 import com.example.model.LodgingTierTemplate
 import com.example.model.LogCategory
+import com.example.model.CultivationCatalog
+import com.example.model.GeneratedSaga
+import com.example.model.NomadStoryCatalog
+import com.example.model.NomadStoryProgress
+import com.example.model.NomadStoryStore
+import com.example.model.ProceduralSagaEngine
+import com.example.model.ProceduralSagaStore
+import com.example.model.SagaChapter
+import com.example.model.SagaRunProgress
+import com.example.model.StoryChapter
+import com.example.model.StoryTownId
+import com.example.model.WorldCraftRecipe
+import com.example.model.WorldCraftRewardType
+import com.example.model.MountAndTravelState
+import com.example.model.MountAndTravelStore
+import com.example.model.MountAndWorldMapCatalog
+import com.example.model.MountGearItem
+import com.example.model.MountSpec
+import com.example.model.MountUpgradeKind
+import com.example.model.DefenseTowerKind
+import com.example.model.DefenseTowerSlot
+import com.example.model.GuardFormation
+import com.example.model.HeroProfileTokenGuard
 import com.example.model.MasterSchoolTemplate
 import com.example.model.MasterShopEffect
 import com.example.model.MasterShopItem
 import com.example.model.MysteryDungeonGenerator
+import com.example.model.NationalDefenceStance
 import com.example.model.ProfessionType
 import com.example.model.PuzzleKind
 import com.example.model.QuestCategory
@@ -64,6 +91,10 @@ import com.example.model.SphereNode
 import com.example.model.SphereNodeType
 import com.example.model.StageRatingCatalog
 import com.example.model.StartingStageRoll
+import com.example.model.SurgeIntensityTier
+import com.example.model.TownDefenseCatalog
+import com.example.model.TownDefenseState
+import com.example.model.TownDefenseStore
 import com.example.model.TownEventTemplate
 import com.example.model.UiState
 import com.example.model.VillagerBlueprint
@@ -132,7 +163,8 @@ sealed interface ActiveCombatSession {
         override val foeDef: Int,
         override val foeSpeed: Float,
         override val foeAttackIntervalMs: Long = 1400L,
-        override val tacticsHint: String
+        override val tacticsHint: String,
+        val isStoryBoss: Boolean = false
     ) : ActiveCombatSession
 }
 
@@ -175,11 +207,30 @@ class RpgViewModel(
     private val repository: RpgDataSource,
     private val aiEngine: AetherAiEngine,
     private val currentUserId: String,
-    private val endgameStore: EndgamePrefsStore? = null
+    private val endgameStore: EndgamePrefsStore? = null,
+    private val storyStore: NomadStoryStore? = null,
+    private val sagaStore: ProceduralSagaStore? = null,
+    private val mountStore: MountAndTravelStore? = null,
+    private val townDefenseStore: TownDefenseStore? = null
 ) : ViewModel() {
 
     val endgameState: StateFlow<EndgameProgressionState> =
         endgameStore?.state ?: MutableStateFlow(EndgameProgressionState()).asStateFlow()
+
+    val storyProgress: StateFlow<NomadStoryProgress> =
+        storyStore?.state ?: MutableStateFlow(NomadStoryProgress()).asStateFlow()
+
+    val activeSaga: StateFlow<GeneratedSaga> =
+        sagaStore?.saga ?: MutableStateFlow(ProceduralSagaEngine.generate(currentUserId, "Nomad", 1)).asStateFlow()
+
+    val sagaProgress: StateFlow<SagaRunProgress> =
+        sagaStore?.progress ?: MutableStateFlow(SagaRunProgress()).asStateFlow()
+
+    val mountTravelState: StateFlow<MountAndTravelState> =
+        mountStore?.state ?: MutableStateFlow(MountAndTravelState()).asStateFlow()
+
+    val townDefenseState: StateFlow<TownDefenseState> =
+        townDefenseStore?.state ?: MutableStateFlow(TownDefenseState()).asStateFlow()
 
     val heroState: StateFlow<UiState<HeroProfile?>> = repository.observeHeroProfile(currentUserId)
         .map<HeroProfile?, UiState<HeroProfile?>> { UiState.Success(it) }
@@ -245,7 +296,8 @@ class RpgViewModel(
         race: HeroRace = HeroRace.HUMAN,
         gender: HeroGender = HeroGender.MALE,
         seedCode: String = HeroIdentityCatalog.generateUniqueSeedCode(heroName),
-        startingStageRoll: StartingStageRoll = StageRatingCatalog.rollStartingStage()
+        startingStageRoll: StartingStageRoll = StageRatingCatalog.rollStartingStage(),
+        onHeroCreated: (() -> Unit)? = null
     ) {
         viewModelScope.launch {
             _transient.update { it.copy(aiBusy = true, aiStatusMessage = "Awakening your lineage & companion lore...", errorMessage = null) }
@@ -271,34 +323,41 @@ class RpgViewModel(
                 hero = tempHero,
                 originContext = "Starter spirit partner met at the Oakhaven Guild Gate by a ${gender.displayName} ${race.displayName}."
             )
-            bioResult.fold(
-                onSuccess = { bio ->
-                    val starter = AetherCreature(
-                        userId = currentUserId,
-                        speciesId = species.id,
-                        customName = bio.customName,
-                        epithet = bio.epithet,
-                        element = species.element.name,
-                        lore = bio.lore,
-                        personality = bio.personality,
-                        level = 1L,
-                        bond = 30L,
-                        baseAtk = species.baseAtk.toLong(),
-                        baseDef = species.baseDef.toLong(),
-                        baseSpd = species.baseSpd.toLong(),
-                        abilityName = species.abilityName
-                    )
-                    repository.createInitialHero(heroName, heroClass, starter, initialTokens)
-                        .onFailure { err ->
-                            _transient.update { it.copy(errorMessage = err.localizedMessage ?: "Failed to save hero.") }
-                        }
-                },
-                onFailure = { err ->
-                    _transient.update {
-                        it.copy(errorMessage = "Gemini AI failed while generating starter lore: ${err.localizedMessage ?: "Please retry."}")
-                    }
-                }
+            val resolvedBio = bioResult.getOrElse {
+                com.example.data.AiCreatureBio(
+                    customName = species.archetypeName.substringBefore(" "),
+                    epithet = "${species.element.displayName}-Bound Partner",
+                    personality = "Loyal, alert, and fiercely protective of ${tempHero.heroName}",
+                    lore = "A ${species.archetypeName} discovered near the Oakhaven gate during the twilight rift, choosing to walk beside ${tempHero.heroName} through exile and renewal."
+                )
+            }
+            val starter = AetherCreature(
+                userId = currentUserId,
+                speciesId = species.id,
+                customName = resolvedBio.customName,
+                epithet = resolvedBio.epithet,
+                element = species.element.name,
+                lore = resolvedBio.lore,
+                personality = resolvedBio.personality,
+                level = 1L,
+                bond = 30L,
+                baseAtk = species.baseAtk.toLong(),
+                baseDef = species.baseDef.toLong(),
+                baseSpd = species.baseSpd.toLong(),
+                abilityName = species.abilityName
             )
+            repository.createInitialHero(heroName, heroClass, starter, initialTokens)
+                .onSuccess {
+                    if (bioResult.isFailure) {
+                        _transient.update {
+                            it.copy(bannerMessage = "Entered Oakhaven! (Starter companion lore loaded locally.)")
+                        }
+                    }
+                    onHeroCreated?.invoke()
+                }
+                .onFailure { err ->
+                    _transient.update { it.copy(errorMessage = err.localizedMessage ?: "Failed to save hero.") }
+                }
             _transient.update { it.copy(aiBusy = false, aiStatusMessage = null) }
         }
     }
@@ -531,9 +590,10 @@ class RpgViewModel(
             return
         }
 
-        val updatedNodes = (hero.unlockedNodeIds + listOf(chosenClass.token, chosenClass.originNodeId))
-            .distinct()
-            .take(160)
+        val updatedNodes = HeroProfileTokenGuard.mergeTokens(
+            hero.unlockedNodeIds,
+            listOf(chosenClass.token, chosenClass.originNodeId)
+        )
 
         viewModelScope.launch {
             repository.updateHeroFields(
@@ -908,6 +968,479 @@ class RpgViewModel(
         }
     }
 
+    /**
+     * Handles both World-Material Crafting (FREE of Gold + SUPERIOR bonus rewards + Profession XP)
+     * and standard Store Purchase (costs Gold, grants base item yield).
+     */
+    fun applyWorldCraftOrStorePurchase(
+        hero: HeroProfile,
+        recipe: WorldCraftRecipe,
+        boughtFromStore: Boolean
+    ) {
+        val storeCost = LivingTownEcosystemCatalog.storeCostFor(recipe)
+        if (boughtFromStore) {
+            if (storeCost <= 0L) {
+                _transient.update { it.copy(errorMessage = "${recipe.title} can only be crafted from world materials.") }
+                return
+            }
+            if (hero.gold < storeCost) {
+                _transient.update { it.copy(errorMessage = "Need $storeCost Gold to buy ${recipe.title} from the store.") }
+                return
+            }
+        }
+
+        val updates = mutableMapOf<String, Any>()
+        if (boughtFromStore) {
+            updates["gold"] = (hero.gold - storeCost).coerceAtLeast(0L)
+        }
+
+        val superiorNote: String
+        when (recipe.rewardType) {
+            WorldCraftRewardType.GOLD -> {
+                val bonus = if (!boughtFromStore) 25L else 0L
+                val totalGold = recipe.rewardAmount.toLong() + bonus
+                updates["gold"] = hero.gold + totalGold
+                superiorNote = if (bonus > 0L) "+${totalGold}G (+${bonus}G Craft Quality Bonus!)" else "+${totalGold}G"
+            }
+            WorldCraftRewardType.ELIXIRS -> {
+                val bonus = if (!boughtFromStore) 1L else 0L
+                val total = recipe.rewardAmount.toLong() + bonus
+                updates["potionsCount"] = hero.potionsCount + total
+                superiorNote = if (bonus > 0L) "+$total Elixirs (+1 Masterwork Bonus!)" else "+$total Elixirs"
+            }
+            WorldCraftRewardType.AP -> {
+                val bonus = if (!boughtFromStore) 15L else 0L
+                val total = recipe.rewardAmount.toLong() + bonus
+                updates["ap"] = hero.ap + total
+                superiorNote = if (bonus > 0L) "+$total AP (+15 Craft Study Bonus!)" else "+$total AP"
+            }
+            WorldCraftRewardType.POWER_SPHERE -> {
+                val total = recipe.rewardAmount.toLong()
+                updates["powerSpheres"] = hero.powerSpheres + total
+                superiorNote = if (!boughtFromStore) "+$total Power Sphere (+12 Craft XP!)" else "+$total Power Sphere"
+            }
+            WorldCraftRewardType.MANA_SPHERE -> {
+                val total = recipe.rewardAmount.toLong()
+                updates["manaSpheres"] = hero.manaSpheres + total
+                superiorNote = if (!boughtFromStore) "+$total Mana Sphere (+12 Craft XP!)" else "+$total Mana Sphere"
+            }
+            WorldCraftRewardType.ABILITY_SPHERE -> {
+                val total = recipe.rewardAmount.toLong()
+                updates["abilitySpheres"] = hero.abilitySpheres + total
+                superiorNote = if (!boughtFromStore) "+$total Ability Sphere (+12 Craft XP!)" else "+$total Ability Sphere"
+            }
+            WorldCraftRewardType.KEY_SPHERE -> {
+                val total = recipe.rewardAmount.toLong()
+                updates["keySpheres"] = hero.keySpheres + total
+                superiorNote = if (!boughtFromStore) "+$total Key Sphere (+12 Craft XP!)" else "+$total Key Sphere"
+            }
+            WorldCraftRewardType.PROFESSION_XP -> {
+                val prof = recipe.linkedProfession ?: ProfessionType.ALCHEMY
+                val field = professionXpFieldName(prof)
+                val bonus = if (!boughtFromStore) 12L else 0L
+                val current = GameWorldCatalog.professionXpFor(hero, prof)
+                val total = recipe.rewardAmount.toLong() + bonus
+                updates[field] = current + total
+                superiorNote = "+$total ${prof.displayName} XP"
+            }
+        }
+
+        // Self-crafting always awards +12 bonus Profession XP to the linked trade
+        if (!boughtFromStore && recipe.linkedProfession != null && recipe.rewardType != WorldCraftRewardType.PROFESSION_XP) {
+            val profField = professionXpFieldName(recipe.linkedProfession)
+            val currentProfXp = GameWorldCatalog.professionXpFor(hero, recipe.linkedProfession)
+            updates[profField] = currentProfXp + 12L
+        }
+
+        viewModelScope.launch {
+            repository.updateHeroFields(updates).onSuccess {
+                val prefix = if (boughtFromStore) {
+                    "Bought standard ${recipe.title} (-${storeCost}G)"
+                } else {
+                    "Master-Crafted ${recipe.title}"
+                }
+                val suffix = if (boughtFromStore) " — Self-crafting grants superior bonuses!" else ""
+                _transient.update { it.copy(bannerMessage = "$prefix: $superiorNote$suffix") }
+            }.onFailure { err ->
+                _transient.update { it.copy(errorMessage = err.localizedMessage ?: "Action failed.") }
+            }
+        }
+    }
+
+    // --- The Nomad's Reckoning Main Storyline ---
+    fun travelToStoryTown(townId: StoryTownId) {
+        storyStore?.selectTown(townId)
+        mountStore?.syncCurrentTown(townId)
+        val spec = NomadStoryCatalog.townSpec(townId)
+        _transient.update {
+            it.copy(bannerMessage = "Traveled to ${spec.name} (${spec.regionLabel}).")
+        }
+    }
+
+    // --- World Map Fast Travel, Mounts, Vehicles, Gear & Racing Cups ---
+    fun fastTravelToMapNode(hero: HeroProfile, node: com.example.model.WorldMapNode) {
+        val currentState = mountTravelState.value
+        if (!currentState.isNodeUnlocked(node, storyProgress.value)) {
+            _transient.update { it.copy(errorMessage = "${node.name} is still locked in the storyline.") }
+            return
+        }
+        val activeStats = currentState.activeMountStats()
+        val alreadyThere = currentState.currentMapNodeId == node.id
+        if (alreadyThere) {
+            _transient.update { it.copy(bannerMessage = "Already stationed at ${node.name}.") }
+            return
+        }
+        val updated = mountStore?.recordFastTravel(node) ?: currentState
+        node.linkedStoryTown?.let { storyStore?.selectTown(it) }
+        val newStats = updated.activeMountStats()
+        val leveledUp = newStats.level > activeStats.level
+        val profUp = newStats.profRank != activeStats.profRank
+        val travelGold = node.travelGoldReward + activeStats.profRank.travelGoldBonus
+
+        viewModelScope.launch {
+            repository.updateHeroFields(mapOf("gold" to (hero.gold + travelGold))).onSuccess {
+                val lvMsg = if (leveledUp) " • ${newStats.mount.name} Lv.${newStats.level}!" else ""
+                val prMsg = if (profUp) " • Rider Rank: ${newStats.profRank.label}!" else ""
+                _transient.update {
+                    it.copy(
+                        bannerMessage = "Fast-traveled to ${node.name} on ${activeStats.mount.name} (${activeStats.fastTravelSecondsSavedLabel}) • +${travelGold}G, +${node.travelMountXp} Mount XP$lvMsg$prMsg"
+                    )
+                }
+            }
+        }
+    }
+
+    fun selectOrUnlockMount(hero: HeroProfile, mount: MountSpec) {
+        val cur = mountTravelState.value
+        if (cur.unlockedMountIds.contains(mount.id)) {
+            mountStore?.equipMount(mount.id)
+            _transient.update { it.copy(bannerMessage = "Mounted ${mount.name} (${mount.category.displayName}).") }
+            return
+        }
+        if (hero.gold < mount.unlockCostGold) {
+            _transient.update { it.copy(errorMessage = "Need ${mount.unlockCostGold}G to acquire ${mount.name}.") }
+            return
+        }
+        viewModelScope.launch {
+            repository.updateHeroFields(mapOf("gold" to (hero.gold - mount.unlockCostGold))).onSuccess {
+                mountStore?.unlockAndEquipMount(mount.id)
+                _transient.update {
+                    it.copy(bannerMessage = "Unlocked & equipped ${mount.name} (-${mount.unlockCostGold}G)!")
+                }
+            }.onFailure { err ->
+                _transient.update { it.copy(errorMessage = err.localizedMessage ?: "Failed to unlock mount.") }
+            }
+        }
+    }
+
+    fun upgradeMountStat(hero: HeroProfile, mountId: String, kind: MountUpgradeKind) {
+        val cur = mountTravelState.value
+        val curLvl = cur.upgradesMap[mountId]?.get(kind) ?: 0
+        if (curLvl >= kind.maxLevel) {
+            _transient.update { it.copy(bannerMessage = "${kind.displayName} is already maxed!") }
+            return
+        }
+        val cost = kind.costForNextLevel(curLvl)
+        if (hero.gold < cost) {
+            _transient.update { it.copy(errorMessage = "Need ${cost}G for ${kind.displayName}.") }
+            return
+        }
+        val mount = MountAndWorldMapCatalog.mountById(mountId)
+        viewModelScope.launch {
+            repository.updateHeroFields(mapOf("gold" to (hero.gold - cost))).onSuccess {
+                val nextLvl = mountStore?.applyMountUpgrade(mountId, kind) ?: (curLvl + 1)
+                _transient.update {
+                    it.copy(bannerMessage = "${mount.name}: ${kind.displayName} Lv.$nextLvl (-${cost}G)!")
+                }
+            }
+        }
+    }
+
+    fun buyOrEquipMountGear(hero: HeroProfile, gear: MountGearItem) {
+        val cur = mountTravelState.value
+        if (cur.ownedGearIds.contains(gear.id)) {
+            mountStore?.equipOwnedGear(gear)
+            _transient.update { it.copy(bannerMessage = "Equipped ${gear.name} (${gear.slot.displayName}).") }
+            return
+        }
+        if (hero.gold < gear.costGold) {
+            _transient.update { it.copy(errorMessage = "Need ${gear.costGold}G to craft ${gear.name}.") }
+            return
+        }
+        viewModelScope.launch {
+            repository.updateHeroFields(mapOf("gold" to (hero.gold - gear.costGold))).onSuccess {
+                mountStore?.acquireAndEquipGear(gear)
+                _transient.update {
+                    it.copy(bannerMessage = "Equipped new ${gear.name} (-${gear.costGold}G)!")
+                }
+            }
+        }
+    }
+
+    fun completeMountRace(
+        hero: HeroProfile,
+        raceId: String,
+        raceTitle: String,
+        isCup: Boolean,
+        placement: Int,
+        elapsedMs: Long,
+        baseGold: Long,
+        baseAp: Long,
+        baseMountXp: Long,
+        baseProfXp: Long,
+        bonusGearId: String?
+    ) {
+        val placementScale = when (placement) {
+            1 -> 1.0f
+            2 -> 0.65f
+            3 -> 0.40f
+            else -> 0.25f
+        }
+        val earnedGold = (baseGold * placementScale).toLong().coerceAtLeast(15L)
+        val earnedAp = (baseAp * placementScale).toLong().coerceAtLeast(8L)
+        val earnedMountXp = (baseMountXp * placementScale).toLong().coerceAtLeast(15L)
+        val earnedProfXp = (baseProfXp * placementScale).toLong().coerceAtLeast(12L)
+
+        val curStats = mountTravelState.value.activeMountStats()
+        val gearUnlock = if (placement == 1 && bonusGearId != null && !mountTravelState.value.ownedGearIds.contains(bonusGearId)) {
+            bonusGearId
+        } else null
+
+        val updated = mountStore?.recordRaceOutcome(
+            raceId = raceId,
+            isCup = isCup,
+            placement = placement,
+            elapsedMs = elapsedMs,
+            gainedMountXp = earnedMountXp,
+            gainedProfXp = earnedProfXp,
+            unlockedGearId = gearUnlock
+        ) ?: mountTravelState.value
+        val nextStats = updated.activeMountStats()
+
+        viewModelScope.launch {
+            repository.updateHeroFields(
+                mapOf(
+                    "gold" to (hero.gold + earnedGold),
+                    "ap" to (hero.ap + earnedAp)
+                )
+            ).onSuccess {
+                val placeText = when (placement) {
+                    1 -> "1st Place GOLD"
+                    2 -> "2nd Place Silver"
+                    3 -> "3rd Place Bronze"
+                    else -> "4th Place Finish"
+                }
+                val bonusText = buildString {
+                    if (nextStats.level > curStats.level) append(" • ${nextStats.mount.name} Lv.${nextStats.level}!")
+                    if (nextStats.profRank != curStats.profRank) append(" • Rider Rank ${nextStats.profRank.label}!")
+                    if (gearUnlock != null) {
+                        MountAndWorldMapCatalog.gearById(gearUnlock)?.let { append(" • Trophy Gear: ${it.name}!") }
+                    }
+                }
+                _transient.update {
+                    it.copy(
+                        bannerMessage = "$raceTitle: $placeText! +${earnedGold}G, +${earnedAp} AP, +${earnedMountXp} Mount XP$bonusText"
+                    )
+                }
+            }
+        }
+    }
+
+    fun markMountTutorialDone() {
+        mountStore?.markTutorialCompleted()
+    }
+
+    fun startStoryBossBattle(chapter: StoryChapter) {
+        val boss = chapter.bossBattle ?: return
+        _transient.update {
+            it.copy(
+                activeCombat = ActiveCombatSession.TownBrawl(
+                    questId = chapter.id,
+                    foeName = boss.name,
+                    foeTitle = boss.title,
+                    foeMaxHp = boss.hp,
+                    foeAtk = boss.atk,
+                    foeDef = boss.def,
+                    foeSpeed = boss.speed,
+                    tacticsHint = boss.tacticsHint,
+                    isStoryBoss = true
+                )
+            )
+        }
+    }
+
+    fun completeStoryChapter(hero: HeroProfile, chapter: StoryChapter, choiceId: String?) {
+        val current = storyProgress.value
+        if (current.isChapterCompleted(chapter.id)) return
+        if (!current.isChapterUnlocked(chapter)) {
+            _transient.update { it.copy(errorMessage = "Complete the previous chapter first.") }
+            return
+        }
+        if (chapter.bossBattle != null) {
+            startStoryBossBattle(chapter)
+            return
+        }
+        val choice = choiceId?.let { cid -> chapter.choices.firstOrNull { it.id == cid } }
+        val totalGold = chapter.rewardGold + (choice?.bonusGold ?: 0L)
+        val totalAp = chapter.rewardAp + (choice?.bonusAp ?: 0L)
+        val totalElixirs = choice?.bonusElixirs ?: 0L
+        val newXp = hero.xp + chapter.rewardXp
+        val newLevel = computeLevelFromXp(hero.level, newXp)
+        val gainedSlv = (newLevel - hero.level).coerceAtLeast(0L)
+
+        val updates = mutableMapOf<String, Any>(
+            "gold" to (hero.gold + totalGold),
+            "ap" to (hero.ap + totalAp),
+            "xp" to newXp,
+            "level" to newLevel,
+            "sphereLevels" to (hero.sphereLevels + gainedSlv),
+            "powerSpheres" to (hero.powerSpheres + chapter.rewardPowerSpheres).coerceAtMost(9999L),
+            "abilitySpheres" to (hero.abilitySpheres + chapter.rewardAbilitySpheres).coerceAtMost(9999L),
+            "keySpheres" to (hero.keySpheres + chapter.rewardKeySpheres).coerceAtMost(999L),
+            "potionsCount" to (hero.potionsCount + totalElixirs).coerceAtMost(999L)
+        )
+        viewModelScope.launch {
+            repository.updateHeroFields(updates).onSuccess {
+                storyStore?.markChapterComplete(chapter, choiceId)
+                val unlockNote = chapter.unlocksTownId?.let {
+                    " • Unlocked ${NomadStoryCatalog.townSpec(it).name}!"
+                } ?: ""
+                _transient.update {
+                    it.copy(
+                        bannerMessage = "Story Ch.${chapter.chapterNumber} Complete: ${chapter.title}! (+${totalGold}G, +${totalAp} AP$unlockNote)"
+                    )
+                }
+            }.onFailure { err ->
+                _transient.update { it.copy(errorMessage = err.localizedMessage ?: "Failed to save story progress.") }
+            }
+        }
+    }
+
+    fun applyFoundFamilyChoiceReward(
+        hero: HeroProfile,
+        event: FamilyEmotionalEvent,
+        choice: FamilyGuidanceChoice
+    ) {
+        val updates = mutableMapOf<String, Any>()
+        if (choice.rewardGold > 0L) updates["gold"] = hero.gold + choice.rewardGold
+        if (choice.rewardAp > 0L) updates["ap"] = hero.ap + choice.rewardAp
+        if (choice.rewardElixirs > 0L) {
+            updates["potionsCount"] = (hero.potionsCount + choice.rewardElixirs).coerceAtMost(999L)
+        }
+        viewModelScope.launch {
+            if (updates.isNotEmpty()) {
+                repository.updateHeroFields(updates).onSuccess {
+                    _transient.update {
+                        it.copy(bannerMessage = "${event.leadNpcName}: \"${choice.outcomeLine}\" (+${choice.bondGain}% Family Bond)")
+                    }
+                }
+            } else {
+                _transient.update {
+                    it.copy(bannerMessage = "${event.leadNpcName}: \"${choice.outcomeLine}\" (+${choice.bondGain}% Family Bond)")
+                }
+            }
+        }
+    }
+
+    // --- Random Cosmic / Supernatural / Cultivation Saga Engine ---
+    fun syncSagaHeroName(heroName: String) {
+        if (heroName.isNotBlank()) sagaStore?.syncHeroName(heroName)
+    }
+
+    fun cultivateQi(hero: HeroProfile) {
+        val before = CultivationCatalog.realmForQi(sagaProgress.value.cultivationQi)
+        val updated = sagaStore?.addCultivationQi(30) ?: return
+        val after = CultivationCatalog.realmForQi(updated.cultivationQi)
+        val breakthrough = if (after.tier > before.tier) " BREAKTHROUGH -> ${after.title}!" else ""
+        viewModelScope.launch {
+            repository.updateHeroFields(
+                mapOf(
+                    "ap" to (hero.ap + 6L),
+                    "xp" to (hero.xp + 10L)
+                )
+            ).onSuccess {
+                _transient.update {
+                    it.copy(bannerMessage = "Cultivated +30 Qi (+6 AP, +10 XP).$breakthrough")
+                }
+            }.onFailure { err ->
+                _transient.update {
+                    it.copy(errorMessage = err.localizedMessage ?: "Cultivated +30 Qi, but failed to save AP/XP.")
+                }
+            }
+        }
+    }
+
+    fun selectSagaTownIndex(idx: Int) {
+        sagaStore?.selectTownIndex(idx)
+    }
+
+    fun startNewRandomSaga(hero: HeroProfile) {
+        val next = sagaStore?.startNewRandomSaga(hero.heroName.ifBlank { "Nomad" }) ?: return
+        _transient.update {
+            it.copy(bannerMessage = "New Random Story Rolled: ${next.title} (${next.theme.label})!")
+        }
+    }
+
+    fun startSagaBossBattle(chapter: SagaChapter) {
+        val boss = chapter.bossBattle ?: return
+        _transient.update {
+            it.copy(
+                activeCombat = ActiveCombatSession.TownBrawl(
+                    questId = chapter.id,
+                    foeName = boss.name,
+                    foeTitle = boss.title,
+                    foeMaxHp = boss.hp,
+                    foeAtk = boss.atk,
+                    foeDef = boss.def,
+                    foeSpeed = boss.speed,
+                    tacticsHint = boss.tacticsHint,
+                    isStoryBoss = true
+                )
+            )
+        }
+    }
+
+    fun completeSagaChapter(hero: HeroProfile, chapter: SagaChapter, choiceId: String?) {
+        val cur = sagaProgress.value
+        val saga = activeSaga.value
+        if (cur.isCompleted(chapter.id) || !cur.isUnlocked(saga, chapter)) return
+        if (chapter.bossBattle != null) {
+            startSagaBossBattle(chapter)
+            return
+        }
+        val choice = choiceId?.let { cid -> chapter.choices.firstOrNull { it.id == cid } }
+        val extraQi = if (chapter.kind == com.example.model.SagaChapterKind.RESCUE && choiceId == "a") 55
+            else if ((chapter.kind == com.example.model.SagaChapterKind.PLOT_TWIST || chapter.kind == com.example.model.SagaChapterKind.SURVIVAL) && choiceId == "a") 75
+            else 0
+        val totalGold = chapter.rewardGold + (choice?.bonusGold ?: 0L)
+        val totalAp = chapter.rewardAp + (choice?.bonusAp ?: 0L)
+        val totalElixirs = choice?.bonusElixirs ?: 0L
+        val newXp = hero.xp + chapter.rewardXp
+        val newLevel = computeLevelFromXp(hero.level, newXp)
+        val gainedSlv = (newLevel - hero.level).coerceAtLeast(0L)
+        val updates = mutableMapOf<String, Any>(
+            "gold" to (hero.gold + totalGold),
+            "ap" to (hero.ap + totalAp),
+            "xp" to newXp,
+            "level" to newLevel,
+            "sphereLevels" to (hero.sphereLevels + gainedSlv),
+            "keySpheres" to (hero.keySpheres + chapter.rewardKeySpheres).coerceAtMost(999L),
+            "powerSpheres" to (hero.powerSpheres + chapter.rewardPowerSpheres).coerceAtMost(9999L),
+            "potionsCount" to (hero.potionsCount + totalElixirs).coerceAtMost(999L)
+        )
+        viewModelScope.launch {
+            repository.updateHeroFields(updates).onSuccess {
+                sagaStore?.markChapterComplete(chapter, choiceId, extraQi)
+                val moved = chapter.unlocksTownId?.let { id ->
+                    " • Moving on to ${saga.townById(id).name}!"
+                } ?: ""
+                _transient.update {
+                    it.copy(bannerMessage = "${chapter.title} Complete! +${totalGold}G, +${totalAp} AP, +${chapter.rewardQi + extraQi} Qi$moved")
+                }
+            }
+        }
+    }
+
     private fun professionXpFieldName(profession: ProfessionType): String = when (profession) {
         ProfessionType.BLACKSMITHING -> "blacksmithXp"
         ProfessionType.ALCHEMY -> "alchemyXp"
@@ -997,7 +1530,10 @@ class RpgViewModel(
             _transient.update { it.copy(bannerMessage = "${quest.title} is already in your Active Quests.") }
             return
         }
-        val updatedTokens = (hero.unlockedNodeIds + GuildQuestCatalog.activeToken(quest.id)).distinct().take(160)
+        val updatedTokens = HeroProfileTokenGuard.mergeTokens(
+            hero.unlockedNodeIds,
+            listOf(GuildQuestCatalog.activeToken(quest.id))
+        )
         viewModelScope.launch {
             repository.updateHeroFields(mapOf("unlockedNodeIds" to updatedTokens)).onSuccess {
                 repository.addJournalEntry(
@@ -1024,10 +1560,10 @@ class RpgViewModel(
 
         // Beginner Guild Initiation is 2 parts: Part 1 (Supply Match) -> Part 2 (Combat Test vs Guild Dummy)
         if (quest.category == QuestCategory.BEGINNER_TRIAL && !GuildQuestCatalog.isBeginnerSupplyDone(hero)) {
-            val part1Tokens = (hero.unlockedNodeIds + listOf(
-                GuildQuestCatalog.activeToken(quest.id),
-                GuildQuestCatalog.TOKEN_BEGINNER_SUPPLY_DONE
-            )).distinct().take(160)
+            val part1Tokens = HeroProfileTokenGuard.mergeTokens(
+                hero.unlockedNodeIds,
+                listOf(GuildQuestCatalog.activeToken(quest.id), GuildQuestCatalog.TOKEN_BEGINNER_SUPPLY_DONE)
+            )
             val part1Gold = 20L + bonusGold
             val part1Ap = 8L + bonusAp
             val part1Xp = 15L
@@ -1084,7 +1620,7 @@ class RpgViewModel(
                 add(GuildQuestCatalog.TOKEN_GUILD_MEMBER)
             }
         }
-        val updatedTokens = (cleaned + additions).distinct().take(160)
+        val updatedTokens = HeroProfileTokenGuard.mergeTokens(cleaned, additions)
 
         val totalGold = quest.rewardGold + bonusGold
         val totalAp = quest.rewardAp + bonusAp
@@ -1256,7 +1792,10 @@ class RpgViewModel(
             _transient.update { it.copy(bannerMessage = "You already celebrated ${event.title}!") }
             return
         }
-        val updatedTokens = (hero.unlockedNodeIds + GuildQuestCatalog.eventDoneToken(event.id)).distinct().take(160)
+        val updatedTokens = HeroProfileTokenGuard.mergeTokens(
+            hero.unlockedNodeIds,
+            listOf(GuildQuestCatalog.eventDoneToken(event.id))
+        )
         viewModelScope.launch {
             repository.updateHeroFields(
                 mapOf(
@@ -1785,11 +2324,14 @@ class RpgViewModel(
                         hero.unlockedNodeIds
                     }
                     val newUnlocked = appendAcademyStepIfActive(
-                        (baseUnlocked + listOfNotNull(
-                            roll.droppedClassSkill?.id,
-                            roll.droppedBeastSkill?.id,
-                            roll.grantedInsightTag
-                        )).distinct().take(160),
+                        HeroProfileTokenGuard.mergeTokens(
+                            baseUnlocked,
+                            listOfNotNull(
+                                roll.droppedClassSkill?.id,
+                                roll.droppedBeastSkill?.id,
+                                roll.grantedInsightTag
+                            )
+                        ),
                         hero,
                         AcademyTutorialStep.BEGINNER_DUNGEON
                     )
@@ -1822,6 +2364,8 @@ class RpgViewModel(
                         dungeonsCleared = if (session.isBoss) hero.dungeonsCleared + 1L else hero.dungeonsCleared,
                         unlockedNodeIds = newUnlocked
                     )
+                    val riftGain = if (session.isBoss) 28 else 18
+                    townDefenseStore?.escalateRiftPressure(riftGain, newLevel.toInt())
                 } else if (!victory && run?.isEndlessSpire == true) {
                     endgameStore?.resetActiveSpireClimb()
                 }
@@ -1849,11 +2393,14 @@ class RpgViewModel(
                     val gainedSlv = (newLevel - hero.level).coerceAtLeast(0L)
 
                     val newUnlocked = appendAcademyStepIfActive(
-                        (hero.unlockedNodeIds + listOfNotNull(
-                            roll.droppedClassSkill?.id,
-                            roll.droppedBeastSkill?.id,
-                            roll.grantedInsightTag
-                        )).distinct().take(160),
+                        HeroProfileTokenGuard.mergeTokens(
+                            hero.unlockedNodeIds,
+                            listOfNotNull(
+                                roll.droppedClassSkill?.id,
+                                roll.droppedBeastSkill?.id,
+                                roll.grantedInsightTag
+                            )
+                        ),
                         hero,
                         AcademyTutorialStep.BEGINNER_ARENA
                     )
@@ -1951,15 +2498,18 @@ class RpgViewModel(
                         val filteredTokens = hero.unlockedNodeIds.filterNot {
                             it == GuildQuestCatalog.activeToken(beginnerQuest.id) || it.startsWith("skill_eval_")
                         }
-                        val newUnlocked = (filteredTokens + listOfNotNull(
-                            GuildQuestCatalog.doneToken(beginnerQuest.id),
-                            GuildQuestCatalog.TOKEN_GUILD_MEMBER,
-                            GuildQuestCatalog.TOKEN_BEGINNER_SUPPLY_DONE,
-                            GuildQuestCatalog.skillEvalToken(bestRating),
-                            roll.droppedClassSkill?.id,
-                            roll.droppedBeastSkill?.id,
-                            roll.grantedInsightTag
-                        )).distinct().take(160)
+                        val newUnlocked = HeroProfileTokenGuard.mergeTokens(
+                            filteredTokens,
+                            listOfNotNull(
+                                GuildQuestCatalog.doneToken(beginnerQuest.id),
+                                GuildQuestCatalog.TOKEN_GUILD_MEMBER,
+                                GuildQuestCatalog.TOKEN_BEGINNER_SUPPLY_DONE,
+                                GuildQuestCatalog.skillEvalToken(bestRating),
+                                roll.droppedClassSkill?.id,
+                                roll.droppedBeastSkill?.id,
+                                roll.grantedInsightTag
+                            )
+                        )
 
                         heroUpdates = mapOf(
                             "gold" to (hero.gold + totalGoldEarned),
@@ -1976,9 +2526,32 @@ class RpgViewModel(
                         )
                         syncTierHeroSnapshot = hero.copy(level = newLevel, unlockedNodeIds = newUnlocked)
                     } else {
-                        val questGold = breakthroughQuest?.rewardGold ?: quest?.rewardGold ?: 65L
-                        val questAp = breakthroughQuest?.rewardAp ?: quest?.rewardAp ?: 20L
-                        val questXp = breakthroughQuest?.rewardXp ?: quest?.rewardXp ?: 35L
+                        val isCaptainSpar = session.questId == "guard_spar_thorne"
+                        val surgeBossTier = session.questId.removePrefix("surge_alpha_boss_").toIntOrNull()
+                        val rescueQuestId = session.questId.removePrefix("npc_rescue_").takeIf { session.questId.startsWith("npc_rescue_") }
+
+                        if (isCaptainSpar) {
+                            townDefenseStore?.recordCaptainSparWin()
+                        } else if (surgeBossTier != null) {
+                            val t = SurgeIntensityTier.fromTier(surgeBossTier)
+                            townDefenseStore?.recordSurgeOutcome(t, true, townDefenseState.value.wallCurrentHp)
+                        } else if (rescueQuestId != null) {
+                            townDefenseStore?.resolveRescueQuest(rescueQuestId, resolvedByNpcAutonomy = false, heroLevel = hero.level.toInt())
+                        }
+
+                        val surgeTierObj = surgeBossTier?.let { SurgeIntensityTier.fromTier(it) }
+                        val rescueObj = rescueQuestId?.let { id -> townDefenseState.value.activeRescueQuests.firstOrNull { it.id == id } }
+                        val storyChapter = NomadStoryCatalog.chapterById(session.questId)
+                        val sagaChapter = activeSaga.value.chapterById(session.questId)
+                        val questGold = rescueObj?.rewardGold ?: surgeTierObj?.rewardGold ?: sagaChapter?.rewardGold ?: storyChapter?.rewardGold ?: breakthroughQuest?.rewardGold ?: quest?.rewardGold ?: (if (isCaptainSpar) 55L else 65L)
+                        val questAp = rescueObj?.rewardAp ?: surgeTierObj?.rewardAp ?: sagaChapter?.rewardAp ?: storyChapter?.rewardAp ?: breakthroughQuest?.rewardAp ?: quest?.rewardAp ?: (if (isCaptainSpar) 22L else 20L)
+                        val questXp = surgeTierObj?.rewardXp ?: sagaChapter?.rewardXp ?: storyChapter?.rewardXp ?: breakthroughQuest?.rewardXp ?: quest?.rewardXp ?: 40L
+                        if (storyChapter != null) {
+                            storyStore?.markChapterComplete(storyChapter)
+                        }
+                        if (sagaChapter != null) {
+                            sagaStore?.markChapterComplete(sagaChapter)
+                        }
                         totalGoldEarned = questGold + roll.bonusGold
                         totalApEarned = questAp
                         totalXpEarned = questXp
@@ -1991,13 +2564,16 @@ class RpgViewModel(
                             quest != null && it == GuildQuestCatalog.activeToken(quest.id)
                         }
                         val breakthroughToken = breakthroughQuest?.id
-                        val newUnlocked = (filteredTokens + listOfNotNull(
-                            quest?.let { GuildQuestCatalog.doneToken(it.id) },
-                            breakthroughToken,
-                            roll.droppedClassSkill?.id,
-                            roll.droppedBeastSkill?.id,
-                            roll.grantedInsightTag
-                        )).distinct().take(160)
+                        val newUnlocked = HeroProfileTokenGuard.mergeTokens(
+                            filteredTokens,
+                            listOfNotNull(
+                                quest?.let { GuildQuestCatalog.doneToken(it.id) },
+                                breakthroughToken,
+                                roll.droppedClassSkill?.id,
+                                roll.droppedBeastSkill?.id,
+                                roll.grantedInsightTag
+                            )
+                        )
 
                         val updates = mutableMapOf<String, Any>(
                             "gold" to (hero.gold + totalGoldEarned),
@@ -2005,10 +2581,10 @@ class RpgViewModel(
                             "xp" to newXp,
                             "level" to newLevel,
                             "sphereLevels" to (hero.sphereLevels + gainedSlv),
-                            "powerSpheres" to (hero.powerSpheres + (quest?.rewardPowerSpheres ?: 0L) + roll.extraPowerSpheres + if (breakthroughQuest?.slot == EquipmentSlot.WEAPON) 1L else 0L).coerceAtMost(9999L),
+                            "powerSpheres" to (hero.powerSpheres + (sagaChapter?.rewardPowerSpheres ?: 0L) + (storyChapter?.rewardPowerSpheres ?: 0L) + (quest?.rewardPowerSpheres ?: 0L) + roll.extraPowerSpheres + if (breakthroughQuest?.slot == EquipmentSlot.WEAPON) 1L else 0L).coerceAtMost(9999L),
                             "manaSpheres" to (hero.manaSpheres + roll.extraManaSpheres + if (breakthroughQuest?.slot == EquipmentSlot.CHARM) 1L else 0L).coerceAtMost(9999L),
-                            "abilitySpheres" to (hero.abilitySpheres + (quest?.rewardAbilitySpheres ?: 0L) + roll.extraAbilitySpheres).coerceAtMost(9999L),
-                            "keySpheres" to (hero.keySpheres + (quest?.rewardKeySpheres ?: 0L) + roll.extraKeySpheres).coerceAtMost(999L),
+                            "abilitySpheres" to (hero.abilitySpheres + (storyChapter?.rewardAbilitySpheres ?: 0L) + (quest?.rewardAbilitySpheres ?: 0L) + roll.extraAbilitySpheres).coerceAtMost(9999L),
+                            "keySpheres" to (hero.keySpheres + (sagaChapter?.rewardKeySpheres ?: 0L) + (storyChapter?.rewardKeySpheres ?: 0L) + (quest?.rewardKeySpheres ?: 0L) + roll.extraKeySpheres).coerceAtMost(999L),
                             "potionsCount" to (newPotions + roll.extraElixirs).coerceAtMost(999L),
                             "unlockedNodeIds" to newUnlocked
                         )
@@ -2075,6 +2651,30 @@ class RpgViewModel(
                 }
                 if (completedBreakthrough != null) {
                     add("${completedBreakthrough.slot.label} Ascended -> ${completedBreakthrough.toQuality.displayName} Tier 1/10!")
+                }
+                val completedStoryChapter = if (session is ActiveCombatSession.TownBrawl) {
+                    NomadStoryCatalog.chapterById(session.questId)
+                } else null
+                if (completedStoryChapter != null) {
+                    add("Story Ch.${completedStoryChapter.chapterNumber} Cleared: ${completedStoryChapter.title} (+${completedStoryChapter.prosperityGain}% Town Growth)")
+                    completedStoryChapter.unlocksTownId?.let { unlockedTown ->
+                        add("New Settlement Unlocked: ${NomadStoryCatalog.townSpec(unlockedTown).name}!")
+                    }
+                    if (completedStoryChapter.id == "story_ch_9") {
+                        add("Campaign Complete — All Three Towns Liberated!")
+                    }
+                }
+                val completedSagaChapter = if (session is ActiveCombatSession.TownBrawl) {
+                    activeSaga.value.chapterById(session.questId)
+                } else null
+                if (completedSagaChapter != null) {
+                    add("Saga Ch.${completedSagaChapter.chapterNumber} Cleared: ${completedSagaChapter.title} (+${completedSagaChapter.rewardQi} Qi)")
+                    completedSagaChapter.unlocksTownId?.let { unlockedId ->
+                        add("New Town Unlocked: ${activeSaga.value.townById(unlockedId).name}!")
+                    }
+                    if (completedSagaChapter.chapterNumber == activeSaga.value.chapters.size) {
+                        add("Random Saga Complete — Roll a New Story Anytime!")
+                    }
                 }
                 if (capturedLoot.bonusGold > 0L) add("Monster Gold Pouch (+${capturedLoot.bonusGold}G)")
                 addAll(capturedLoot.itemLabels)
@@ -2412,7 +3012,7 @@ class RpgViewModel(
 
         val updatedTokens = appendAcademyStepIfActive(
             if (insightTag != null) {
-                (hero.unlockedNodeIds + insightTag).distinct().take(160)
+                HeroProfileTokenGuard.mergeTokens(hero.unlockedNodeIds, listOf(insightTag))
             } else hero.unlockedNodeIds,
             hero,
             AcademyTutorialStep.BEAST_SANCTUARY_LESSON
@@ -2686,10 +3286,10 @@ class RpgViewModel(
             "tamingXp" to (hero.tamingXp + prize.tamingXp)
         )
         if (prize.weaponTierBoost > 0L && GameWorldCatalog.canDirectUpgradeGear(hero.weaponTier)) {
-            updates["weaponTier"] = (hero.weaponTier + prize.weaponTierBoost).coerceAtMost(GameWorldCatalog.MAX_EQUIPMENT_TIER.toLong())
+            updates["weaponTier"] = (hero.weaponTier + prize.weaponTierBoost).coerceAtMost(GameWorldCatalog.MAX_EQUIPMENT_TIER)
         }
         if (prize.charmTierBoost > 0L && GameWorldCatalog.canDirectUpgradeGear(hero.charmTier)) {
-            updates["charmTier"] = (hero.charmTier + prize.charmTierBoost).coerceAtMost(GameWorldCatalog.MAX_EQUIPMENT_TIER.toLong())
+            updates["charmTier"] = (hero.charmTier + prize.charmTierBoost).coerceAtMost(GameWorldCatalog.MAX_EQUIPMENT_TIER)
         }
         viewModelScope.launch {
             repository.updateHeroFields(updates).onSuccess {
@@ -2806,6 +3406,321 @@ class RpgViewModel(
                 _transient.update { it.copy(errorMessage = err.localizedMessage ?: "Beast merge failed.") }
             }
         }
+    }
+
+    // ── Town Defense, Walls, Towers, Guards, National Defence & Rescues ─────
+    fun upgradeTownWall(hero: HeroProfile) {
+        val state = townDefenseState.value
+        val nextWall = state.wallTierEnum().nextTier() ?: return
+        val cost = TownDefenseCatalog.adjustedGoldCost(nextWall.upgradeGoldCost, state.nationalDefenceStance)
+        if (hero.gold < cost) {
+            _transient.update { it.copy(errorMessage = "Need ${cost}G to construct ${nextWall.title}.") }
+            return
+        }
+        townDefenseStore?.upgradeWall()
+        viewModelScope.launch {
+            repository.updateHeroFields(mapOf("gold" to (hero.gold - cost))).onSuccess {
+                repository.addJournalEntry(
+                    LogCategory.TOWN,
+                    "Built ${nextWall.title}",
+                    "Fortified Oakhaven perimeter to Wall Lv.${nextWall.level} (${nextWall.maxHp} HP)."
+                )
+                _transient.update { it.copy(bannerMessage = "Wall upgraded to Lv.${nextWall.level}: ${nextWall.title}!") }
+            }
+        }
+    }
+
+    fun repairTownWall(hero: HeroProfile) {
+        val state = townDefenseState.value
+        val missing = state.wallMissingHp()
+        if (missing <= 0) return
+        val cost = TownDefenseCatalog.wallRepairGoldCost(missing, state.wallLevel)
+        if (hero.gold < cost) {
+            _transient.update { it.copy(errorMessage = "Need ${cost}G for mason wall repairs.") }
+            return
+        }
+        townDefenseStore?.repairWall()
+        viewModelScope.launch {
+            repository.updateHeroFields(mapOf("gold" to (hero.gold - cost))).onSuccess {
+                _transient.update { it.copy(bannerMessage = "Oakhaven wall repaired to full integrity!") }
+            }
+        }
+    }
+
+    fun buildOrUpgradeTower(hero: HeroProfile, slot: DefenseTowerSlot) {
+        val state = townDefenseState.value
+        val current = state.towerFor(slot)
+        if (current.level >= TownDefenseCatalog.MAX_TOWER_LEVEL) return
+        val baseCost = TownDefenseCatalog.towerUpgradeGoldCost(current.level)
+        val cost = TownDefenseCatalog.adjustedGoldCost(baseCost, state.nationalDefenceStance)
+        if (hero.gold < cost) {
+            _transient.update { it.copy(errorMessage = "Need ${cost}G to upgrade ${slot.label}.") }
+            return
+        }
+        townDefenseStore?.buildOrUpgradeTower(slot)
+        viewModelScope.launch {
+            repository.updateHeroFields(mapOf("gold" to (hero.gold - cost))).onSuccess {
+                _transient.update { it.copy(bannerMessage = "${slot.label} upgraded to Lv.${current.level + 1}!") }
+            }
+        }
+    }
+
+    fun setTowerKind(hero: HeroProfile, slot: DefenseTowerSlot, newKind: DefenseTowerKind) {
+        val current = townDefenseState.value.towerFor(slot)
+        if (current.kind == newKind) return
+        val cost = TownDefenseCatalog.towerReSpecGoldCost(current.level)
+        if (hero.gold < cost) {
+            _transient.update { it.copy(errorMessage = "Need ${cost}G to refit ${slot.label}.") }
+            return
+        }
+        townDefenseStore?.changeTowerKind(slot, newKind)
+        if (cost > 0L) {
+            viewModelScope.launch {
+                repository.updateHeroFields(mapOf("gold" to (hero.gold - cost)))
+            }
+        }
+        _transient.update { it.copy(bannerMessage = "${slot.label} refitted with ${newKind.displayName}.") }
+    }
+
+    fun setGuardFormation(formation: GuardFormation) {
+        townDefenseStore?.setGuardFormation(formation)
+        _transient.update { it.copy(bannerMessage = "Guard Formation set to ${formation.displayName}.") }
+    }
+
+    fun trainWithGuards(hero: HeroProfile, paidDrill: Boolean) {
+        if (paidDrill) {
+            val cost = TownDefenseCatalog.PAID_DRILL_GOLD_COST
+            if (hero.gold < cost) {
+                _transient.update { it.copy(errorMessage = "Need ${cost}G for Regiment Live-Fire Drill (try the free Patrol Drill!).") }
+                return
+            }
+            val (nextDefense, leveled) = townDefenseStore?.addGuardTrainingXp(65L) ?: return
+            viewModelScope.launch {
+                repository.updateHeroFields(
+                    mapOf("gold" to (hero.gold - cost), "ap" to (hero.ap + 14L))
+                ).onSuccess {
+                    _transient.update {
+                        it.copy(
+                            bannerMessage = if (leveled) {
+                                "Guard leveled up to Lv.${nextDefense.guardLevel} (+14 AP)!"
+                            } else {
+                                "Regiment Live-Fire Drill complete (+65 Guard XP, +14 AP)."
+                            }
+                        )
+                    }
+                }
+            }
+        } else {
+            // Free patrol drill prevents gold dead-ends!
+            val (nextDefense, leveled) = townDefenseStore?.addGuardTrainingXp(25L) ?: return
+            viewModelScope.launch {
+                repository.updateHeroFields(
+                    mapOf("gold" to (hero.gold + 15L), "ap" to (hero.ap + 6L))
+                ).onSuccess {
+                    _transient.update {
+                        it.copy(
+                            bannerMessage = if (leveled) {
+                                "Free Patrol Drill -> Guard Lv.${nextDefense.guardLevel} (+15G, +6 AP)!"
+                            } else {
+                                "Free Militia Patrol Drill (+25 Guard XP, +15G, +6 AP)."
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun startCaptainThorneSpar(hero: HeroProfile) {
+        val lvl = hero.level.toInt().coerceAtLeast(1)
+        _transient.update {
+            it.copy(
+                activeCombat = ActiveCombatSession.TownBrawl(
+                    questId = "guard_spar_thorne",
+                    foeName = TownDefenseCatalog.CAPTAIN_SHORT_NAME,
+                    foeTitle = "Bastion Garrison Commander",
+                    foeMaxHp = 135 + lvl * 28,
+                    foeAtk = 14 + lvl * 3,
+                    foeDef = 9 + lvl * 2,
+                    foeSpeed = 140f,
+                    tacticsHint = "Captain Thorne counter-strikes after guarding—time your dodge & heavy breaks!"
+                )
+            )
+        }
+    }
+
+    fun startSurgeOverlordDuel(hero: HeroProfile, tier: SurgeIntensityTier) {
+        _transient.update {
+            it.copy(
+                activeCombat = ActiveCombatSession.TownBrawl(
+                    questId = "surge_alpha_boss_${tier.tier}",
+                    foeName = tier.bossName,
+                    foeTitle = tier.bossTitle,
+                    foeMaxHp = 160 + tier.tier * 85,
+                    foeAtk = 15 + tier.tier * 6,
+                    foeDef = 7 + tier.tier * 3,
+                    foeSpeed = 136f + tier.tier * 5f,
+                    tacticsHint = "Intercept the Surge Alpha! Evade its red surge telegraphs to break the wave."
+                )
+            )
+        }
+    }
+
+    fun completeSurgeDefense(
+        hero: HeroProfile,
+        tier: SurgeIntensityTier,
+        victory: Boolean,
+        wallHpRemaining: Int,
+        totalKills: Int
+    ) {
+        val stateBefore = townDefenseState.value
+        val bonusMultiplier = if (stateBefore.isEnlisted()) 1.2f else 1.0f
+        townDefenseStore?.recordSurgeOutcome(tier, victory, wallHpRemaining)
+
+        val goldEarned = if (victory) (tier.rewardGold * bonusMultiplier).toLong() else (tier.rewardGold / 3L)
+        val apEarned = if (victory) (tier.rewardAp * bonusMultiplier).toLong() else (tier.rewardAp / 3L)
+        val xpEarned = if (victory) tier.rewardXp else (tier.rewardXp / 3L)
+        val newXp = hero.xp + xpEarned
+        val newLevel = computeLevelFromXp(hero.level, newXp)
+        val gainedSlv = (newLevel - hero.level).coerceAtLeast(0L)
+
+        viewModelScope.launch {
+            repository.updateHeroFields(
+                mapOf(
+                    "gold" to (hero.gold + goldEarned),
+                    "ap" to (hero.ap + apEarned),
+                    "xp" to newXp,
+                    "level" to newLevel,
+                    "sphereLevels" to (hero.sphereLevels + gainedSlv)
+                )
+            ).onSuccess {
+                repository.addJournalEntry(
+                    LogCategory.TOWN,
+                    if (victory) "Repelled ${tier.title}" else "Held Inner Keep vs ${tier.title}",
+                    "Vanquished $totalKills surge monsters with $wallHpRemaining Wall HP (+${goldEarned}G, +${apEarned} AP)."
+                )
+                _transient.update {
+                    it.copy(
+                        bannerMessage = if (victory) {
+                            "${tier.title} repelled! +${goldEarned}G, +${apEarned} AP, +${xpEarned} XP"
+                        } else {
+                            "Inner Keep barricade held! Earned +${goldEarned}G & +${apEarned} AP to fortify."
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    fun setNationalDefenceStance(hero: HeroProfile, stance: NationalDefenceStance) {
+        val updated = townDefenseStore?.setNationalDefenceStance(stance, hero.level.toInt()) ?: return
+        refreshAiBastionCommand(hero, updated)
+    }
+
+    fun refreshAiBastionCommand(
+        hero: HeroProfile,
+        overrideState: TownDefenseState? = null
+    ) {
+        val snapshot = overrideState ?: townDefenseState.value
+        _transient.update { it.copy(aiBusy = true) }
+        viewModelScope.launch {
+            val res = aiEngine.evaluateNationalDefenceAndRescue(
+                hero = hero,
+                defenseState = snapshot,
+                seed = System.currentTimeMillis()
+            )
+            res.onSuccess { briefing ->
+                townDefenseStore?.applyAiCommanderBriefing(
+                    commander = briefing.commander,
+                    directive = briefing.directive,
+                    newRescueQuest = briefing.rescueQuest
+                )
+                _transient.update {
+                    it.copy(
+                        aiBusy = false,
+                        bannerMessage = "${briefing.commander.fullName} updated Bastion Command & posted Rescue: ${briefing.rescueQuest.title}"
+                    )
+                }
+            }.onFailure {
+                val (cmd, dir) = TownDefenseCatalog.fallbackCommanderFor(
+                    stance = snapshot.nationalDefenceStance,
+                    riftPressure = snapshot.riftPressure,
+                    wallLevel = snapshot.wallLevel
+                )
+                townDefenseStore?.applyAiCommanderBriefing(cmd, dir, null)
+                _transient.update {
+                    it.copy(
+                        aiBusy = false,
+                        bannerMessage = "${cmd.fullName} assumes Bastion Command (${snapshot.nationalDefenceStance.badgeTitle})."
+                    )
+                }
+            }
+        }
+    }
+
+    fun delegateSurgeToPowerfulNpc(hero: HeroProfile, tier: SurgeIntensityTier) {
+        val cmd = townDefenseState.value.assignedCommander
+        townDefenseStore?.delegateSurgeToPowerfulNpc(tier)
+        val finderGold = 30L
+        viewModelScope.launch {
+            repository.updateHeroFields(mapOf("gold" to (hero.gold + finderGold), "ap" to (hero.ap + 10L))).onSuccess {
+                repository.addJournalEntry(
+                    LogCategory.TOWN,
+                    "${cmd.shortName} Repelled ${tier.title}",
+                    "${cmd.fullName} led the town defense autonomously while ${hero.heroName} focused elsewhere (+30G, +10 AP)."
+                )
+                _transient.update {
+                    it.copy(bannerMessage = "${cmd.fullName} held off ${tier.title}! (+${finderGold}G, +10 AP)")
+                }
+            }
+        }
+    }
+
+    fun leadNpcRescueQuest(hero: HeroProfile, questId: String) {
+        val q = townDefenseState.value.activeRescueQuests.firstOrNull { it.id == questId && !it.completed } ?: return
+        _transient.update {
+            it.copy(
+                activeCombat = ActiveCombatSession.TownBrawl(
+                    questId = "npc_rescue_${q.id}",
+                    foeName = "Rift Ambush Pack (T${q.dangerTier})",
+                    foeTitle = "${q.location} Blockade",
+                    foeMaxHp = 115 + q.dangerTier * 48,
+                    foeAtk = 12 + q.dangerTier * 4,
+                    foeDef = 6 + q.dangerTier * 2,
+                    foeSpeed = 136f,
+                    tacticsHint = "Break through the blockade with ${q.assignedCommander.shortName} to rescue ${q.endangeredGroup}!"
+                )
+            )
+        }
+    }
+
+    fun dispatchNpcRescueWing(hero: HeroProfile, questId: String) {
+        val (_, resolved) = townDefenseStore?.resolveRescueQuest(
+            questId = questId,
+            resolvedByNpcAutonomy = true,
+            heroLevel = hero.level.toInt()
+        ) ?: return
+        if (resolved == null) return
+        val shareGold = (resolved.rewardGold * 65L) / 100L
+        val shareAp = (resolved.rewardAp * 65L) / 100L
+        viewModelScope.launch {
+            repository.updateHeroFields(
+                mapOf("gold" to (hero.gold + shareGold), "ap" to (hero.ap + shareAp))
+            ).onSuccess {
+                repository.addJournalEntry(
+                    LogCategory.TOWN,
+                    "NPC Wing Rescued: ${resolved.title}",
+                    "${resolved.assignedCommander.fullName} evacuated ${resolved.endangeredGroup} at ${resolved.location} (+${shareGold}G, +${shareAp} AP)."
+                )
+                _transient.update {
+                    it.copy(bannerMessage = "${resolved.assignedCommander.shortName} completed Rescue: ${resolved.title}! (+${shareGold}G)")
+                }
+            }
+        }
+    }
+
+    fun markBastionTutorialDone() {
+        townDefenseStore?.markTutorialDone()
     }
 
     private fun computeLevelFromXp(currentLevel: Long, totalXp: Long): Long {

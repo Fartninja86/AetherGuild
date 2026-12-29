@@ -27,7 +27,10 @@ enum class SoundEffectKind(val durationSec: Float) {
     PUZZLE_SOLVE(0.24f),
     FINISHER(0.28f),
     DEFEAT(0.24f),
-    REWARD(0.22f)
+    REWARD(0.22f),
+    CINEMATIC_CHIME(0.62f),
+    DRAMATIC_BOOM(0.55f),
+    HEARTWARMING_SWELL(0.72f)
 }
 
 /**
@@ -89,6 +92,31 @@ object SoundEffectsSynth {
                 SoundEffectKind.REWARD -> {
                     val f = if (t < 0.10) 587.33 else 880.0
                     sin(2.0 * PI * f * t) * 0.46
+                }
+                SoundEffectKind.CINEMATIC_CHIME -> {
+                    // Warm shimmering harp chord swell (D5 + A5 + F#6 hint)
+                    val swell = (t / 0.14).coerceIn(0.0, 1.0)
+                    val decay = exp(-t * 3.1)
+                    (sin(2.0 * PI * 587.33 * t) * 0.34 +
+                        sin(2.0 * PI * 880.0 * t) * 0.28 +
+                        sin(2.0 * PI * 1174.66 * t) * 0.16) * swell * decay * 1.35
+                }
+                SoundEffectKind.DRAMATIC_BOOM -> {
+                    // Sub-bass plot-twist impact with metallic tension overtone
+                    val bassFreq = (96.0 - t * 62.0).coerceAtLeast(38.0)
+                    val boom = sin(2.0 * PI * bassFreq * t) * exp(-t * 4.2) * 0.72
+                    val shimmer = sin(2.0 * PI * 293.66 * t) * exp(-t * 7.5) * 0.22
+                    boom + shimmer
+                }
+                SoundEffectKind.HEARTWARMING_SWELL -> {
+                    // Tender major-9th arpeggio bloom (F4 -> A4 -> C5 -> G5)
+                    val notes = doubleArrayOf(349.23, 440.00, 523.25, 783.99)
+                    val idx = (t / 0.14).toInt().coerceIn(0, notes.lastIndex)
+                    val localT = (t - idx * 0.14).coerceAtLeast(0.0)
+                    val attack = (localT / 0.04).coerceIn(0.0, 1.0)
+                    val ring = sin(2.0 * PI * notes[idx] * t) * 0.36 +
+                        sin(2.0 * PI * 261.63 * t) * 0.18
+                    ring * attack * 1.25
                 }
             }
             buf[i] = wave * env

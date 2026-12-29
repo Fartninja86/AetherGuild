@@ -1277,5 +1277,297 @@ class ExampleUnitTest {
       assertTrue(rules.masterTipFor(prof).isNotBlank())
     }
   }
+
+  @Test
+  fun finalFantasyActionCombatEngineSupportsAtbStaggerParryAndLimitBreaks() {
+    val engine = com.example.model.FfActionCombatEngine
+
+    // Dual ATB bar tracking (2 segments of 50)
+    assertEquals(0, engine.availableAtbBars(0f))
+    assertEquals(0, engine.availableAtbBars(49.9f))
+    assertEquals(1, engine.availableAtbBars(50f))
+    assertEquals(2, engine.availableAtbBars(100f))
+    assertTrue(engine.atbFillPerSec(20) > engine.atbFillPerSec(8))
+
+    // All 4 hero classes have bespoke Limit Breaks
+    com.example.model.HeroClass.entries.forEach { hc ->
+      val lb = engine.limitBreakFor(hc)
+      assertTrue(lb.name.isNotBlank())
+      assertTrue(lb.hitCount >= 2)
+      assertTrue(lb.staggerGain >= 30f)
+    }
+
+    // All 4 Arena rivals expose malicious warrior insight profiles with distinct weaknesses
+    val arenaProfiles = com.example.model.GameWorldCatalog.arenaRivals.map { rival ->
+      engine.resolveFoeTactics(rival.name, isArena = true, isBoss = false)
+    }
+    assertTrue(arenaProfiles.all { it.isMaliciousArenaWarrior })
+    assertTrue(arenaProfiles.all { it.insightSummary.isNotBlank() && it.parryTip.isNotBlank() })
+    assertTrue(arenaProfiles.all { it.weakness != it.resistance })
+
+    // Stagger Break triggers at 100 and increases damage cleanly
+    val vance = engine.resolveFoeTactics("Vance the Spark", isArena = true, isBoss = false)
+    val notBroken = engine.advanceStagger(current = 60f, delta = 25f, alreadyStaggered = false)
+    assertFalse(notBroken.triggeredBreak)
+    assertEquals(85f, notBroken.newValue, 0.01f)
+    val broken = engine.advanceStagger(current = 85f, delta = 30f, alreadyStaggered = false)
+    assertTrue(broken.triggeredBreak)
+    assertEquals(100f, broken.newValue, 0.01f)
+
+    // Elemental weakness deals more damage and stagger than resistance
+    val rng1 = kotlin.random.Random(42)
+    val rng2 = kotlin.random.Random(42)
+    val weakHit = engine.computeSkillHit(
+      offensiveStat = 40,
+      powerMultiplier = 1.4f,
+      skillElement = vance.weakness,
+      isAtMaxCap = false,
+      foeDef = 10,
+      tactics = vance,
+      isStaggered = false,
+      isScanned = true,
+      rng = rng1
+    )
+    val resistHit = engine.computeSkillHit(
+      offensiveStat = 40,
+      powerMultiplier = 1.4f,
+      skillElement = vance.resistance,
+      isAtMaxCap = false,
+      foeDef = 10,
+      tactics = vance,
+      isStaggered = false,
+      isScanned = true,
+      rng = rng2
+    )
+    assertTrue(weakHit.isWeakness && resistHit.isResisted)
+    assertTrue(weakHit.damage > resistHit.damage)
+    assertTrue(weakHit.staggerGain > resistHit.staggerGain)
+
+    // Perfect Parry sharply negates incoming damage compared to unguarded hit
+    val unguardedDmg = engine.computeIncomingEnemyDamage(
+      foeAtk = 40, heroDef = 10, phaseTwo = false, isTrainingDummy = false,
+      perfectParry = false, dodging = false, rng = kotlin.random.Random(7)
+    )
+    val parryDmg = engine.computeIncomingEnemyDamage(
+      foeAtk = 40, heroDef = 10, phaseTwo = false, isTrainingDummy = false,
+      perfectParry = true, dodging = false, rng = kotlin.random.Random(7)
+    )
+    assertTrue("Parry ($parryDmg) must massively reduce damage vs unguarded ($unguardedDmg)", parryDmg < unguardedDmg / 4)
+
+    // Multi-hit Limit Break returns expected hit count & escalates damage on staggered foes
+    val lbSpec = engine.limitBreakFor(com.example.model.HeroClass.AETHERBLADE)
+    val lbNormal = engine.computeLimitHitDamages(lbSpec, 45, 30, 10, vance, isStaggered = false, rng = kotlin.random.Random(11))
+    val lbBreak = engine.computeLimitHitDamages(lbSpec, 45, 30, 10, vance, isStaggered = true, rng = kotlin.random.Random(11))
+    assertEquals(lbSpec.hitCount, lbNormal.size)
+    assertTrue(lbBreak.sum() > lbNormal.sum())
+
+    // Battle Rank scaling rewards combo, parries, and breaks
+    assertTrue(engine.battleRankFor(maxCombo = 12, perfectParries = 2, breaksTriggered = 2).startsWith("S"))
+    assertTrue(engine.battleRankFor(maxCombo = 2, perfectParries = 0, breaksTriggered = 0).startsWith("C"))
+  }
+
+  @Test
+  fun livingTownEcosystemHasUniqueVoicesGatherNodesCraftingAndTutorialChapters() {
+    // 1. Verify all 18 Gemini prebuilt neural voices are 100% unique (zero collisions!)
+    val academyVoice = listOf("Puck")
+    val guildVoices = com.example.model.GuildCastCatalog.characters.map { it.voiceProfile.prebuiltVoiceName }
+    val townNpcVoices = com.example.model.LivingTownEcosystemCatalog.townNpcs.map { it.prebuiltVoiceName }
+    val rivalVoices = com.example.model.LivingTownEcosystemCatalog.arenaRivalVoices.values.map { it.prebuiltVoiceName }
+
+    val allVoices = academyVoice + guildVoices + townNpcVoices + rivalVoices
+    assertEquals(1, academyVoice.size)
+    assertEquals(5, guildVoices.size)
+    assertEquals(8, townNpcVoices.size)
+    assertEquals(4, rivalVoices.size)
+    assertEquals(
+      "Expected all 18 neural voices across Academy, Guild, Town & Arena to be unique: $allVoices",
+      18,
+      allVoices.toSet().size
+    )
+
+    // 2. Gather nodes & weather bonus cycle cover every day phase
+    assertEquals(6, com.example.model.LivingTownEcosystemCatalog.gatherNodes.size)
+    com.example.model.TownDayPhase.entries.forEach { phase ->
+      val w0 = com.example.model.WorldWeather.forPhaseAndTick(phase, 0)
+      val w1 = com.example.model.WorldWeather.forPhaseAndTick(phase, 1)
+      assertNotEquals("Each day phase should rotate weather", w0, w1)
+    }
+
+    // 3. Crafting check accurately distinguishes affordable vs depleted inventories + store pricing
+    val elixirRecipe = com.example.model.LivingTownEcosystemCatalog.craftRecipes.first { it.id == "wc_elixir" }
+    val starterInv = mapOf(
+      com.example.model.WorldMaterial.DEW_PETAL to 2,
+      com.example.model.WorldMaterial.STARLIGHT_MOSS to 1
+    )
+    assertTrue(com.example.model.LivingTownEcosystemCatalog.canCraft(starterInv, elixirRecipe))
+    assertFalse(com.example.model.LivingTownEcosystemCatalog.canCraft(emptyMap(), elixirRecipe))
+    assertTrue(com.example.model.LivingTownEcosystemCatalog.storeCostFor(elixirRecipe) > 0L)
+
+    // Gold parcel can only be crafted from world materials, not purchased with gold
+    val parcelRecipe = com.example.model.LivingTownEcosystemCatalog.craftRecipes.first { it.id == "wc_guild_parcel" }
+    assertEquals(0L, com.example.model.LivingTownEcosystemCatalog.storeCostFor(parcelRecipe))
+
+    // 4. All-aspects mechanics tutorial handbook contains 11 non-empty lessons
+    val chapters = com.example.ui.screens.MechanicsTutorialCatalog.chapters
+    assertEquals(11, chapters.size)
+    chapters.forEach { ch ->
+      assertTrue(ch.title.isNotBlank())
+      assertTrue(ch.keySteps.isNotEmpty())
+      assertTrue(ch.proTip.isNotBlank())
+      assertTrue(ch.teacherQuip.isNotBlank())
+    }
+  }
+
+  @Test
+  fun nomadStoryCampaignHasUniqueVoicesPlotTwistsThreeTownsAndBossTactics() {
+    // 1. Verify ALL 22 neural voices across the entire game are 100% unique (zero collisions!)
+    val academyVoice = listOf("Puck")
+    val guildVoices = com.example.model.GuildCastCatalog.characters.map { it.voiceProfile.prebuiltVoiceName }
+    val townNpcVoices = com.example.model.LivingTownEcosystemCatalog.townNpcs.map { it.prebuiltVoiceName }
+    val rivalVoices = com.example.model.LivingTownEcosystemCatalog.arenaRivalVoices.values.map { it.prebuiltVoiceName }
+    val villainVoices = com.example.model.NomadStoryCatalog.villains.map { it.prebuiltVoiceName }
+
+    val allVoices = academyVoice + guildVoices + townNpcVoices + rivalVoices + villainVoices
+    assertEquals(4, villainVoices.size)
+    assertEquals(
+      "Expected all 22 neural voices across Academy, Guild, Town, Arena & Story Villains to be unique: $allVoices",
+      22,
+      allVoices.toSet().size
+    )
+
+    // 2. Verify 3 distinct settlements and 9 chapters spanning all 3 acts
+    assertEquals(3, com.example.model.NomadStoryCatalog.towns.size)
+    val chapters = com.example.model.NomadStoryCatalog.chapters
+    assertEquals(9, chapters.size)
+    assertEquals(3, chapters.count { it.isPlotTwist })
+    assertEquals(3, chapters.count { it.bossBattle != null })
+
+    // 3. Plot twist unlocks transition cleanly: Oakhaven -> Cinderwatch -> Aurelia Capital
+    val ch3 = chapters.first { it.id == "story_ch_3" }
+    val ch6 = chapters.first { it.id == "story_ch_6" }
+    assertEquals(com.example.model.StoryTownId.CINDERWATCH, ch3.unlocksTownId)
+    assertEquals(com.example.model.StoryTownId.AURELIA_CAPITAL, ch6.unlocksTownId)
+
+    // 4. All 3 Story Villain Bosses resolve cleanly in FfActionCombatEngine without colliding with Seraphina Vale
+    val corvus = com.example.model.FfActionCombatEngine.resolveFoeTactics("Magistrate Corvus Thorn", isArena = false, isBoss = true)
+    val maren = com.example.model.FfActionCombatEngine.resolveFoeTactics("Captain Maren Voss", isArena = false, isBoss = true)
+    val julian = com.example.model.FfActionCombatEngine.resolveFoeTactics("Lord Julian Vire", isArena = false, isBoss = true)
+    assertEquals(com.example.model.FfElement.STONE, corvus.weakness)
+    assertEquals("Charter Execution", corvus.signatureAttackName)
+    assertEquals(com.example.model.FfElement.GALE, maren.weakness)
+    assertEquals("Iron Tide Broadside", maren.signatureAttackName)
+    assertEquals(com.example.model.FfElement.ASTRAL, julian.weakness)
+    assertEquals("Gilded Exile Decree", julian.signatureAttackName)
+
+    // 5. Settlement growth stages escalate from struggling refuge to thriving stronghold
+    val oakhaven = com.example.model.NomadStoryCatalog.townSpec(com.example.model.StoryTownId.OAKHAVEN)
+    assertEquals(1, oakhaven.stageNumberFor(15))
+    assertEquals(2, oakhaven.stageNumberFor(50))
+    assertEquals(3, oakhaven.stageNumberFor(95))
+  }
+
+  @Test
+  fun ffTrilogySystemsMateriaOverdriveCampMealsAndWarpStrikeWork() {
+    // 1. Default FF7 Materia loadout has 3 orbs & rotates cleanly when equipping a 4th
+    val starter = com.example.model.FfTrilogyLoadout()
+    assertEquals(3, starter.equippedMateria.size)
+    val rotated = starter.toggleMateria(com.example.model.AetherMateria.GLACIER_ORB)
+    assertEquals(3, rotated.equippedMateria.size)
+    assertTrue(rotated.hasMateria(com.example.model.AetherMateria.GLACIER_ORB))
+    assertEquals(0.22f, rotated.bonusParryWindowSec(), 0.001f)
+
+    // 2. FF7 Tempest Orb + FF15 Gale Roast stack ATB speed & Stagger pressure
+    val speedBuild = com.example.model.FfTrilogyLoadout(
+      equippedMateria = listOf(com.example.model.AetherMateria.TEMPEST_ORB, com.example.model.AetherMateria.TERRA_ORB),
+      overdriveStyle = com.example.model.OverdriveStyle.TACTICIAN,
+      activeCampMeal = com.example.model.CampMealRecipe.GALE_ROAST
+    )
+    assertTrue(speedBuild.atbMultiplier() > 1.4f)
+    assertTrue(speedBuild.staggerMultiplier() > 1.4f)
+
+    // 3. FF10 Overdrive styles apply distinct charge scaling
+    val warrior = com.example.model.FfTrilogyLoadout(overdriveStyle = com.example.model.OverdriveStyle.WARRIOR)
+    val stoic = com.example.model.FfTrilogyLoadout(overdriveStyle = com.example.model.OverdriveStyle.STOIC)
+    val loneWolf = com.example.model.FfTrilogyLoadout(overdriveStyle = com.example.model.OverdriveStyle.LONE_WOLF)
+    assertTrue(warrior.limitGainForStrike(10f) > stoic.limitGainForStrike(10f))
+    assertTrue(stoic.limitGainForParryOrDamage(10f) > warrior.limitGainForParryOrDamage(10f))
+    assertTrue(loneWolf.passiveLimitPerSec() > 0f)
+    assertEquals(0f, warrior.passiveLimitPerSec(), 0.001f)
+
+    // 4. FF15 Camp Meal boosts Warp-Strike damage & checks world material costs
+    val baseWarp = com.example.model.FfTrilogyLoadout(equippedMateria = emptyList(), activeCampMeal = null)
+      .warpStrikeDamage(heroAtk = 40, foeDef = 10, isStaggered = false)
+    val buffedWarp = com.example.model.FfTrilogyLoadout(
+      equippedMateria = listOf(com.example.model.AetherMateria.EMBER_ORB),
+      activeCampMeal = com.example.model.CampMealRecipe.HUNTERS_SKEWERS
+    ).warpStrikeDamage(heroAtk = 40, foeDef = 10, isStaggered = false)
+    assertTrue("Expected buffed Warp-Strike ($buffedWarp) > base ($baseWarp)", buffedWarp > baseWarp)
+
+    val meal = com.example.model.CampMealRecipe.HUNTERS_SKEWERS
+    assertTrue(
+      com.example.model.FfTrilogyCatalog.canCookMeal(
+        mapOf(com.example.model.WorldMaterial.EMBER_COAL to 1, com.example.model.WorldMaterial.DEW_PETAL to 1),
+        meal
+      )
+    )
+    assertFalse(com.example.model.FfTrilogyCatalog.canCookMeal(emptyMap(), meal))
+  }
+
+  @Test
+  fun foundFamilyEmotionalEventsCoverAllMoodsAndValidVoicedNpcs() {
+    val events = com.example.model.FoundFamilyCatalog.events
+    assertEquals(6, events.size)
+
+    val validNpcIds = com.example.model.LivingTownEcosystemCatalog.townNpcs.map { it.id }.toSet()
+    events.forEach { ev ->
+      assertTrue("Event ${ev.id} lead NPC '${ev.leadNpcId}' must exist in TownNpcProfile list", validNpcIds.contains(ev.leadNpcId))
+      assertEquals("Event ${ev.id} should offer 2 meaningful guidance choices", 2, ev.choices.size)
+      assertTrue(ev.sceneBeats.isNotEmpty())
+      assertTrue(ev.emotionalQuote.isNotBlank())
+    }
+
+    val state = com.example.model.FoundFamilyState(
+      completedEventIds = setOf("fam_rain_roof", "fam_empty_chair", "fam_lantern_dinner"),
+      npcBondPoints = mapOf("bram" to 85, "lyra" to 55, "npc_korr" to 100)
+    )
+    assertEquals(50, state.familyHarmonyPercent)
+    assertEquals("Close Family", state.bondTitleFor("bram"))
+    assertEquals("Trusted Ally", state.bondTitleFor("lyra"))
+    assertEquals("Soulbound Family", state.bondTitleFor("npc_korr"))
+  }
+
+  @Test
+  fun proceduralSagaGeneratesDifferentStorylinesPerCharacterAndTracksCultivation() {
+    val sagaA = com.example.model.ProceduralSagaEngine.generate("user_a", "Nova", runGeneration = 1)
+    val sagaAReplay = com.example.model.ProceduralSagaEngine.generate("user_a", "Nova", runGeneration = 1)
+    val sagaB = com.example.model.ProceduralSagaEngine.generate("user_b", "Kai", runGeneration = 1)
+    val sagaANewGame = com.example.model.ProceduralSagaEngine.generate("user_a", "Nova", runGeneration = 2)
+
+    // Deterministic for same character & run
+    assertEquals(sagaA.seed, sagaAReplay.seed)
+    assertEquals(sagaA.title, sagaAReplay.title)
+    assertEquals(sagaA.towns.map { it.id }, sagaAReplay.towns.map { it.id })
+
+    // Truly different for different characters and new runs!
+    assertNotEquals(sagaA.seed, sagaB.seed)
+    assertNotEquals(sagaA.seed, sagaANewGame.seed)
+    val differsFromB = sagaA.title != sagaB.title || sagaA.towns.map { it.id } != sagaB.towns.map { it.id } || sagaA.theme != sagaB.theme
+    val differsFromNew = sagaA.title != sagaANewGame.title || sagaA.towns.map { it.id } != sagaANewGame.towns.map { it.id } || sagaA.theme != sagaANewGame.theme
+    assertTrue("Expected different character to roll a fresh saga", differsFromB)
+    assertTrue("Expected new game reroll to generate a fresh saga", differsFromNew)
+
+    // Structure check: 3 towns, 9 chapters, 3 rescue quests, 3 boss duels, 2 town-moving plot twists
+    assertEquals(3, sagaA.towns.size)
+    assertEquals(9, sagaA.chapters.size)
+    assertEquals(3, sagaA.chapters.count { it.kind == com.example.model.SagaChapterKind.RESCUE })
+    assertEquals(3, sagaA.chapters.count { it.bossBattle != null })
+    assertEquals(2, sagaA.chapters.count { it.unlocksTownId != null })
+
+    // Cultivation realm progression from Mortal Wanderer up to Astral Immortal
+    assertEquals("Mortal Wanderer", com.example.model.CultivationCatalog.realmForQi(0).title)
+    assertEquals("Mist Initiate", com.example.model.CultivationCatalog.realmForQi(100).title)
+    assertEquals("Astral Immortal", com.example.model.CultivationCatalog.realmForQi(1500).title)
+    assertTrue(com.example.model.CultivationCatalog.realmForQi(1500).bonusAtk > com.example.model.CultivationCatalog.realmForQi(0).bonusAtk)
+  }
 }
 

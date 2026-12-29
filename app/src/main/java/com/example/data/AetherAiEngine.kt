@@ -7,9 +7,13 @@ import com.example.model.DungeonPuzzle
 import com.example.model.DungeonRoom
 import com.example.model.GuildQuestTemplate
 import com.example.model.HeroProfile
+import com.example.model.NationalDefenceStance
+import com.example.model.NpcRescueQuest
+import com.example.model.PowerfulNpcCommander
 import com.example.model.ProfessionType
 import com.example.model.QuestCategory
 import com.example.model.TownDayPhase
+import com.example.model.TownDefenseState
 import com.example.model.TownEventTemplate
 import com.example.model.VillagerBlueprint
 import com.example.model.VillagerMemory
@@ -76,6 +80,12 @@ data class AiLiteRecommendation(
     val turnOffAnimations: Boolean,
     val useLowGraphics: Boolean,
     val reason: String
+)
+
+data class AiBastionCommandBriefing(
+    val commander: PowerfulNpcCommander,
+    val directive: String,
+    val rescueQuest: NpcRescueQuest
 )
 
 class AetherAiEngine {
@@ -237,8 +247,22 @@ class AetherAiEngine {
     private val primaryEventModel by lazy { jsonModel("gemini-4-hydrogen", ThinkingLevel.LOW, randomizedEventSchema) }
     private val fallbackEventModel by lazy { jsonModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL, randomizedEventSchema) }
 
+    private val bastionCommandSchema = Schema.obj(
+        properties = mapOf(
+            "commanderId" to Schema.string(description = "One of: VALERIUS_VANCE, SERAPHINA_VANE, ALDWIN_THORNE, LYRIS_SILVERWIND"),
+            "directive" to Schema.string(description = "2-sentence command update describing how the powerful NPC takes charge of town defense depending on player's National Defence enlistment choice"),
+            "rescueTitle" to Schema.string(description = "Urgent NPC rescue quest title under 48 chars"),
+            "rescueLocation" to Schema.string(description = "Specific location near Oakhaven"),
+            "endangeredGroup" to Schema.string(description = "Who needs rescuing (e.g. 'Stranded Caravan', '2 Apprentices & Herbalist')"),
+            "rescueBriefing" to Schema.string(description = "2-sentence rescue quest briefing")
+        )
+    )
+
     private val primaryLiteAdvisorModel by lazy { jsonModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL, liteAdvisorSchema) }
     private val fallbackLiteAdvisorModel by lazy { jsonModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL, liteAdvisorSchema) }
+
+    private val primaryBastionCommandModel by lazy { jsonModel("gemini-4-hydrogen", ThinkingLevel.LOW, bastionCommandSchema) }
+    private val fallbackBastionCommandModel by lazy { jsonModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL, bastionCommandSchema) }
 
     private suspend fun streamJson(
         primary: GenerativeModel,
@@ -592,6 +616,53 @@ class AetherAiEngine {
         throw e
     } catch (e: Exception) {
         Log.w(TAG, "recommendLiteGraphicsProfile fallback to local heuristic", e)
+        Result.failure(e)
+    }
+
+    suspend fun evaluateNationalDefenceAndRescue(
+        hero: HeroProfile,
+        defenseState: TownDefenseState,
+        seed: Long
+    ): Result<AiBastionCommandBriefing> = try {
+        val lvl = hero.level.toInt().coerceAtLeast(1)
+        val prompt = """
+            Assess Oakhaven's Town Defense Command & Rescue Operations:
+            Hero: ${hero.heroName} (Lv.$lvl ${hero.heroClassEnum().displayName}), Gold: ${hero.gold}, Dungeons Cleared: ${hero.dungeonsCleared}
+            Player National Defence Stance: ${defenseState.nationalDefenceStance.label} (${defenseState.nationalDefenceStance.summary})
+            Wall Level: ${defenseState.wallLevel}/5 (HP ${defenseState.wallCurrentHp}/${defenseState.wallMaxHp()}), Built Towers: ${defenseState.builtTowerCount()}/4, Guard Level: ${defenseState.guardLevel}
+            Dungeon Rift Pressure: ${defenseState.riftPressure}%, Surge Active: ${defenseState.surgeActive}
+            Choose which powerful NPC Commander takes charge (VALERIUS_VANCE, SERAPHINA_VANE, ALDWIN_THORNE, or LYRIS_SILVERWIND):
+            - If player joined National Defence: coordinate jointly with the Crown National Defence Corps.
+            - If player declined / remained independent: have the powerful NPC heroically take charge of Oakhaven's defense & post or launch an urgent Rescue Quest for endangered townsfolk!
+            Generate a vivid directive and a new Rescue Quest matching the current Rift Pressure (seed $seed).
+        """.trimIndent()
+        val json = streamJson(primaryBastionCommandModel, fallbackBastionCommandModel, prompt)
+        val commander = PowerfulNpcCommander.fromRaw(json.optString("commanderId", "VALERIUS_VANCE"))
+        val tier = ((lvl + 1) / 3).coerceIn(1, 5)
+        val uid = (seed % 100000L).toInt().coerceAtLeast(1)
+        val rescue = NpcRescueQuest(
+            id = "ai_rescue_$uid",
+            title = json.optString("rescueTitle", "Evacuate Briar Road Travelers").take(54),
+            location = json.optString("rescueLocation", "East Timber Trail").take(42),
+            endangeredGroup = json.optString("endangeredGroup", "4 Town Refuges & Wagon").take(44),
+            assignedCommander = commander,
+            briefing = json.optString("rescueBriefing", "${commander.shortName} spotted rift fiends cornering travelers beyond the gate.").take(240),
+            dangerTier = tier,
+            rewardGold = 90L + tier * 24L,
+            rewardAp = 26L + tier * 7L,
+            rewardGuardXp = 42L
+        )
+        Result.success(
+            AiBastionCommandBriefing(
+                commander = commander,
+                directive = json.optString("directive", "${commander.fullName} assumes Bastion Command over Oakhaven.").take(280),
+                rescueQuest = rescue
+            )
+        )
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "evaluateNationalDefenceAndRescue failed; deterministic commander remains active", e)
         Result.failure(e)
     }
 }

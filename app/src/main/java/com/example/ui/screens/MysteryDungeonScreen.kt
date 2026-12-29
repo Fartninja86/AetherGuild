@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,7 +21,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
@@ -132,17 +135,283 @@ fun MysteryDungeonScreen(
     onBondWildCreature: (String) -> Unit,
     onStartCombat: (DungeonRoom) -> Unit
 ) {
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        item {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(155.dp)
-                    .clip(RoundedCornerShape(20.dp))
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val isLandscape = maxWidth > maxHeight && maxWidth >= 680.dp
+        val dungeonMapCardBlock: @Composable (DungeonRunState, DungeonRoom) -> Unit = { activeDungeon, activeRoom ->
+            Card(
+                colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
+                border = BorderStroke(1.dp, ObsidianOutline)
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    val biome = activeDungeon.biome()
+                    val biomeIcon = when (biome) {
+                        DungeonBiome.FOREST_GROVE -> Icons.Rounded.Park
+                        DungeonBiome.AMBER_CLOCKWORK -> Icons.Rounded.Build
+                        DungeonBiome.MIRROR_LABYRINTH -> Icons.Rounded.Diamond
+                        DungeonBiome.FROST_CAVERN -> Icons.Rounded.AcUnit
+                        DungeonBiome.EMBER_CRUCIBLE -> Icons.Rounded.Whatshot
+                        DungeonBiome.ASTRAL_SPIRE -> Icons.Rounded.AutoAwesome
+                        DungeonBiome.STONE_CATACOMBS -> Icons.Rounded.Castle
+                    }
+                    val biomeAccent = when (biome) {
+                        DungeonBiome.FOREST_GROVE -> EmeraldSage
+                        DungeonBiome.AMBER_CLOCKWORK -> GuildGold
+                        DungeonBiome.MIRROR_LABYRINTH -> AetherCyan
+                        DungeonBiome.FROST_CAVERN -> Color(0xFF8BE9FD)
+                        DungeonBiome.EMBER_CRUCIBLE -> EmberCoral
+                        DungeonBiome.ASTRAL_SPIRE -> AmethystArcane
+                        DungeonBiome.STONE_CATACOMBS -> AetherCyan
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.weight(1f).testTag("dungeon_biome_badge")
+                        ) {
+                            Icon(biomeIcon, contentDescription = biome.displayName, tint = biomeAccent, modifier = Modifier.size(18.dp))
+                            Text("${biome.displayName} Map", style = MaterialTheme.typography.titleSmall, color = biomeAccent)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedButton(
+                                onClick = onReturnToHub,
+                                modifier = Modifier.heightIn(min = 48.dp).testTag("dungeon_gate_hub_button")
+                            ) {
+                                Text("Gate Hub", style = MaterialTheme.typography.labelSmall)
+                            }
+                            OutlinedButton(
+                                onClick = { if (activeDungeon.isEndlessSpire) onEnterEndlessSpire(true) else onEnterNewDungeon() },
+                                modifier = Modifier.heightIn(min = 48.dp).testTag("regenerate_dungeon_button")
+                            ) {
+                                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("New", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+
+                    if (activeDungeon.floorModifier != DungeonFloorModifier.NONE || activeDungeon.isEndlessSpire) {
+                        Surface(
+                            color = ObsidianSurfaceHigh,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, if (activeDungeon.isEndlessSpire) EmberCoral else AmethystArcane)
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = "Floor Modifier: ${activeDungeon.floorModifier.title}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (activeDungeon.isEndlessSpire) EmberCoral else GuildGold
+                                )
+                                Text(
+                                    text = activeDungeon.floorModifier.summary +
+                                        if (activeDungeon.isEndlessSpire && endgameState.spireCarryHp > 0) {
+                                            " • Spire Carried HP: ${endgameState.spireCarryHp}"
+                                        } else "",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = AetherCyan
+                                )
+                            }
+                        }
+                    }
+
+                    DungeonFloorplanMap(
+                        dungeon = activeDungeon,
+                        currentRoom = activeRoom,
+                        lowGraphicsMode = lowGraphicsMode || !animationsEnabled,
+                        onMoveToRoom = onMoveToRoom
+                    )
+                }
+            }
+        }
+
+        val currentRoomCardBlock: @Composable (DungeonRunState, DungeonRoom) -> Unit = { activeDungeon, activeRoom ->
+            Card(
+                colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
+                border = BorderStroke(1.dp, GuildGold)
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(activeRoom.type.label, style = MaterialTheme.typography.titleLarge, color = GuildGold)
+                        if (activeRoom.cleared) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Icon(Icons.Rounded.CheckCircle, contentDescription = "Cleared", tint = EmeraldSage, modifier = Modifier.size(16.dp))
+                                Text("Cleared", style = MaterialTheme.typography.labelSmall, color = EmeraldSage)
+                            }
+                        }
+                    }
+
+                    Text(activeRoom.roomDescription, style = MaterialTheme.typography.bodyMedium)
+
+                    val isRoomFlavorLoading = flavorLoadingRoomIds.contains(activeRoom.id)
+                    if (isRoomFlavorLoading && activeRoom.aiClueText.isBlank()) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = AetherCyan)
+                            Text("AI Game Master inscribing room clue...", style = MaterialTheme.typography.bodySmall, color = AetherCyan)
+                        }
+                    } else if (activeRoom.aiClueText.isNotBlank()) {
+                        Surface(
+                            color = ObsidianSurfaceHigh,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = AmethystArcane, modifier = Modifier.size(18.dp))
+                                Text(
+                                    text = "GM Clue: ${activeRoom.aiClueText}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = AmethystArcane
+                                )
+                            }
+                        }
+                    }
+
+                    when (activeRoom.type) {
+                        DungeonRoomType.PUZZLE_CHAMBER -> {
+                            val puzzle = activeRoom.puzzle
+                            if (puzzle != null) {
+                                HandDesignedPuzzlePanel(
+                                    puzzle = puzzle,
+                                    onUpdate = { updated ->
+                                        val solvedNow = updated.checkSolved()
+                                        onPlayPuzzleSfx(if (solvedNow && !puzzle.solved) SoundEffectKind.PUZZLE_SOLVE else SoundEffectKind.PUZZLE_TAP)
+                                        onUpdatePuzzle(activeRoom.id, updated)
+                                    }
+                                )
+                            }
+                        }
+
+                        DungeonRoomType.CLUE_SHRINE -> {
+                            ShrineClueSearchMiniGame(
+                                room = activeRoom,
+                                biome = activeDungeon.biome(),
+                                floorNumber = activeDungeon.floorNumber,
+                                lowGraphicsMode = lowGraphicsMode || !animationsEnabled,
+                                onPlaySfx = onPlayPuzzleSfx,
+                                onCompleted = { onClearShrine(activeRoom.id) }
+                            )
+                        }
+
+                        DungeonRoomType.TREASURE -> {
+                            if (!activeRoom.cleared) {
+                                Button(
+                                    onClick = { onClaimTreasure(activeRoom.id) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = GuildGold, contentColor = ObsidianBg),
+                                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("open_treasure_button")
+                                ) {
+                                    Text("Open Relic Vault (+65G, +2 Spheres)")
+                                }
+                            }
+                        }
+
+                        DungeonRoomType.CREATURE_DEN -> {
+                            val species = GameWorldCatalog.speciesById(activeRoom.wildSpeciesId ?: "ember_lynx")
+                            Text(
+                                text = "Wild ${species.archetypeName} (${species.element.displayName}) • ${species.combatEffectSummary}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = EmeraldSage
+                            )
+                            if (!activeRoom.cleared) {
+                                Button(
+                                    onClick = { onBondWildCreature(activeRoom.id) },
+                                    enabled = !aiBusy,
+                                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldSage, contentColor = ObsidianBg),
+                                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("bond_wild_creature_button")
+                                ) {
+                                    Icon(Icons.Rounded.Pets, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Bond & Generate AI Creature Lore")
+                                }
+                            }
+                        }
+
+                        DungeonRoomType.SKIRMISH, DungeonRoomType.BOSS_STAIRS -> {
+                            Text(
+                                text = "${activeRoom.enemyName} • HP ${activeRoom.enemyHp} • ATK ${activeRoom.enemyAtk}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = EmberCoral
+                            )
+                            if (!activeRoom.cleared) {
+                                Button(
+                                    onClick = { onStartCombat(activeRoom) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = EmberCoral, contentColor = ObsidianBg),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(50.dp)
+                                        .testTag("start_dungeon_combat_button")
+                                ) {
+                                    Icon(Icons.Rounded.Security, contentDescription = null)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Engage in Action Combat!")
+                                }
+                            } else if (activeRoom.type == DungeonRoomType.BOSS_STAIRS) {
+                                Button(
+                                    onClick = {
+                                        if (activeDungeon.isEndlessSpire) {
+                                            onEnterEndlessSpire(false)
+                                        } else {
+                                            onEnterNewDungeon()
+                                        }
+                                    },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = if (activeDungeon.isEndlessSpire) EmberCoral else GuildGold,
+                                        contentColor = ObsidianBg
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("descend_next_floor_button")
+                                ) {
+                                    Text(
+                                        if (activeDungeon.isEndlessSpire) {
+                                            "Descend to Spire Floor ${activeDungeon.spireFloor + 1} (Carry ${endgameState.spireCarryHp} HP)"
+                                        } else {
+                                            "Descend to Floor ${activeDungeon.floorNumber + 1}"
+                                        }
+                                    )
+                                }
+                            }
+                        }
+
+                        DungeonRoomType.ENTRANCE -> {
+                            Text("Select a highlighted adjacent room on the map above to explore.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        }
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            item {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(if (isLandscape) 108.dp else 155.dp)
+                        .clip(RoundedCornerShape(20.dp))
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.img_dungeon_sanctum_1797824845367),
@@ -472,274 +741,27 @@ fun MysteryDungeonScreen(
             }
         } else {
             val currentRoom = dungeon.rooms[dungeon.currentRoomId]!!
-
-            // 4x4 Interactive Dungeon Map
-            item {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
-                    border = BorderStroke(1.dp, ObsidianOutline)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+            if (isLandscape) {
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.Top
                     ) {
-                        val biome = dungeon.biome()
-                        val biomeIcon = when (biome) {
-                            DungeonBiome.FOREST_GROVE -> Icons.Rounded.Park
-                            DungeonBiome.AMBER_CLOCKWORK -> Icons.Rounded.Build
-                            DungeonBiome.MIRROR_LABYRINTH -> Icons.Rounded.Diamond
-                            DungeonBiome.FROST_CAVERN -> Icons.Rounded.AcUnit
-                            DungeonBiome.EMBER_CRUCIBLE -> Icons.Rounded.Whatshot
-                            DungeonBiome.ASTRAL_SPIRE -> Icons.Rounded.AutoAwesome
-                            DungeonBiome.STONE_CATACOMBS -> Icons.Rounded.Castle
+                        Box(modifier = Modifier.weight(0.95f)) {
+                            dungeonMapCardBlock(dungeon, currentRoom)
                         }
-                        val biomeAccent = when (biome) {
-                            DungeonBiome.FOREST_GROVE -> EmeraldSage
-                            DungeonBiome.AMBER_CLOCKWORK -> GuildGold
-                            DungeonBiome.MIRROR_LABYRINTH -> AetherCyan
-                            DungeonBiome.FROST_CAVERN -> Color(0xFF8BE9FD)
-                            DungeonBiome.EMBER_CRUCIBLE -> EmberCoral
-                            DungeonBiome.ASTRAL_SPIRE -> AmethystArcane
-                            DungeonBiome.STONE_CATACOMBS -> AetherCyan
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier.weight(1f).testTag("dungeon_biome_badge")
-                            ) {
-                                Icon(biomeIcon, contentDescription = biome.displayName, tint = biomeAccent, modifier = Modifier.size(18.dp))
-                                Text("${biome.displayName} Map", style = MaterialTheme.typography.titleSmall, color = biomeAccent)
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                OutlinedButton(
-                                    onClick = onReturnToHub,
-                                    modifier = Modifier.heightIn(min = 48.dp).testTag("dungeon_gate_hub_button")
-                                ) {
-                                    Text("Gate Hub", style = MaterialTheme.typography.labelSmall)
-                                }
-                                OutlinedButton(
-                                    onClick = { if (dungeon.isEndlessSpire) onEnterEndlessSpire(true) else onEnterNewDungeon() },
-                                    modifier = Modifier.heightIn(min = 48.dp).testTag("regenerate_dungeon_button")
-                                ) {
-                                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("New", style = MaterialTheme.typography.labelSmall)
-                                }
-                            }
-                        }
-
-                        if (dungeon.floorModifier != DungeonFloorModifier.NONE || dungeon.isEndlessSpire) {
-                            Surface(
-                                color = ObsidianSurfaceHigh,
-                                shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.dp, if (dungeon.isEndlessSpire) EmberCoral else AmethystArcane)
-                            ) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 10.dp, vertical = 7.dp),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                                ) {
-                                    Text(
-                                        text = "Floor Modifier: ${dungeon.floorModifier.title}",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = if (dungeon.isEndlessSpire) EmberCoral else GuildGold
-                                    )
-                                    Text(
-                                        text = dungeon.floorModifier.summary +
-                                            if (dungeon.isEndlessSpire && endgameState.spireCarryHp > 0) {
-                                                " • Spire Carried HP: ${endgameState.spireCarryHp}"
-                                            } else "",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = AetherCyan
-                                    )
-                                }
-                            }
-                        }
-
-                        DungeonFloorplanMap(
-                            dungeon = dungeon,
-                            currentRoom = currentRoom,
-                            lowGraphicsMode = lowGraphicsMode || !animationsEnabled,
-                            onMoveToRoom = onMoveToRoom
-                        )
-                    }
-                }
-            }
-
-            // Current Room Card
-            item {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
-                    border = BorderStroke(1.dp, GuildGold)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(currentRoom.type.label, style = MaterialTheme.typography.titleLarge, color = GuildGold)
-                            if (currentRoom.cleared) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Icon(Icons.Rounded.CheckCircle, contentDescription = "Cleared", tint = EmeraldSage, modifier = Modifier.size(16.dp))
-                                    Text("Cleared", style = MaterialTheme.typography.labelSmall, color = EmeraldSage)
-                                }
-                            }
-                        }
-
-                        Text(currentRoom.roomDescription, style = MaterialTheme.typography.bodyMedium)
-
-                        val isRoomFlavorLoading = flavorLoadingRoomIds.contains(currentRoom.id)
-                        if (isRoomFlavorLoading && currentRoom.aiClueText.isBlank()) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = AetherCyan)
-                                Text("AI Game Master inscribing room clue...", style = MaterialTheme.typography.bodySmall, color = AetherCyan)
-                            }
-                        } else if (currentRoom.aiClueText.isNotBlank()) {
-                            Surface(
-                                color = ObsidianSurfaceHigh,
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(12.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = AmethystArcane, modifier = Modifier.size(18.dp))
-                                    Text(
-                                        text = "GM Clue: ${currentRoom.aiClueText}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = AmethystArcane
-                                    )
-                                }
-                            }
-                        }
-
-                        // Room-Specific Interaction
-                        when (currentRoom.type) {
-                            DungeonRoomType.PUZZLE_CHAMBER -> {
-                                val puzzle = currentRoom.puzzle
-                                if (puzzle != null) {
-                                    HandDesignedPuzzlePanel(
-                                        puzzle = puzzle,
-                                        onUpdate = { updated ->
-                                            val solvedNow = updated.checkSolved()
-                                            onPlayPuzzleSfx(if (solvedNow && !puzzle.solved) SoundEffectKind.PUZZLE_SOLVE else SoundEffectKind.PUZZLE_TAP)
-                                            onUpdatePuzzle(currentRoom.id, updated)
-                                        }
-                                    )
-                                }
-                            }
-
-                            DungeonRoomType.CLUE_SHRINE -> {
-                                ShrineClueSearchMiniGame(
-                                    room = currentRoom,
-                                    biome = dungeon.biome(),
-                                    floorNumber = dungeon.floorNumber,
-                                    lowGraphicsMode = lowGraphicsMode || !animationsEnabled,
-                                    onPlaySfx = onPlayPuzzleSfx,
-                                    onCompleted = { onClearShrine(currentRoom.id) }
-                                )
-                            }
-
-                            DungeonRoomType.TREASURE -> {
-                                if (!currentRoom.cleared) {
-                                    Button(
-                                        onClick = { onClaimTreasure(currentRoom.id) },
-                                        colors = ButtonDefaults.buttonColors(containerColor = GuildGold, contentColor = ObsidianBg),
-                                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("open_treasure_button")
-                                    ) {
-                                        Text("Open Relic Vault (+65G, +2 Spheres)")
-                                    }
-                                }
-                            }
-
-                            DungeonRoomType.CREATURE_DEN -> {
-                                val species = GameWorldCatalog.speciesById(currentRoom.wildSpeciesId ?: "ember_lynx")
-                                Text(
-                                    text = "Wild ${species.archetypeName} (${species.element.displayName}) • ${species.combatEffectSummary}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = EmeraldSage
-                                )
-                                if (!currentRoom.cleared) {
-                                    Button(
-                                        onClick = { onBondWildCreature(currentRoom.id) },
-                                        enabled = !aiBusy,
-                                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldSage, contentColor = ObsidianBg),
-                                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("bond_wild_creature_button")
-                                    ) {
-                                        Icon(Icons.Rounded.Pets, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        Spacer(Modifier.width(8.dp))
-                                        Text("Bond & Generate AI Creature Lore")
-                                    }
-                                }
-                            }
-
-                            DungeonRoomType.SKIRMISH, DungeonRoomType.BOSS_STAIRS -> {
-                                Text(
-                                    text = "${currentRoom.enemyName} • HP ${currentRoom.enemyHp} • ATK ${currentRoom.enemyAtk}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = EmberCoral
-                                )
-                                if (!currentRoom.cleared) {
-                                    Button(
-                                        onClick = { onStartCombat(currentRoom) },
-                                        colors = ButtonDefaults.buttonColors(containerColor = EmberCoral, contentColor = ObsidianBg),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(50.dp)
-                                            .testTag("start_dungeon_combat_button")
-                                    ) {
-                                        Icon(Icons.Rounded.Security, contentDescription = null)
-                                        Spacer(Modifier.width(8.dp))
-                                        Text("Engage in Action Combat!")
-                                    }
-                                } else if (currentRoom.type == DungeonRoomType.BOSS_STAIRS) {
-                                    Button(
-                                        onClick = {
-                                            if (dungeon.isEndlessSpire) {
-                                                onEnterEndlessSpire(false)
-                                            } else {
-                                                onEnterNewDungeon()
-                                            }
-                                        },
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = if (dungeon.isEndlessSpire) EmberCoral else GuildGold,
-                                            contentColor = ObsidianBg
-                                        ),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(48.dp)
-                                            .testTag("descend_next_floor_button")
-                                    ) {
-                                        Text(
-                                            if (dungeon.isEndlessSpire) {
-                                                "Descend to Spire Floor ${dungeon.spireFloor + 1} (Carry ${endgameState.spireCarryHp} HP)"
-                                            } else {
-                                                "Descend to Floor ${dungeon.floorNumber + 1}"
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-
-                            DungeonRoomType.ENTRANCE -> {
-                                Text("Select a highlighted adjacent room on the map above to explore.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
+                        Box(modifier = Modifier.weight(1.05f)) {
+                            currentRoomCardBlock(dungeon, currentRoom)
                         }
                     }
                 }
+            } else {
+                item { dungeonMapCardBlock(dungeon, currentRoom) }
+                item { currentRoomCardBlock(dungeon, currentRoom) }
             }
         }
+    }
     }
 }
 

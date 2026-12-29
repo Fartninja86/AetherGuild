@@ -502,14 +502,32 @@ object GameWorldCatalog {
                 EquipmentQuality.MYTHIC -> "Infinity Riftblade"
                 EquipmentQuality.CELESTIAL -> "Celestial Zenith Claymore"
             }
-            HeroClass.CHRONOMANCER -> when (quality) {
-                EquipmentQuality.COMMON -> if (subTier >= 6) "Runed Chrono Rod" else "Brass Astrolabe Staff"
-                EquipmentQuality.UNCOMMON -> "Prism Star-Staff"
-                EquipmentQuality.RARE -> "Celestial Pendulum"
-                EquipmentQuality.EPIC -> "Eternity Astrolabe"
-                EquipmentQuality.LEGENDARY -> "Archon Horizon Scepter"
-                EquipmentQuality.MYTHIC -> "Voidweaver Spire"
-                EquipmentQuality.CELESTIAL -> "Celestial Singularity Staff"
+            HeroClass.SHADOW_ASSASSIN -> when (quality) {
+                EquipmentQuality.COMMON -> if (subTier >= 6) "Obsidian Twin Dirks" else "Steel Shadow Knives"
+                EquipmentQuality.UNCOMMON -> "Nightstalker Stilettos"
+                EquipmentQuality.RARE -> "Umbral Astral Kris"
+                EquipmentQuality.EPIC -> "Eclipse Phantom Fangs"
+                EquipmentQuality.LEGENDARY -> "Voidwalker Twin Daggers"
+                EquipmentQuality.MYTHIC -> "Starless Mirage Blades"
+                EquipmentQuality.CELESTIAL -> "Celestial Twin Nightfangs"
+            }
+            HeroClass.BERSERKER -> when (quality) {
+                EquipmentQuality.COMMON -> if (subTier >= 6) "Cleaving Broadaxe" else "Iron Marauder Axe"
+                EquipmentQuality.UNCOMMON -> "Crimson Split-Axe"
+                EquipmentQuality.RARE -> "Riftblood Greataxe"
+                EquipmentQuality.EPIC -> "Titan Fury Cleaver"
+                EquipmentQuality.LEGENDARY -> "Worldrend Berserk Axe"
+                EquipmentQuality.MYTHIC -> "Cataclysm Executioner"
+                EquipmentQuality.CELESTIAL -> "Celestial Bloodstar Axe"
+            }
+            HeroClass.DRAGOON -> when (quality) {
+                EquipmentQuality.COMMON -> if (subTier >= 6) "Tempered Wing Pike" else "Ashshaft Spear"
+                EquipmentQuality.UNCOMMON -> "Skyguard Partisan"
+                EquipmentQuality.RARE -> "Wyrmbone Dragonlance"
+                EquipmentQuality.EPIC -> "Galespire Halberd"
+                EquipmentQuality.LEGENDARY -> "Sovereign Wyrmlance"
+                EquipmentQuality.MYTHIC -> "Meteor Heavenpiercer"
+                EquipmentQuality.CELESTIAL -> "Celestial Dragonspire"
             }
             HeroClass.VERDANT_WARDEN -> when (quality) {
                 EquipmentQuality.COMMON -> if (subTier >= 6) "Sylvan Hunter Bow" else "Ashwood Scout Bow"
@@ -520,6 +538,33 @@ object GameWorldCatalog {
                 EquipmentQuality.MYTHIC -> "Tempest Spiritbow"
                 EquipmentQuality.CELESTIAL -> "Celestial Astralbow"
             }
+            HeroClass.SPELLGUNNER -> when (quality) {
+                EquipmentQuality.COMMON -> if (subTier >= 6) "Runelock Pistols" else "Brass Flintlocks"
+                EquipmentQuality.UNCOMMON -> "Aether Twin-Revolvers"
+                EquipmentQuality.RARE -> "Cinderbore Magnums"
+                EquipmentQuality.EPIC -> "Hexfire Peacekeepers"
+                EquipmentQuality.LEGENDARY -> "Starshot Sovereign Guns"
+                EquipmentQuality.MYTHIC -> "Riftbreaker Duel-Cannons"
+                EquipmentQuality.CELESTIAL -> "Celestial Astral Revolvers"
+            }
+            HeroClass.STARFALL_ARCHER -> when (quality) {
+                EquipmentQuality.COMMON -> if (subTier >= 6) "Reinforced Ranger Bow" else "Yew Shortbow"
+                EquipmentQuality.UNCOMMON -> "Silverstring Greatbow"
+                EquipmentQuality.RARE -> "Cometseeker Bow"
+                EquipmentQuality.EPIC -> "Starlight Arbalest"
+                EquipmentQuality.LEGENDARY -> "Horizon Astral Greatbow"
+                EquipmentQuality.MYTHIC -> "Supernova Stringbow"
+                EquipmentQuality.CELESTIAL -> "Celestial Starfall Bow"
+            }
+            HeroClass.AEGIS_PALADIN -> when (quality) {
+                EquipmentQuality.COMMON -> if (subTier >= 6) "Tower Kite & Iron Mace" else "Oak Buckler & Club"
+                EquipmentQuality.UNCOMMON -> "Dawnplate Shield & Flail"
+                EquipmentQuality.RARE -> "Sanctum Bulwark & Sunmace"
+                EquipmentQuality.EPIC -> "Seraphic Greatshield"
+                EquipmentQuality.LEGENDARY -> "Aegis of Dawn & Star-Mace"
+                EquipmentQuality.MYTHIC -> "Immortal Bastion Ward"
+                EquipmentQuality.CELESTIAL -> "Celestial Sovereign Aegis"
+            }
             HeroClass.RUNESMITH -> when (quality) {
                 EquipmentQuality.COMMON -> if (subTier >= 6) "Heavy Hearth Maul" else "Iron Foundry Hammer"
                 EquipmentQuality.UNCOMMON -> "Runecore Warhammer"
@@ -528,6 +573,78 @@ object GameWorldCatalog {
                 EquipmentQuality.LEGENDARY -> "Crucible Sovereign Maul"
                 EquipmentQuality.MYTHIC -> "Worldanvil Destroyer"
                 EquipmentQuality.CELESTIAL -> "Celestial Starforge Hammer"
+            }
+            HeroClass.IRON_BASTION -> when (quality) {
+                EquipmentQuality.COMMON -> if (subTier >= 6) "Riveted Iron Pavise" else "Heavy Plank Shield"
+                EquipmentQuality.UNCOMMON -> "Fortress Ironshield"
+                EquipmentQuality.RARE -> "Bastion Siege-Wall"
+                EquipmentQuality.EPIC -> "Colossus Granite Bulwark"
+                EquipmentQuality.LEGENDARY -> "Titanplate Rampart"
+                EquipmentQuality.MYTHIC -> "Worldwall Juggernaut"
+                EquipmentQuality.CELESTIAL -> "Celestial Unbreakable Wall"
+            }
+            HeroClass.CHRONOMANCER -> when (quality) {
+                EquipmentQuality.COMMON -> if (subTier >= 6) "Runed Chrono Rod" else "Brass Astrolabe Staff"
+                EquipmentQuality.UNCOMMON -> "Prism Star-Staff"
+                EquipmentQuality.RARE -> "Celestial Pendulum"
+                EquipmentQuality.EPIC -> "Eternity Astrolabe"
+                EquipmentQuality.LEGENDARY -> "Archon Horizon Scepter"
+                EquipmentQuality.MYTHIC -> "Voidweaver Spire"
+                EquipmentQuality.CELESTIAL -> "Celestial Singularity Staff"
+            }
+            HeroClass.PYROMANCER -> when (quality) {
+                EquipmentQuality.COMMON -> if (subTier >= 6) "Ember Brass Wand" else "Charred Ash Rod"
+                EquipmentQuality.UNCOMMON -> "Kindled Ignis Scepter"
+                EquipmentQuality.RARE -> "Solaris Torch-Staff"
+                EquipmentQuality.EPIC -> "Inferno Phoenix Spire"
+                EquipmentQuality.LEGENDARY -> "Corona Sunflare Staff"
+                EquipmentQuality.MYTHIC -> "Supernova Ignis Scepter"
+                EquipmentQuality.CELESTIAL -> "Celestial Solar Cataclysm"
+            }
+            HeroClass.FROSTWEAVER -> when (quality) {
+                EquipmentQuality.COMMON -> if (subTier >= 6) "Glazed Tide Rod" else "Driftwood Frost Wand"
+                EquipmentQuality.UNCOMMON -> "Rimecrystal Cane"
+                EquipmentQuality.RARE -> "Frost Prism Scepter"
+                EquipmentQuality.EPIC -> "Glacial Aurora Spire"
+                EquipmentQuality.LEGENDARY -> "Absolute Zero Rod"
+                EquipmentQuality.MYTHIC -> "Eternal Permafrost Staff"
+                EquipmentQuality.CELESTIAL -> "Celestial Icecrown Scepter"
+            }
+            HeroClass.SPELLBLADE -> when (quality) {
+                EquipmentQuality.COMMON -> if (subTier >= 6) "Etched Duelist Scimitar" else "Copper Fencer Blade"
+                EquipmentQuality.UNCOMMON -> "Runic Arc Scimitar"
+                EquipmentQuality.RARE -> "Spellwoven Estoc"
+                EquipmentQuality.EPIC -> "Prismatic Etherblade"
+                EquipmentQuality.LEGENDARY -> "Astral Archon Saber"
+                EquipmentQuality.MYTHIC -> "Mirage Spellreaver"
+                EquipmentQuality.CELESTIAL -> "Celestial Prismatic Blade"
+            }
+            HeroClass.SOUL_REAVER -> when (quality) {
+                EquipmentQuality.COMMON -> if (subTier >= 6) "Wicked Hook Scythe" else "Iron Harvester"
+                EquipmentQuality.UNCOMMON -> "Duskfang War-Scythe"
+                EquipmentQuality.RARE -> "Crescent Rift Scythe"
+                EquipmentQuality.EPIC -> "Voidreap Crescent"
+                EquipmentQuality.LEGENDARY -> "Soulrender Greatscythe"
+                EquipmentQuality.MYTHIC -> "Abyssal Eclipse Scythe"
+                EquipmentQuality.CELESTIAL -> "Celestial Astral Harvester"
+            }
+            HeroClass.BEAST_CALLER -> when (quality) {
+                EquipmentQuality.COMMON -> if (subTier >= 6) "Chime-Bound Crozier" else "Carved Totem Staff"
+                EquipmentQuality.UNCOMMON -> "Esper Spirit Rod"
+                EquipmentQuality.RARE -> "Chimera Bell-Staff"
+                EquipmentQuality.EPIC -> "Astral Pack Crozier"
+                EquipmentQuality.LEGENDARY -> "Sovereign Summoner Spire"
+                EquipmentQuality.MYTHIC -> "Worldbeast Conduit"
+                EquipmentQuality.CELESTIAL -> "Celestial Esper Crownstaff"
+            }
+            HeroClass.ALCHEMIST_TACTICIAN -> when (quality) {
+                EquipmentQuality.COMMON -> if (subTier >= 6) "Vial-Capped Cane" else "Copper Mortar Rod"
+                EquipmentQuality.UNCOMMON -> "Alkahest Distiller"
+                EquipmentQuality.RARE -> "Aether Flask-Cane"
+                EquipmentQuality.EPIC -> "Philosopher's Catalyst"
+                EquipmentQuality.LEGENDARY -> "Elixir Sovereign Scepter"
+                EquipmentQuality.MYTHIC -> "Grand Transmuter Spire"
+                EquipmentQuality.CELESTIAL -> "Celestial Magnum Crucible"
             }
         }
         val nextQ = quality.next()

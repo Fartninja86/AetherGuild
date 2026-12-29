@@ -673,7 +673,7 @@ object AcademyCatalog {
             }
             topProf == ProfessionType.RUNE_INSCRIPTION ||
                 (topProf == null && academy == AcademyHouse.AETHER_LYCEUM) ||
-                (topProf == null && heroClass == HeroClass.CHRONOMANCER) -> {
+                (topProf == null && heroClass?.primaryUsesMagic == true) -> {
                 AcademyGraduationPrize(
                     archetype = AcademyPrizeArchetype.RUNE_CHEAT_SHEET,
                     title = "Rune-Weaver's Cheat Sheet",
@@ -774,7 +774,7 @@ object AcademyCatalog {
 
     fun buildEnrollTokens(existing: List<String>, academy: AcademyHouse): List<String> {
         val filtered = existing.filterNot { it.startsWith(PREFIX_ACADEMY) }
-        return (filtered + academy.token).distinct().take(160)
+        return HeroProfileTokenGuard.mergeTokens(filtered, listOf(academy.token))
     }
 
     fun buildStepDoneTokens(
@@ -787,12 +787,12 @@ object AcademyCatalog {
         } else {
             existing
         }
-        return (cleaned + step.token).distinct().take(160)
+        return HeroProfileTokenGuard.mergeTokens(cleaned, listOf(step.token))
     }
 
     fun buildGraduationTokens(existing: List<String>): List<String> {
         val allStepTokens = AcademyTutorialStep.entries.map { it.token }
-        return (existing + allStepTokens + TOKEN_GRADUATED).distinct().take(160)
+        return HeroProfileTokenGuard.mergeTokens(existing, allStepTokens + TOKEN_GRADUATED)
     }
 
     fun computeBeastMerge(primary: AetherCreature, donor: AetherCreature): BeastMergePreview {

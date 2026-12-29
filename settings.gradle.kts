@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Aetherguild"
+rootProject.name = "Riftborn Exile"
 
 include(":app")

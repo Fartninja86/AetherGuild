@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/img_launcher_crest_1797824844729"
+        android:drawable="@drawable/img_riftborn_logo_1798523166982"
         android:gravity="center" />
 </layer-list>

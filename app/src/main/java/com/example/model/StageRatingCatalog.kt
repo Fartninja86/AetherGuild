@@ -215,7 +215,7 @@ object StageRatingCatalog {
             "$PREFIX_INIT_STAGE${roll.rating.rank.coerceIn(1, MAX_STARTING_STAGE_RANK)}",
             "$PREFIX_INIT_AFFINITY${roll.affinity.id}"
         )
-        return (filtered + newTokens).distinct().take(160)
+        return HeroProfileTokenGuard.mergeTokens(filtered, newTokens)
     }
 }
 

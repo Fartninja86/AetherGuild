@@ -1,6 +1,6 @@
 {
-  "name": "Aetherguild",
-  "description": "An action RPG with an FFX-inspired sphere skill grid, evolving cozy AI town, procedural mystery dungeons, craft professions, rival arena, and living creature collection.",
+  "name": "Riftborn Exile",
+  "description": "A Final Fantasy-inspired living-world action RPG of exile, found family, cosmic rifts, cultivation, customizable heroes, evolving towns, crafting, and randomized sagas.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

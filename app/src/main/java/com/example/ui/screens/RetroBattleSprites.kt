@@ -311,7 +311,7 @@ internal fun DrawScope.drawHeroBattleSprite(
         // Class weapon silhouette
         when (heroClass) {
             HeroClass.AETHERBLADE -> {
-                // Radiant sword
+                // Radiant greatsword
                 drawLine(
                     color = Color(0xFFE0F7FA).copy(alpha = koAlpha),
                     start = Offset(14f * s, 4f * s),
@@ -325,29 +325,57 @@ internal fun DrawScope.drawHeroBattleSprite(
                     strokeWidth = 4f * s
                 )
             }
-            HeroClass.CHRONOMANCER -> {
-                // Starlight staff
+            HeroClass.SHADOW_ASSASSIN -> {
+                // Twin astral kris daggers
+                drawLine(
+                    color = Color(0xFFB388FF).copy(alpha = koAlpha),
+                    start = Offset(12f * s, 6f * s),
+                    end = Offset(32f * s, -12f * s),
+                    strokeWidth = 3.5f * s
+                )
+                drawLine(
+                    color = Color(0xFF80DEEA).copy(alpha = koAlpha),
+                    start = Offset(-14f * s, 10f * s),
+                    end = Offset(-28f * s, -6f * s),
+                    strokeWidth = 3.5f * s
+                )
+            }
+            HeroClass.BERSERKER -> {
+                // Heavy rift greataxe
+                drawLine(
+                    color = Color(0xFF6D4C41).copy(alpha = koAlpha),
+                    start = Offset(12f * s, 20f * s),
+                    end = Offset(28f * s, -24f * s),
+                    strokeWidth = 4.5f * s
+                )
+                drawArc(
+                    color = Color(0xFFFF7043).copy(alpha = koAlpha),
+                    startAngle = -55f,
+                    sweepAngle = 125f,
+                    useCenter = true,
+                    topLeft = Offset(16f * s, -32f * s),
+                    size = Size(24f * s, 24f * s)
+                )
+            }
+            HeroClass.DRAGOON -> {
+                // Long skybound lance
                 drawLine(
                     color = Color(0xFF8D6E63).copy(alpha = koAlpha),
-                    start = Offset(16f * s, 26f * s),
-                    end = Offset(22f * s, -28f * s),
+                    start = Offset(-6f * s, 22f * s),
+                    end = Offset(38f * s, -32f * s),
                     strokeWidth = 3.5f * s
                 )
                 drawCircle(
-                    color = Color(0xFFB388FF).copy(alpha = koAlpha),
-                    radius = 7f * s,
-                    center = Offset(22f * s, -31f * s)
-                )
-                drawCircle(
-                    color = Color.White.copy(alpha = 0.85f * koAlpha),
-                    radius = 3f * s,
-                    center = Offset(22f * s, -31f * s)
+                    color = Color(0xFF5CE1E6).copy(alpha = koAlpha),
+                    radius = 4.5f * s,
+                    center = Offset(38f * s, -32f * s)
                 )
             }
-            HeroClass.VERDANT_WARDEN -> {
-                // Living bow
+            HeroClass.VERDANT_WARDEN, HeroClass.STARFALL_ARCHER -> {
+                // Longbow / Celestial Greatbow
+                val bowColor = if (heroClass == HeroClass.STARFALL_ARCHER) Color(0xFFFFE082) else Color(0xFF81C784)
                 drawArc(
-                    color = Color(0xFF81C784).copy(alpha = koAlpha),
+                    color = bowColor.copy(alpha = koAlpha),
                     startAngle = -65f,
                     sweepAngle = 130f,
                     useCenter = false,
@@ -362,8 +390,39 @@ internal fun DrawScope.drawHeroBattleSprite(
                     strokeWidth = 1.5f * s
                 )
             }
+            HeroClass.SPELLGUNNER -> {
+                // Twin aether spell-revolvers
+                drawRoundRect(
+                    color = Color(0xFFFFB74D).copy(alpha = koAlpha),
+                    topLeft = Offset(14f * s, -4f * s),
+                    size = Size(16f * s, 6f * s),
+                    cornerRadius = CornerRadius(2f * s, 2f * s)
+                )
+                drawCircle(
+                    color = Color(0xFF5CE1E6).copy(alpha = koAlpha),
+                    radius = 3.2f * s,
+                    center = Offset(31f * s, -1f * s)
+                )
+            }
+            HeroClass.AEGIS_PALADIN, HeroClass.IRON_BASTION -> {
+                // Tower shield + mace/crest
+                val shieldFill = if (heroClass == HeroClass.AEGIS_PALADIN) Color(0xFFFFD54F) else Color(0xFF90A4AE)
+                drawRoundRect(
+                    color = shieldFill.copy(alpha = koAlpha),
+                    topLeft = Offset(12f * s, -14f * s),
+                    size = Size(16f * s, 28f * s),
+                    cornerRadius = CornerRadius(5f * s, 5f * s)
+                )
+                drawRoundRect(
+                    color = Color(0xFF5CE1E6).copy(alpha = koAlpha),
+                    topLeft = Offset(15f * s, -9f * s),
+                    size = Size(10f * s, 18f * s),
+                    cornerRadius = CornerRadius(3f * s, 3f * s),
+                    style = Stroke(width = 2f * s)
+                )
+            }
             HeroClass.RUNESMITH -> {
-                // Forge warhammer
+                // Forge warhammer + buckler
                 drawLine(
                     color = Color(0xFF6D4C41).copy(alpha = koAlpha),
                     start = Offset(14f * s, 18f * s),
@@ -375,6 +434,76 @@ internal fun DrawScope.drawHeroBattleSprite(
                     topLeft = Offset(16f * s, -30f * s),
                     size = Size(20f * s, 13f * s),
                     cornerRadius = CornerRadius(3f * s, 3f * s)
+                )
+            }
+            HeroClass.CHRONOMANCER, HeroClass.PYROMANCER, HeroClass.FROSTWEAVER -> {
+                // Arcane / Ignis / Frost staff
+                val orbColor = when (heroClass) {
+                    HeroClass.PYROMANCER -> Color(0xFFFF7043)
+                    HeroClass.FROSTWEAVER -> Color(0xFF4FC3F7)
+                    else -> Color(0xFFB388FF)
+                }
+                drawLine(
+                    color = Color(0xFF8D6E63).copy(alpha = koAlpha),
+                    start = Offset(16f * s, 26f * s),
+                    end = Offset(22f * s, -28f * s),
+                    strokeWidth = 3.5f * s
+                )
+                drawCircle(
+                    color = orbColor.copy(alpha = koAlpha),
+                    radius = 7.5f * s,
+                    center = Offset(22f * s, -31f * s)
+                )
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.85f * koAlpha),
+                    radius = 3f * s,
+                    center = Offset(22f * s, -31f * s)
+                )
+            }
+            HeroClass.SPELLBLADE -> {
+                // Enchanted runic scimitar
+                drawArc(
+                    color = Color(0xFF5CE1E6).copy(alpha = koAlpha),
+                    startAngle = -75f,
+                    sweepAngle = 110f,
+                    useCenter = false,
+                    topLeft = Offset(10f * s, -26f * s),
+                    size = Size(24f * s, 34f * s),
+                    style = Stroke(width = 4.5f * s)
+                )
+            }
+            HeroClass.SOUL_REAVER -> {
+                // Crescent rift scythe
+                drawLine(
+                    color = Color(0xFF4A148C).copy(alpha = koAlpha),
+                    start = Offset(12f * s, 26f * s),
+                    end = Offset(24f * s, -28f * s),
+                    strokeWidth = 3.8f * s
+                )
+                drawArc(
+                    color = Color(0xFFCE93D8).copy(alpha = koAlpha),
+                    startAngle = -140f,
+                    sweepAngle = 135f,
+                    useCenter = false,
+                    topLeft = Offset(12f * s, -34f * s),
+                    size = Size(26f * s, 18f * s),
+                    style = Stroke(width = 4.5f * s)
+                )
+            }
+            HeroClass.BEAST_CALLER, HeroClass.ALCHEMIST_TACTICIAN -> {
+                // Bell-staff / Elixir Flask-Cane
+                val accent = if (heroClass == HeroClass.BEAST_CALLER) Color(0xFFFFE082) else Color(0xFF69F0AE)
+                drawLine(
+                    color = Color(0xFF795548).copy(alpha = koAlpha),
+                    start = Offset(15f * s, 24f * s),
+                    end = Offset(22f * s, -22f * s),
+                    strokeWidth = 3.5f * s
+                )
+                drawRoundRect(
+                    color = accent.copy(alpha = koAlpha),
+                    topLeft = Offset(16f * s, -30f * s),
+                    size = Size(12f * s, 11f * s),
+                    cornerRadius = CornerRadius(4f * s, 4f * s)
                 )
             }
         }

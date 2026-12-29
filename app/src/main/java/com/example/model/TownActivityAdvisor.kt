@@ -14,7 +14,8 @@ enum class TownActionKind {
     WORKSHOP_CRAFT,
     LODGING_REST,
     TOWN_EVENT,
-    MASTER_SCHOOL
+    MASTER_SCHOOL,
+    BASTION_DEFENSE
 }
 
 data class TownActionItem(
@@ -48,12 +49,29 @@ object TownActivityAdvisor {
         activeCreature: AetherCreature?,
         dynamicQuests: List<GuildQuestTemplate>,
         dynamicEvents: List<TownEventTemplate>,
-        endgameState: EndgameProgressionState
+        endgameState: EndgameProgressionState,
+        townDefenseState: TownDefenseState = TownDefenseState()
     ): List<TownActionItem> {
         val items = mutableListOf<TownActionItem>()
         val dayPhase = hero.dayPhaseEnum()
         val isGuildMember = GuildQuestCatalog.isGuildMember(hero)
         val activeQuests = GuildQuestCatalog.activeQuests(hero, dynamicQuests)
+
+        // 0. Town Bastion Defense, National Defence & NPC Rescues
+        val surgeUrgent = townDefenseState.surgeActive || townDefenseState.riftPressure >= 75
+        items += TownActionItem(
+            id = "town_bastion_defense",
+            title = if (surgeUrgent) {
+                "URGENT: Monster Surge Massing (${townDefenseState.riftPressure}% Rift Pressure)"
+            } else {
+                "Oakhaven Bastion • ${townDefenseState.assignedCommander.shortName} (${townDefenseState.openRescueCount()} Rescue)"
+            },
+            subtitle = "Wall Lv.${townDefenseState.wallLevel} • ${townDefenseState.builtTowerCount()}/4 Towers • Guard Lv.${townDefenseState.guardLevel} • ${townDefenseState.nationalDefenceStance.badgeTitle}",
+            ctaLabel = if (surgeUrgent) "Defend" else "Bastion",
+            kind = TownActionKind.BASTION_DEFENSE,
+            isReadyNow = true,
+            categoryTag = if (surgeUrgent) "SURGE!" else "Defense"
+        )
 
         // 1. Guild Initiation or Board
         if (!isGuildMember) {
@@ -279,10 +297,11 @@ object TownActivityAdvisor {
         creatures: List<AetherCreature>,
         dynamicQuests: List<GuildQuestTemplate>,
         dynamicEvents: List<TownEventTemplate>,
-        endgameState: EndgameProgressionState
+        endgameState: EndgameProgressionState,
+        townDefenseState: TownDefenseState = TownDefenseState()
     ): TabActionCounts {
         val activeCreature = creatures.firstOrNull { it.id == hero.activeCreatureId } ?: creatures.firstOrNull()
-        val townItems = buildTownDirectory(hero, villagers, activeCreature, dynamicQuests, dynamicEvents, endgameState)
+        val townItems = buildTownDirectory(hero, villagers, activeCreature, dynamicQuests, dynamicEvents, endgameState, townDefenseState)
         val townReady = townItems.count { it.isReadyNow && it.kind != TownActionKind.PROFESSION_WATCH && it.kind != TownActionKind.VILLAGER_CHAT }
 
         val activeNode = SphereGridCatalog.findNode(hero.activeNodeId)

@@ -5,6 +5,7 @@ import com.example.model.AdventureLogEntry
 import com.example.model.AetherCreature
 import com.example.model.HeroClass
 import com.example.model.HeroProfile
+import com.example.model.HeroProfileTokenGuard
 import com.example.model.LogCategory
 import com.example.model.TownDayPhase
 import com.example.model.VillagerMemory
@@ -65,7 +66,7 @@ class LocalGuestRpgRepository(context: Context) : RpgDataSource {
             abilitySpheres = 1L,
             keySpheres = 1L,
             activeNodeId = heroClass.startNodeId,
-            unlockedNodeIds = (listOf(heroClass.startNodeId) + initialUnlockedTokens).distinct().take(160),
+            unlockedNodeIds = HeroProfileTokenGuard.mergeTokens(listOf(heroClass.startNodeId), initialUnlockedTokens),
             townTier = 1L,
             townDayPhase = TownDayPhase.MORNING.name,
             dungeonsCleared = 0L,

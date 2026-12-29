@@ -12,20 +12,36 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AcUnit
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.CenterFocusStrong
+import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.Eco
 import androidx.compose.material.icons.rounded.Female
+import androidx.compose.material.icons.rounded.FlashOn
+import androidx.compose.material.icons.rounded.LocalDrink
+import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Male
+import androidx.compose.material.icons.rounded.Pets
+import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material.icons.rounded.Whatshot
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -34,12 +50,16 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.model.CharacterAppearanceBus
 import com.example.model.CharacterAppearanceDna
+import com.example.model.CharacterAppearanceStore
 import com.example.model.DistinguishingMark
 import com.example.model.HeroClass
+import com.example.model.HeroCloakStyle
 import com.example.model.HeroGender
 import com.example.model.HeroIdentityCatalog
 import com.example.model.HeroProfile
@@ -50,9 +70,10 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Renders a one-of-a-kind character portrait combining the race illustration,
- * gender silhouette/crest accents, unique color-matrix tinting, distinguishing marks,
- * and class badge. Automatically simplifies canvas layers on low-graphics Lite devices.
+ * Renders a customized character portrait combining the race painting, chosen cloak/armor trim,
+ * gender silhouette/crest accents, color palette tinting, distinguishing marks, frame shape,
+ * orbit constellation motes, and class badge. Reactively updates whenever the player saves
+ * appearance changes in CharacterAppearanceStore.
  */
 @Composable
 fun HeroPortraitAvatar(
@@ -62,13 +83,19 @@ fun HeroPortraitAvatar(
     showBadges: Boolean = true,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val rev by CharacterAppearanceBus.revision.collectAsState()
+    val custom = remember(hero.userId, rev) {
+        CharacterAppearanceStore(context, hero.userId).load()
+    }
     val dna = remember(
         hero.userId,
         hero.heroName,
         hero.heroClass,
-        hero.unlockedNodeIds
+        hero.unlockedNodeIds,
+        custom
     ) {
-        HeroIdentityCatalog.resolveDna(hero)
+        HeroIdentityCatalog.resolveDna(hero, custom)
     }
     HeroPortraitAvatarFromDna(
         dna = dna,
@@ -90,8 +117,8 @@ fun HeroPortraitAvatarFromDna(
     val shape = when (dna.frameStyle) {
         PortraitFrameStyle.GUILD_CIRCLE -> CircleShape
         PortraitFrameStyle.CREST_SHIELD -> RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 28.dp, bottomEnd = 28.dp)
-        PortraitFrameStyle.ARCANE_OCTAGON -> RoundedCornerShape(16.dp)
-        PortraitFrameStyle.ROYAL_DIAMOND -> RoundedCornerShape(22.dp)
+        PortraitFrameStyle.ARCANE_OCTAGON -> RoundedCornerShape(14.dp)
+        PortraitFrameStyle.ROYAL_DIAMOND -> RoundedCornerShape(24.dp)
     }
 
     val colorFilter = remember(dna.seedCode, dna.hueShiftDegrees, dna.brightnessShift, dna.contrastFactor, lowGraphicsMode) {
@@ -130,19 +157,17 @@ fun HeroPortraitAvatarFromDna(
                     modifier = Modifier.fillMaxSize()
                 )
 
-                // Unique gender, aura, constellation & distinguishing mark overlay
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val w = this.size.width
                     val h = this.size.height
 
                     if (!lowGraphicsMode) {
-                        // Subtle unique rim aura matching seed + gender
                         drawRect(
                             brush = Brush.radialGradient(
                                 colors = listOf(
                                     Color.Transparent,
-                                    dna.secondaryAccent.copy(alpha = 0.28f),
-                                    dna.primaryAccent.copy(alpha = 0.42f)
+                                    dna.secondaryAccent.copy(alpha = 0.24f),
+                                    dna.primaryAccent.copy(alpha = 0.40f)
                                 ),
                                 center = Offset(w * 0.5f, h * 0.45f),
                                 radius = w * 0.65f
@@ -150,17 +175,16 @@ fun HeroPortraitAvatarFromDna(
                         )
                     }
 
-                    // Gender-distinct armor/crown motif & silhouette framing
+                    // Gender-distinct crest / diadem motif
                     if (dna.gender == HeroGender.FEMALE) {
-                        // Graceful diadem arc at brow height + twin luminous collar chevrons
                         val crownY = h * 0.14f
                         drawArc(
-                            color = dna.primaryAccent.copy(alpha = 0.85f),
+                            color = dna.primaryAccent.copy(alpha = 0.88f),
                             startAngle = 210f,
                             sweepAngle = 120f,
                             useCenter = false,
                             topLeft = Offset(w * 0.26f, crownY - h * 0.06f),
-                            size = androidx.compose.ui.geometry.Size(w * 0.48f, h * 0.18f),
+                            size = Size(w * 0.48f, h * 0.18f),
                             style = Stroke(width = (w * 0.022f).coerceAtLeast(1.5f), cap = StrokeCap.Round)
                         )
                         drawCircle(
@@ -169,36 +193,82 @@ fun HeroPortraitAvatarFromDna(
                             center = Offset(w * 0.5f, crownY - h * 0.055f)
                         )
                     } else {
-                        // Bold vanguard shoulder pauldron chevrons & brow crest
-                        val pauldronStroke = (w * 0.032f).coerceAtLeast(2f)
-                        val leftPauldron = Path().apply {
-                            moveTo(w * 0.08f, h * 0.88f)
-                            lineTo(w * 0.24f, h * 0.72f)
-                            lineTo(w * 0.34f, h * 0.82f)
-                        }
-                        val rightPauldron = Path().apply {
-                            moveTo(w * 0.92f, h * 0.88f)
-                            lineTo(w * 0.76f, h * 0.72f)
-                            lineTo(w * 0.66f, h * 0.82f)
-                        }
-                        drawPath(leftPauldron, color = dna.primaryAccent.copy(alpha = 0.82f), style = Stroke(width = pauldronStroke, cap = StrokeCap.Round))
-                        drawPath(rightPauldron, color = dna.primaryAccent.copy(alpha = 0.82f), style = Stroke(width = pauldronStroke, cap = StrokeCap.Round))
+                        val browStroke = (w * 0.020f).coerceAtLeast(1.5f)
+                        drawLine(
+                            color = dna.primaryAccent.copy(alpha = 0.68f),
+                            start = Offset(w * 0.36f, h * 0.12f),
+                            end = Offset(w * 0.50f, h * 0.08f),
+                            strokeWidth = browStroke,
+                            cap = StrokeCap.Round
+                        )
+                        drawLine(
+                            color = dna.primaryAccent.copy(alpha = 0.68f),
+                            start = Offset(w * 0.64f, h * 0.12f),
+                            end = Offset(w * 0.50f, h * 0.08f),
+                            strokeWidth = browStroke,
+                            cap = StrokeCap.Round
+                        )
                     }
 
-                    // Distinguishing mark unique to seed (skipped only at tiny avatar sizes)
+                    // Custom Cloak & Armor Trim rendered on lower shoulders
+                    val trimStroke = (w * 0.032f).coerceAtLeast(2f)
+                    when (dna.cloakStyle) {
+                        HeroCloakStyle.NOMAD_CLOAK -> {
+                            val scarf = Path().apply {
+                                moveTo(w * 0.06f, h * 0.86f)
+                                quadraticTo(w * 0.50f, h * 0.72f, w * 0.94f, h * 0.86f)
+                            }
+                            drawPath(scarf, color = dna.secondaryAccent.copy(alpha = 0.85f), style = Stroke(width = trimStroke * 1.15f, cap = StrokeCap.Round))
+                            drawCircle(dna.primaryAccent, radius = (w * 0.034f).coerceAtLeast(2f), center = Offset(w * 0.50f, h * 0.80f))
+                        }
+                        HeroCloakStyle.VANGUARD_MANTLE -> {
+                            val leftP = Path().apply {
+                                moveTo(w * 0.06f, h * 0.90f)
+                                lineTo(w * 0.24f, h * 0.70f)
+                                lineTo(w * 0.38f, h * 0.84f)
+                            }
+                            val rightP = Path().apply {
+                                moveTo(w * 0.94f, h * 0.90f)
+                                lineTo(w * 0.76f, h * 0.70f)
+                                lineTo(w * 0.62f, h * 0.84f)
+                            }
+                            drawPath(leftP, color = dna.primaryAccent.copy(alpha = 0.9f), style = Stroke(width = trimStroke, cap = StrokeCap.Round))
+                            drawPath(rightP, color = dna.primaryAccent.copy(alpha = 0.9f), style = Stroke(width = trimStroke, cap = StrokeCap.Round))
+                        }
+                        HeroCloakStyle.ASTRAL_VESTMENT -> {
+                            drawArc(
+                                color = dna.secondaryAccent.copy(alpha = 0.88f),
+                                startAngle = 195f,
+                                sweepAngle = 150f,
+                                useCenter = false,
+                                topLeft = Offset(w * 0.14f, h * 0.70f),
+                                size = Size(w * 0.72f, h * 0.34f),
+                                style = Stroke(width = trimStroke * 0.8f, cap = StrokeCap.Round)
+                            )
+                            listOf(0.28f, 0.50f, 0.72f).forEach { bx ->
+                                drawCircle(dna.primaryAccent, radius = (w * 0.025f).coerceAtLeast(1.6f), center = Offset(w * bx, h * (if (bx == 0.50f) 0.72f else 0.78f)))
+                            }
+                        }
+                        HeroCloakStyle.EMBER_PLATE -> {
+                            val gorget = Path().apply {
+                                moveTo(w * 0.12f, h * 0.94f)
+                                lineTo(w * 0.28f, h * 0.75f)
+                                lineTo(w * 0.50f, h * 0.82f)
+                                lineTo(w * 0.72f, h * 0.75f)
+                                lineTo(w * 0.88f, h * 0.94f)
+                            }
+                            drawPath(gorget, color = dna.primaryAccent.copy(alpha = 0.92f), style = Stroke(width = trimStroke * 1.1f, cap = StrokeCap.Round))
+                            drawLine(dna.secondaryAccent, Offset(w * 0.50f, h * 0.82f), Offset(w * 0.50f, h * 0.96f), strokeWidth = trimStroke * 0.7f)
+                        }
+                    }
+
+                    // Distinguishing mark unique to player choice
                     if (w >= 48f) {
                         when (dna.distinguishingMark) {
+                            DistinguishingMark.NONE -> {}
                             DistinguishingMark.CHEEK_RUNE -> {
-                                drawCircle(
-                                    color = dna.secondaryAccent.copy(alpha = 0.9f),
-                                    radius = w * 0.022f,
-                                    center = Offset(w * 0.39f, h * 0.50f)
-                                )
-                                drawCircle(
-                                    color = dna.primaryAccent.copy(alpha = 0.85f),
-                                    radius = w * 0.014f,
-                                    center = Offset(w * 0.37f, h * 0.535f)
-                                )
+                                drawCircle(dna.secondaryAccent.copy(alpha = 0.9f), radius = w * 0.022f, center = Offset(w * 0.39f, h * 0.50f))
+                                drawCircle(dna.primaryAccent.copy(alpha = 0.85f), radius = w * 0.014f, center = Offset(w * 0.37f, h * 0.535f))
                             }
                             DistinguishingMark.BROW_STAR -> {
                                 val cx = w * 0.50f
@@ -209,7 +279,7 @@ fun HeroPortraitAvatarFromDna(
                             }
                             DistinguishingMark.BATTLE_SCAR -> {
                                 drawLine(
-                                    color = dna.primaryAccent.copy(alpha = 0.8f),
+                                    color = dna.primaryAccent.copy(alpha = 0.85f),
                                     start = Offset(w * 0.59f, h * 0.36f),
                                     end = Offset(w * 0.64f, h * 0.49f),
                                     strokeWidth = (w * 0.018f).coerceAtLeast(1.5f),
@@ -218,16 +288,12 @@ fun HeroPortraitAvatarFromDna(
                             }
                             DistinguishingMark.EMBER_FRECKLES -> {
                                 listOf(0.38f to 0.48f, 0.41f to 0.50f, 0.60f to 0.48f, 0.63f to 0.50f).forEach { (fx, fy) ->
-                                    drawCircle(
-                                        color = dna.secondaryAccent.copy(alpha = 0.85f),
-                                        radius = w * 0.012f,
-                                        center = Offset(w * fx, h * fy)
-                                    )
+                                    drawCircle(dna.secondaryAccent.copy(alpha = 0.85f), radius = w * 0.012f, center = Offset(w * fx, h * fy))
                                 }
                             }
                             DistinguishingMark.AURA_HALO -> {
                                 drawCircle(
-                                    color = dna.secondaryAccent.copy(alpha = 0.55f),
+                                    color = dna.secondaryAccent.copy(alpha = 0.58f),
                                     radius = w * 0.41f,
                                     center = Offset(w * 0.5f, h * 0.48f),
                                     style = Stroke(width = (w * 0.016f).coerceAtLeast(1.2f))
@@ -235,8 +301,7 @@ fun HeroPortraitAvatarFromDna(
                             }
                         }
 
-                        // Unique constellation motes seeded to this hero
-                        if (!lowGraphicsMode) {
+                        if (!lowGraphicsMode && dna.constellationCount > 0) {
                             val baseAngle = (dna.seedCode.hashCode() % 360) * (PI / 180.0)
                             for (i in 0 until dna.constellationCount) {
                                 val ang = baseAngle + i * (2.0 * PI / dna.constellationCount)
@@ -253,14 +318,13 @@ fun HeroPortraitAvatarFromDna(
                     }
                 }
 
-                // Subtle bottom vignette for crisp badge readability
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
-                                0.65f to Color.Transparent,
-                                1.0f to ObsidianBg.copy(alpha = 0.45f)
+                                0.68f to Color.Transparent,
+                                1.0f to ObsidianBg.copy(alpha = 0.46f)
                             )
                         )
                 )
@@ -268,8 +332,7 @@ fun HeroPortraitAvatarFromDna(
         }
 
         if (showBadges && size >= 54.dp) {
-            val badgeSize = (size * 0.32f).coerceIn(18.dp, 28.dp)
-            // Class badge bottom-right
+            val badgeSize = (size * 0.30f).coerceIn(18.dp, 28.dp)
             Surface(
                 shape = CircleShape,
                 color = ObsidianBg,
@@ -280,19 +343,13 @@ fun HeroPortraitAvatarFromDna(
                     .size(badgeSize)
             ) {
                 Icon(
-                    imageVector = when (dna.heroClass) {
-                        HeroClass.AETHERBLADE -> Icons.Rounded.Shield
-                        HeroClass.CHRONOMANCER -> Icons.Rounded.AutoFixHigh
-                        HeroClass.VERDANT_WARDEN -> Icons.Rounded.Eco
-                        HeroClass.RUNESMITH -> Icons.Rounded.Build
-                    },
+                    imageVector = heroClassIcon(dna.heroClass),
                     contentDescription = dna.heroClass.displayName,
                     tint = dna.primaryAccent,
                     modifier = Modifier.padding(3.dp)
                 )
             }
 
-            // Gender badge top-left
             Surface(
                 shape = CircleShape,
                 color = ObsidianBg,
@@ -365,4 +422,24 @@ private fun buildCharacterColorMatrix(
     )
     matrix.timesAssign(contrastMat)
     return matrix
+}
+
+fun heroClassIcon(heroClass: HeroClass): ImageVector = when (heroClass) {
+    HeroClass.AETHERBLADE -> Icons.Rounded.FlashOn
+    HeroClass.SHADOW_ASSASSIN -> Icons.Rounded.Bolt
+    HeroClass.BERSERKER -> Icons.Rounded.Whatshot
+    HeroClass.DRAGOON -> Icons.Rounded.AutoAwesome
+    HeroClass.VERDANT_WARDEN -> Icons.Rounded.Eco
+    HeroClass.SPELLGUNNER -> Icons.Rounded.CenterFocusStrong
+    HeroClass.STARFALL_ARCHER -> Icons.Rounded.WbSunny
+    HeroClass.AEGIS_PALADIN -> Icons.Rounded.Shield
+    HeroClass.RUNESMITH -> Icons.Rounded.Build
+    HeroClass.IRON_BASTION -> Icons.Rounded.Security
+    HeroClass.CHRONOMANCER -> Icons.Rounded.AutoFixHigh
+    HeroClass.PYROMANCER -> Icons.Rounded.LocalFireDepartment
+    HeroClass.FROSTWEAVER -> Icons.Rounded.AcUnit
+    HeroClass.SPELLBLADE -> Icons.Rounded.Diamond
+    HeroClass.SOUL_REAVER -> Icons.Rounded.Bolt
+    HeroClass.BEAST_CALLER -> Icons.Rounded.Pets
+    HeroClass.ALCHEMIST_TACTICIAN -> Icons.Rounded.LocalDrink
 }

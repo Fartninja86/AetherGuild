@@ -185,6 +185,21 @@ enum class AscensionClass(
 
     val token: String get() = "asc_cls_$id"
 
+    fun isRecommendedFor(heroClass: HeroClass): Boolean = when (this) {
+        ASTRAL_VALKYRIE -> heroClass in setOf(
+            HeroClass.AETHERBLADE, HeroClass.SHADOW_ASSASSIN, HeroClass.DRAGOON, HeroClass.SPELLBLADE
+        )
+        ETERNAL_ARCHON -> heroClass in setOf(
+            HeroClass.CHRONOMANCER, HeroClass.PYROMANCER, HeroClass.FROSTWEAVER, HeroClass.SOUL_REAVER, HeroClass.SPELLGUNNER
+        )
+        SYLVAN_SOVEREIGN -> heroClass in setOf(
+            HeroClass.VERDANT_WARDEN, HeroClass.STARFALL_ARCHER, HeroClass.BEAST_CALLER, HeroClass.ALCHEMIST_TACTICIAN
+        )
+        CELESTIAL_ARTIFICER -> heroClass in setOf(
+            HeroClass.RUNESMITH, HeroClass.BERSERKER, HeroClass.AEGIS_PALADIN, HeroClass.IRON_BASTION
+        )
+    }
+
     companion object {
         fun fromId(id: String?): AscensionClass? = entries.firstOrNull { it.id == id }
     }
@@ -974,9 +989,9 @@ object SphereGridCatalog {
         var evolvedMultiplierBonus = 0f
         var highestTier = 1
         var highestTitle = heroClass.primaryAbility
-        var maxHealPct = 0f
-        var beastMultBonus = 0f
-        var beastHealBonus = 0f
+        var maxHealPct = heroClass.primaryHealPercent
+        var beastMultBonus = heroClass.beastSynergyBonus
+        var beastHealBonus = if (heroClass.beastSynergyBonus > 0f) 0.06f else 0f
 
         profile.unlockedNodeIds.forEach { entryId ->
             val node = nodeMap[entryId]
@@ -1474,25 +1489,36 @@ object SphereGridCatalog {
     fun animationStyleForSkill(title: String, heroClass: HeroClass): BattleAnimationStyle {
         val lower = title.lowercase()
         return when {
-            lower.contains("basic strike") -> BattleAnimationStyle.BASIC_STRIKE
+            lower.contains("basic strike") || lower.contains("ambush") -> BattleAnimationStyle.BASIC_STRIKE
             lower.contains("heal") || lower.contains("mend") || lower.contains("sanctuary") ||
-                lower.contains("bloom") || lower.contains("alkahest") || lower.contains("transmut") -> BattleAnimationStyle.HEAL_BLOOM
+                lower.contains("bloom") || lower.contains("alkahest") || lower.contains("transmut") ||
+                lower.contains("tonic") || lower.contains("siphon") -> BattleAnimationStyle.HEAL_BLOOM
             lower.contains("bastion") || lower.contains("aegis") || lower.contains("guard") ||
-                lower.contains("bulwark") || lower.contains("citadel") -> BattleAnimationStyle.GUARD_STANCE
+                lower.contains("bulwark") || lower.contains("citadel") || lower.contains("fortress") -> BattleAnimationStyle.GUARD_STANCE
             lower.contains("nova") || lower.contains("cataclysm") || lower.contains("singularity") ||
-                lower.contains("surge") || lower.contains("omni") || lower.contains("severance") -> BattleAnimationStyle.ASTRAL_NOVA
+                lower.contains("surge") || lower.contains("omni") || lower.contains("severance") ||
+                lower.contains("eclipse") -> BattleAnimationStyle.ASTRAL_NOVA
             lower.contains("chrono") || lower.contains("prism") || lower.contains("echo") ||
-                lower.contains("starfall") || lower.contains("refract") || lower.contains("rift") -> BattleAnimationStyle.CHRONO_BOLT
+                lower.contains("starfall") || lower.contains("refract") || lower.contains("rift") ||
+                lower.contains("glacial") || lower.contains("comet") || lower.contains("quickdraw") -> BattleAnimationStyle.CHRONO_BOLT
             lower.contains("briar") || lower.contains("gale") || lower.contains("tempest") ||
                 lower.contains("storm") || lower.contains("chorus") || lower.contains("worldtree") -> BattleAnimationStyle.VERDANT_GALE
             lower.contains("anvil") || lower.contains("seismic") || lower.contains("crucible") ||
-                lower.contains("forge") || lower.contains("hammer") || lower.contains("overdrive") -> BattleAnimationStyle.RUNE_METEOR
+                lower.contains("forge") || lower.contains("hammer") || lower.contains("overdrive") ||
+                lower.contains("flare") || lower.contains("salvo") || lower.contains("solar") ||
+                lower.contains("rampage") -> BattleAnimationStyle.RUNE_METEOR
             lower.contains("breaker") || lower.contains("sunder") || lower.contains("titan") ||
-                lower.contains("dive") || lower.contains("lunge") -> BattleAnimationStyle.HEAVY_SUNDER
-            lower.contains("beast") || lower.contains("roar") || lower.contains("pack") -> BattleAnimationStyle.BEAST_ASSIST
-            heroClass == HeroClass.CHRONOMANCER -> BattleAnimationStyle.CHRONO_BOLT
+                lower.contains("dive") || lower.contains("lunge") || lower.contains("bloodiron") ||
+                lower.contains("plunge") || lower.contains("roar") -> BattleAnimationStyle.HEAVY_SUNDER
+            lower.contains("beast") || lower.contains("pack") || lower.contains("convergence") ||
+                lower.contains("falcon") || lower.contains("esper") -> BattleAnimationStyle.BEAST_ASSIST
+            heroClass == HeroClass.PYROMANCER || heroClass == HeroClass.RUNESMITH || heroClass == HeroClass.SPELLGUNNER -> BattleAnimationStyle.RUNE_METEOR
+            heroClass == HeroClass.CHRONOMANCER || heroClass == HeroClass.FROSTWEAVER || heroClass == HeroClass.STARFALL_ARCHER -> BattleAnimationStyle.CHRONO_BOLT
             heroClass == HeroClass.VERDANT_WARDEN -> BattleAnimationStyle.VERDANT_GALE
-            heroClass == HeroClass.RUNESMITH -> BattleAnimationStyle.RUNE_METEOR
+            heroClass == HeroClass.AEGIS_PALADIN || heroClass == HeroClass.IRON_BASTION -> BattleAnimationStyle.GUARD_STANCE
+            heroClass == HeroClass.BERSERKER || heroClass == HeroClass.DRAGOON -> BattleAnimationStyle.HEAVY_SUNDER
+            heroClass == HeroClass.BEAST_CALLER -> BattleAnimationStyle.BEAST_ASSIST
+            heroClass == HeroClass.ALCHEMIST_TACTICIAN -> BattleAnimationStyle.HEAL_BLOOM
             else -> BattleAnimationStyle.SLASH_ARC
         }
     }
@@ -1516,16 +1542,41 @@ object SphereGridCatalog {
             BattleSkillEntry(
                 id = "primary_${heroClass.name.lowercase()}",
                 name = primaryName,
-                description = "Signature ${heroClass.displayName} technique.",
+                description = "Signature ${heroClass.displayName} (${heroClass.roleCategory.displayName}) technique.",
                 spCost = 6,
                 powerMultiplier = 1.45f + (primaryEval.currentRating.rank * 0.03f),
-                healPercent = if (heroClass == HeroClass.VERDANT_WARDEN) 0.12f else 0f,
-                usesMagicStat = heroClass == HeroClass.CHRONOMANCER || heroClass == HeroClass.VERDANT_WARDEN,
+                healPercent = heroClass.primaryHealPercent,
+                usesMagicStat = heroClass.primaryUsesMagic,
                 ratingEval = primaryEval,
                 animationStyle = animationStyleForSkill(primaryName, heroClass)
             )
         )
         usedNames.add(primaryName.lowercase())
+
+        // Signature tactical option (2nd kit art from the hero's chosen class)
+        heroClass.skillPreviewOptions.getOrNull(1)?.let { tactical ->
+            if (usedNames.add(tactical.skillName.lowercase())) {
+                val style = tactical.animationStyle()
+                val tacticalHeal = when {
+                    style == BattleAnimationStyle.HEAL_BLOOM -> maxOf(heroClass.primaryHealPercent, 0.18f)
+                    style == BattleAnimationStyle.GUARD_STANCE -> 0.10f
+                    else -> 0f
+                }
+                entries.add(
+                    BattleSkillEntry(
+                        id = "tactical_${heroClass.name.lowercase()}",
+                        name = tactical.skillName,
+                        description = tactical.summary,
+                        spCost = tactical.spCost.coerceAtLeast(4),
+                        powerMultiplier = (if (style == BattleAnimationStyle.HEAL_BLOOM) 1.28f else 1.56f) + (primaryEval.currentRating.rank * 0.025f),
+                        healPercent = tacticalHeal,
+                        usesMagicStat = heroClass.primaryUsesMagic || style == BattleAnimationStyle.CHRONO_BOLT || style == BattleAnimationStyle.ASTRAL_NOVA || style == BattleAnimationStyle.HEAL_BLOOM,
+                        ratingEval = primaryEval,
+                        animationStyle = style
+                    )
+                )
+            }
+        }
 
         // Unlocked Sphere Grid nodes with abilities (base + evolved ascension arts)
         val unlockedNodes = (nodes + evolvedNodes).filter {
@@ -1578,7 +1629,7 @@ object SphereGridCatalog {
                     spCost = spCost,
                     powerMultiplier = baseMult + (eval.currentRating.rank * 0.025f),
                     healPercent = healPct,
-                    usesMagicStat = node.magBonus >= node.atkBonus && (heroClass == HeroClass.CHRONOMANCER || name.contains("Astral", true) || name.contains("Chrono", true) || name.contains("Bloom", true) || name.contains("Starfall", true) || name.contains("Singularity", true)),
+                    usesMagicStat = node.magBonus >= node.atkBonus && (heroClass.primaryUsesMagic || name.contains("Astral", true) || name.contains("Chrono", true) || name.contains("Bloom", true) || name.contains("Starfall", true) || name.contains("Singularity", true)),
                     ratingEval = eval,
                     animationStyle = animationStyleForSkill(name, heroClass)
                 )

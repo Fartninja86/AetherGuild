@@ -1,10 +1,13 @@
 package com.example
 
+import android.app.Activity
+import android.content.pm.ActivityInfo
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -25,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AccountCircle
@@ -32,6 +36,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.LocationCity
 import androidx.compose.material.icons.rounded.Person
@@ -92,6 +97,7 @@ import com.example.audio.AmbientMusicPlayer
 import com.example.audio.AmbientMusicZone
 import com.example.audio.CharacterVoiceEngine
 import com.example.audio.GuildVoicePlayer
+import com.example.audio.NeuralVoiceSpec
 import com.example.audio.SoundEffectKind
 import com.example.audio.SoundEffectsPlayer
 import com.example.audio.TeacherVoicePlayer
@@ -101,22 +107,35 @@ import com.example.data.EndgamePrefsStore
 import com.example.data.GraphicsModePreference
 import com.example.data.LocalGuestRpgRepository
 import com.example.data.RpgRepository
+import com.example.data.ScreenOrientationPreference
 import com.example.data.configureAppCheck
 import com.example.model.AcademyCatalog
 import com.example.model.AcademyTutorialStep
+import com.example.model.ActiveAreaRadarEngine
+import com.example.model.CharacterAppearanceBus
+import com.example.model.CharacterAppearanceStore
+import com.example.model.CinematicCutsceneCatalog
 import com.example.model.EndgameCatalog
 import com.example.model.FinisherAuraStyle
 import com.example.model.GearPerkId
+import com.example.model.GuildQuestCatalog
 import com.example.model.HeroIdentityCatalog
 import com.example.model.LoadingTransitionContext
+import com.example.model.MountAndTravelStore
+import com.example.model.NomadStoryStore
+import com.example.model.ProceduralSagaStore
 import com.example.model.SphereGridCatalog
 import com.example.model.TabActionCounts
 import com.example.model.TownActivityAdvisor
+import com.example.model.TownDefenseStore
 import com.example.model.UiState
+import com.example.ui.auth.GameTitleScreen
 import com.example.ui.auth.HeroCreationScreen
 import com.example.ui.auth.attemptAutoSignIn
 import com.example.ui.auth.onGoogleSignInClicked
 import com.example.ui.auth.signOut
+import com.example.ui.components.ActiveAreaRadarDialog
+import com.example.ui.components.ActiveCornerMinimapHud
 import com.example.ui.components.GameHintIds
 import com.example.ui.components.HeroPortraitAvatar
 import com.example.ui.screens.AcademySortingScreen
@@ -124,7 +143,9 @@ import com.example.ui.screens.AcademyTutorialScreen
 import com.example.ui.screens.ActionCombatOverlay
 import com.example.ui.screens.CharacterHubDialog
 import com.example.ui.screens.CharacterHubTab
+import com.example.ui.screens.CinematicCutscenePlayer
 import com.example.ui.screens.CreatureSanctuaryScreen
+import com.example.ui.screens.GameMechanicsTutorialDialog
 import com.example.ui.screens.MysteryDungeonScreen
 import com.example.ui.screens.RivalArenaScreen
 import com.example.ui.screens.SphereGridScreen
@@ -211,44 +232,25 @@ fun AppContent() {
         }
     }
 
-    if (checkingAutoSignIn) {
-        Scaffold(containerColor = ObsidianBg) { padding ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    CircularProgressIndicator(color = GuildGold)
-                    Text(
-                        text = "Detecting Play account...",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                }
-            }
+    // Always render GameTitleScreen immediately without a blocking auth spinner!
+    val user = currentUser
+    if (user != null) {
+        key(user.uid) {
+            AetherguildRoot(
+                currentUserId = user.uid,
+                detectedDisplayName = user.displayName.orEmpty(),
+                isGuest = false,
+                checkingCloudAuth = checkingAutoSignIn
+            )
         }
     } else {
-        val user = currentUser
-        if (user != null) {
-            key(user.uid) {
-                AetherguildRoot(
-                    currentUserId = user.uid,
-                    detectedDisplayName = user.displayName.orEmpty(),
-                    isGuest = false
-                )
-            }
-        } else {
-            key("guest") {
-                AetherguildRoot(
-                    currentUserId = "guest_local",
-                    detectedDisplayName = "",
-                    isGuest = true
-                )
-            }
+        key("guest") {
+            AetherguildRoot(
+                currentUserId = "guest_local",
+                detectedDisplayName = "",
+                isGuest = true,
+                checkingCloudAuth = checkingAutoSignIn
+            )
         }
     }
 }
@@ -258,12 +260,17 @@ fun AppContent() {
 private fun AetherguildRoot(
     currentUserId: String,
     detectedDisplayName: String,
-    isGuest: Boolean
+    isGuest: Boolean,
+    checkingCloudAuth: Boolean = false
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
     val endgameStore = remember(currentUserId) { EndgamePrefsStore(context, currentUserId) }
+    val storyStore = remember(currentUserId) { NomadStoryStore(context, currentUserId) }
+    val sagaStore = remember(currentUserId) { ProceduralSagaStore(context, currentUserId) }
+    val mountStore = remember(currentUserId) { MountAndTravelStore(context, currentUserId) }
+    val townDefenseStore = remember(currentUserId) { TownDefenseStore(context, currentUserId) }
 
     val viewModel: RpgViewModel = viewModel(
         key = currentUserId,
@@ -283,7 +290,11 @@ private fun AetherguildRoot(
                     repository = repo,
                     aiEngine = AetherAiEngine(),
                     currentUserId = currentUserId,
-                    endgameStore = endgameStore
+                    endgameStore = endgameStore,
+                    storyStore = storyStore,
+                    sagaStore = sagaStore,
+                    mountStore = mountStore,
+                    townDefenseStore = townDefenseStore
                 )
             }
         }
@@ -291,6 +302,17 @@ private fun AetherguildRoot(
 
     val perfManager = remember(context) { DevicePerformanceManager(context) }
     val perfState by perfManager.state.collectAsStateWithLifecycle()
+    LaunchedEffect(perfState.orientationPreference) {
+        val activity = context as? Activity ?: return@LaunchedEffect
+        val target = when (perfState.orientationPreference) {
+            ScreenOrientationPreference.LANDSCAPE_FIRST -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            ScreenOrientationPreference.AUTO_ROTATE -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+            ScreenOrientationPreference.PORTRAIT -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
+        if (activity.requestedOrientation != target) {
+            activity.requestedOrientation = target
+        }
+    }
     val musicPlayer = remember(context) { AmbientMusicPlayer(context) }
     val audioState by musicPlayer.state.collectAsStateWithLifecycle()
     val sfxPlayer = remember(context) { SoundEffectsPlayer(context) }
@@ -350,6 +372,11 @@ private fun AetherguildRoot(
     val journal by viewModel.journalState.collectAsStateWithLifecycle()
     val transient by viewModel.transient.collectAsStateWithLifecycle()
     val endgameState by viewModel.endgameState.collectAsStateWithLifecycle()
+    val storyProgress by viewModel.storyProgress.collectAsStateWithLifecycle()
+    val activeSaga by viewModel.activeSaga.collectAsStateWithLifecycle()
+    val sagaProgress by viewModel.sagaProgress.collectAsStateWithLifecycle()
+    val mountTravelState by viewModel.mountTravelState.collectAsStateWithLifecycle()
+    val townDefenseState by viewModel.townDefenseState.collectAsStateWithLifecycle()
 
     LaunchedEffect(transient.lastBattleSummary) {
         if (transient.lastBattleSummary?.victory == true) {
@@ -385,6 +412,17 @@ private fun AetherguildRoot(
         }
     }
 
+    var showTitleScreen by rememberSaveable { mutableStateOf(true) }
+    var inNewGameCreator by rememberSaveable { mutableStateOf(false) }
+    var showOpeningMovie by remember { mutableStateOf(false) }
+    var showHandbookFromTitle by remember { mutableStateOf(false) }
+    val appearanceRev by CharacterAppearanceBus.revision.collectAsStateWithLifecycle()
+
+    val toggleAllVoices: () -> Unit = {
+        teacherVoice.toggleMute()
+        guildVoice.toggleMute()
+    }
+
     when (val state = heroState) {
         UiState.Loading -> {
             Scaffold(containerColor = ObsidianBg) { padding ->
@@ -399,7 +437,7 @@ private fun AetherguildRoot(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         CircularProgressIndicator(color = GuildGold)
-                        Text("Loading Aetherguild Chronicle...", style = MaterialTheme.typography.bodyMedium)
+                        Text("Loading Riftborn Exile...", style = MaterialTheme.typography.bodyMedium)
                     }
                 }
             }
@@ -430,7 +468,58 @@ private fun AetherguildRoot(
 
         is UiState.Success -> {
             val hero = state.data
-            if (hero == null) {
+            if (showOpeningMovie) {
+                CinematicCutscenePlayer(
+                    cutscene = CinematicCutsceneCatalog.forOpeningPrologue(hero?.heroName ?: detectedDisplayName.ifBlank { "Exile" }),
+                    animationsEnabled = perfState.animationsEnabled,
+                    lowGraphicsMode = perfState.lowGraphicsMode,
+                    onPlaySfx = { kind -> sfxPlayer.play(kind, audioState.masterMuted) },
+                    onShiftMusicZone = { zone -> musicPlayer.setZone(zone) },
+                    onSpeakVoiceCue = { tag, voice, direction, line ->
+                        voiceEngine.speak(
+                            speakerTag = tag,
+                            spec = NeuralVoiceSpec(tag, voice, direction),
+                            rawLine = line,
+                            force = false
+                        )
+                    },
+                    onStopVoice = { voiceEngine.stop() },
+                    onDismiss = { showOpeningMovie = false }
+                )
+            } else if (showHandbookFromTitle) {
+                GameMechanicsTutorialDialog(onDismiss = { showHandbookFromTitle = false })
+            } else if (showTitleScreen) {
+                GameTitleScreen(
+                    savedHero = hero,
+                    currentSagaLabel = hero?.let { "${activeSaga.title} • ${activeSaga.townById(activeSaga.towns.getOrElse(sagaProgress.currentTownIndex) { activeSaga.towns.first() }.id).name}" },
+                    isGuest = isGuest,
+                    accountDisplayName = detectedDisplayName,
+                    checkingCloudAuth = checkingCloudAuth,
+                    perfState = perfState,
+                    musicMuted = audioState.masterMuted,
+                    sfxMuted = sfxMuted,
+                    voiceMuted = isTeacherVoiceMuted && isGuildVoiceMuted,
+                    onContinueGame = {
+                        showTitleScreen = false
+                        inNewGameCreator = false
+                        sfxPlayer.play(SoundEffectKind.CINEMATIC_CHIME, audioState.masterMuted)
+                    },
+                    onNewGame = {
+                        showTitleScreen = false
+                        inNewGameCreator = true
+                        sfxPlayer.play(SoundEffectKind.PUZZLE_TAP, audioState.masterMuted)
+                    },
+                    onSelectGraphicsMode = { pref -> perfManager.setPreference(pref) },
+                    onSelectOrientationMode = { mode -> perfManager.setOrientationPreference(mode) },
+                    onToggleMusicMuted = { musicPlayer.toggleMasterMute() },
+                    onToggleSfxMuted = { sfxPlayer.toggleSfxMute() },
+                    onToggleVoiceMuted = toggleAllVoices,
+                    onWatchOpeningMovie = { showOpeningMovie = true },
+                    onOpenHandbook = { showHandbookFromTitle = true },
+                    onGoogleSignIn = triggerGoogleSignIn,
+                    onSignOut = { signOut(credentialManager, scope) }
+                )
+            } else if (hero == null || inNewGameCreator) {
                 HeroCreationScreen(
                     isBusy = transient.aiBusy,
                     statusMessage = transient.aiStatusMessage,
@@ -438,9 +527,37 @@ private fun AetherguildRoot(
                     suggestedName = detectedDisplayName,
                     isGuest = isGuest,
                     lowGraphicsMode = perfState.lowGraphicsMode,
+                    onBackToTitle = {
+                        inNewGameCreator = false
+                        showTitleScreen = true
+                    },
                     onGoogleSignIn = if (isGuest) triggerGoogleSignIn else null,
-                    onCreateHero = { name, heroClass, race, gender, seedCode, startRoll ->
-                        viewModel.createHero(name, heroClass, race, gender, seedCode, startRoll)
+                    onCreateHero = { name, heroClass, race, gender, seedCode, startRoll, customAppearance ->
+                        val wasExistingHero = hero != null
+                        viewModel.createHero(
+                            heroName = name,
+                            heroClass = heroClass,
+                            race = race,
+                            gender = gender,
+                            seedCode = seedCode,
+                            startingStageRoll = startRoll,
+                            onHeroCreated = {
+                                CharacterAppearanceStore(context, currentUserId).save(customAppearance)
+                                if (wasExistingHero) {
+                                    storyStore.resetForNewGame()
+                                    mountStore.resetForNewGame()
+                                    townDefenseStore.resetForNewGame()
+                                    val prefId = currentUserId.take(24)
+                                    context.applicationContext.getSharedPreferences("found_family_$prefId", android.content.Context.MODE_PRIVATE).edit().clear().apply()
+                                    context.applicationContext.getSharedPreferences("world_ecosystem_$prefId", android.content.Context.MODE_PRIVATE).edit().clear().apply()
+                                    context.applicationContext.getSharedPreferences("ff_trilogy_$prefId", android.content.Context.MODE_PRIVATE).edit().clear().apply()
+                                }
+                                sagaStore.resetForNewGame(name)
+                                inNewGameCreator = false
+                                showTitleScreen = false
+                                showOpeningMovie = true
+                            }
+                        )
                     }
                 )
             } else if (AcademyCatalog.needsAcademySorting(hero)) {
@@ -464,6 +581,32 @@ private fun AetherguildRoot(
                 var inGuildHallOverlay by remember { mutableStateOf(false) }
                 var inMiniGameOverlay by remember { mutableStateOf(false) }
                 var showAcademyToGuildLoading by remember { mutableStateOf(false) }
+                var minimapCollapsed by rememberSaveable { mutableStateOf(false) }
+                var showAreaRadarDialog by remember { mutableStateOf(false) }
+
+                val activeRadarSnapshot = remember(
+                    hero,
+                    selectedTab,
+                    storyProgress,
+                    activeSaga,
+                    sagaProgress,
+                    mountTravelState,
+                    townDefenseState,
+                    transient.dynamicQuests,
+                    transient.activeDungeon
+                ) {
+                    ActiveAreaRadarEngine.buildSnapshot(
+                        hero = hero,
+                        currentTabName = selectedTab.name,
+                        storyProgress = storyProgress,
+                        activeSaga = activeSaga,
+                        sagaProgress = sagaProgress,
+                        mountState = mountTravelState,
+                        activeQuests = GuildQuestCatalog.activeQuests(hero, transient.dynamicQuests),
+                        activeDungeon = transient.activeDungeon,
+                        townDefenseState = townDefenseState
+                    )
+                }
 
                 val currentMusicZone = when {
                     selectedTab == MainTab.TOWN && inMiniGameOverlay -> AmbientMusicZone.MINI_GAME
@@ -473,6 +616,9 @@ private fun AetherguildRoot(
                 }
                 LaunchedEffect(currentMusicZone) {
                     musicPlayer.setZone(currentMusicZone)
+                }
+                LaunchedEffect(hero.heroName) {
+                    viewModel.syncSagaHeroName(hero.heroName)
                 }
 
                 val equippedPerk = remember(endgameState.equippedPerkId) {
@@ -594,7 +740,8 @@ private fun AetherguildRoot(
                         creatures,
                         transient.dynamicQuests,
                         transient.dynamicEvents,
-                        endgameState
+                        endgameState,
+                        townDefenseState
                     ) {
                         TownActivityAdvisor.computeTabCounts(
                             hero = hero,
@@ -602,7 +749,8 @@ private fun AetherguildRoot(
                             creatures = creatures,
                             dynamicQuests = transient.dynamicQuests,
                             dynamicEvents = transient.dynamicEvents,
-                            endgameState = endgameState
+                            endgameState = endgameState,
+                            townDefenseState = townDefenseState
                         )
                     }
                     val canAscendNow = remember(hero.level, hero.unlockedNodeIds) {
@@ -611,6 +759,7 @@ private fun AetherguildRoot(
 
                     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                         val useRail = maxWidth >= 680.dp
+                        val isLandscapeHud = maxWidth > maxHeight && maxWidth >= 640.dp
 
                         Scaffold(
                             containerColor = ObsidianBg,
@@ -713,60 +862,149 @@ private fun AetherguildRoot(
                                         border = BorderStroke(1.dp, ObsidianOutline),
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 14.dp, vertical = 8.dp),
-                                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
+                                        val quickAccessItems = listOf(
+                                            Triple(CharacterHubTab.SHEET, "Sheet", Icons.Rounded.Person),
+                                            Triple(CharacterHubTab.SKILLS, "Skills", Icons.Rounded.AutoAwesome),
+                                            Triple(CharacterHubTab.PROFESSIONS, "Professions", Icons.Rounded.School),
+                                            Triple(CharacterHubTab.EQUIPMENT, "Equipment", Icons.Rounded.Shield)
+                                        )
+                                        val hudQuickChips: @Composable () -> Unit = {
+                                            quickAccessItems.forEach { (hubTab, label, icon) ->
+                                                AssistChip(
+                                                    onClick = { characterHubTab = hubTab },
+                                                    label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                                                    leadingIcon = {
+                                                        Icon(icon, contentDescription = null, modifier = Modifier.size(15.dp), tint = GuildGold)
+                                                    },
+                                                    colors = AssistChipDefaults.assistChipColors(
+                                                        containerColor = ObsidianBg,
+                                                        labelColor = MaterialTheme.colorScheme.onSurface
+                                                    ),
+                                                    modifier = Modifier.testTag("hud_open_${hubTab.name.lowercase()}")
+                                                )
+                                            }
+                                            AssistChip(
+                                                onClick = {
+                                                    val nextPref = when (perfState.preference) {
+                                                        GraphicsModePreference.AUTO -> GraphicsModePreference.LITE
+                                                        GraphicsModePreference.LITE -> GraphicsModePreference.HIGH
+                                                        GraphicsModePreference.HIGH -> GraphicsModePreference.AUTO
+                                                    }
+                                                    perfManager.setPreference(nextPref)
+                                                },
+                                                label = {
+                                                    Text(
+                                                        text = if (perfState.lowGraphicsMode) "Lite" else "High",
+                                                        style = MaterialTheme.typography.labelSmall
+                                                    )
+                                                },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        Icons.Rounded.Speed,
+                                                        contentDescription = "Toggle graphics performance mode",
+                                                        modifier = Modifier.size(15.dp),
+                                                        tint = if (perfState.lowGraphicsMode) EmeraldSage else AetherCyan
+                                                    )
+                                                },
+                                                colors = AssistChipDefaults.assistChipColors(
+                                                    containerColor = ObsidianBg,
+                                                    labelColor = if (perfState.lowGraphicsMode) EmeraldSage else AetherCyan
+                                                ),
+                                                modifier = Modifier.testTag("hud_toggle_lite_mode")
+                                            )
+                                            val zoneAudible = audioState.isZoneAudible(currentMusicZone)
+                                            AssistChip(
+                                                onClick = { musicPlayer.toggleMuteForZoneOrMaster(currentMusicZone) },
+                                                label = {
+                                                    Text(
+                                                        text = if (zoneAudible) "Music" else "Muted",
+                                                        style = MaterialTheme.typography.labelSmall
+                                                    )
+                                                },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        imageVector = if (zoneAudible) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff,
+                                                        contentDescription = if (zoneAudible) "Mute ambient music" else "Unmute ambient music",
+                                                        modifier = Modifier.size(15.dp),
+                                                        tint = if (zoneAudible) GuildGold else MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                },
+                                                colors = AssistChipDefaults.assistChipColors(
+                                                    containerColor = ObsidianBg,
+                                                    labelColor = if (zoneAudible) GuildGold else MaterialTheme.colorScheme.onSurfaceVariant
+                                                ),
+                                                modifier = Modifier.testTag("hud_toggle_music_mute")
+                                            )
+                                        }
+
+                                        val heroCustomLook = remember(hero.userId, appearanceRev) {
+                                            CharacterAppearanceStore(context, hero.userId).load()
+                                        }
+                                        val heroDna = remember(hero.userId, hero.heroName, hero.heroClass, hero.unlockedNodeIds, heroCustomLook) {
+                                            HeroIdentityCatalog.resolveDna(hero, heroCustomLook)
+                                        }
+
+                                        if (isLandscapeHud) {
                                             Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
                                                 Row(
                                                     modifier = Modifier
-                                                        .weight(1f)
                                                         .clickable { characterHubTab = CharacterHubTab.SHEET }
                                                         .testTag("hero_hud_identity"),
-                                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                     verticalAlignment = Alignment.CenterVertically
                                                 ) {
                                                     HeroPortraitAvatar(
                                                         hero = hero,
-                                                        size = 44.dp,
+                                                        size = 38.dp,
                                                         lowGraphicsMode = perfState.lowGraphicsMode,
                                                         showBadges = false
                                                     )
-                                                    val heroDna = remember(hero.userId, hero.heroName, hero.heroClass, hero.unlockedNodeIds) {
-                                                        HeroIdentityCatalog.resolveDna(hero)
-                                                    }
                                                     Column {
                                                         Text(
-                                                            text = "${hero.heroName} • Lv.${hero.level} ${heroDna.race.displayName} ${SphereGridCatalog.displayClassTitle(hero)}",
+                                                            text = "${hero.heroName} • Lv.${hero.level} ${SphereGridCatalog.displayClassTitle(hero)}",
                                                             style = MaterialTheme.typography.titleSmall,
-                                                            color = GuildGold
+                                                            color = GuildGold,
+                                                            maxLines = 1
                                                         )
                                                         Text(
-                                                            text = "${if (isGuest) "Guest" else "Cloud"} • ${hero.gold}G • HP ${heroStats.maxHp} • ATK ${heroStats.atk} • MAG ${heroStats.mag}",
+                                                            text = "${hero.gold}G • HP ${heroStats.maxHp} • ATK ${heroStats.atk} • MAG ${heroStats.mag}",
                                                             style = MaterialTheme.typography.labelSmall,
-                                                            color = AetherCyan
+                                                            color = AetherCyan,
+                                                            maxLines = 1
                                                         )
                                                     }
                                                 }
+                                                Row(
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .horizontalScroll(rememberScrollState()),
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    hudQuickChips()
+                                                }
                                                 if (transient.aiBusy) {
-                                                    Row(
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                        modifier = Modifier.padding(end = 8.dp)
-                                                    ) {
-                                                        CircularProgressIndicator(
-                                                            modifier = Modifier.size(16.dp),
-                                                            strokeWidth = 2.dp,
-                                                            color = AetherCyan
-                                                        )
-                                                        Text("AI", style = MaterialTheme.typography.labelSmall, color = AetherCyan)
-                                                    }
+                                                    CircularProgressIndicator(
+                                                        modifier = Modifier.size(16.dp),
+                                                        strokeWidth = 2.dp,
+                                                        color = AetherCyan
+                                                    )
+                                                }
+                                                IconButton(
+                                                    onClick = { showTitleScreen = true },
+                                                    modifier = Modifier.testTag("return_to_title_button")
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Home,
+                                                        contentDescription = "Title screen menu",
+                                                        tint = GuildGold
+                                                    )
                                                 }
                                                 if (isGuest) {
                                                     TextButton(
@@ -795,83 +1033,103 @@ private fun AetherguildRoot(
                                                     }
                                                 }
                                             }
-
-                                            FlowRow(
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        } else {
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                                                verticalArrangement = Arrangement.spacedBy(6.dp)
                                             ) {
-                                                val quickAccessItems = listOf(
-                                                    Triple(CharacterHubTab.SHEET, "Sheet", Icons.Rounded.Person),
-                                                    Triple(CharacterHubTab.SKILLS, "Skills", Icons.Rounded.AutoAwesome),
-                                                    Triple(CharacterHubTab.PROFESSIONS, "Professions", Icons.Rounded.School),
-                                                    Triple(CharacterHubTab.EQUIPMENT, "Equipment", Icons.Rounded.Shield)
-                                                )
-                                                quickAccessItems.forEach { (hubTab, label, icon) ->
-                                                    AssistChip(
-                                                        onClick = { characterHubTab = hubTab },
-                                                        label = { Text(label, style = MaterialTheme.typography.labelSmall) },
-                                                        leadingIcon = {
-                                                            Icon(icon, contentDescription = null, modifier = Modifier.size(15.dp), tint = GuildGold)
-                                                        },
-                                                        colors = AssistChipDefaults.assistChipColors(
-                                                            containerColor = ObsidianBg,
-                                                            labelColor = MaterialTheme.colorScheme.onSurface
-                                                        ),
-                                                        modifier = Modifier.testTag("hud_open_${hubTab.name.lowercase()}")
-                                                    )
-                                                }
-                                                AssistChip(
-                                                    onClick = {
-                                                        val nextPref = when (perfState.preference) {
-                                                            GraphicsModePreference.AUTO -> GraphicsModePreference.LITE
-                                                            GraphicsModePreference.LITE -> GraphicsModePreference.HIGH
-                                                            GraphicsModePreference.HIGH -> GraphicsModePreference.AUTO
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .weight(1f)
+                                                            .clickable { characterHubTab = CharacterHubTab.SHEET }
+                                                            .testTag("hero_hud_identity"),
+                                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        HeroPortraitAvatar(
+                                                            hero = hero,
+                                                            size = 44.dp,
+                                                            lowGraphicsMode = perfState.lowGraphicsMode,
+                                                            showBadges = false
+                                                        )
+                                                        Column {
+                                                            Text(
+                                                                text = "${hero.heroName} • Lv.${hero.level} ${heroDna.race.displayName} ${SphereGridCatalog.displayClassTitle(hero)}",
+                                                                style = MaterialTheme.typography.titleSmall,
+                                                                color = GuildGold
+                                                            )
+                                                            Text(
+                                                                text = "${if (isGuest) "Local" else "Cloud"} • ${hero.gold}G • HP ${heroStats.maxHp} • ATK ${heroStats.atk} • MAG ${heroStats.mag}",
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = AetherCyan
+                                                            )
                                                         }
-                                                        perfManager.setPreference(nextPref)
-                                                    },
-                                                    label = {
-                                                        Text(
-                                                            text = if (perfState.lowGraphicsMode) "Lite" else "High",
-                                                            style = MaterialTheme.typography.labelSmall
-                                                        )
-                                                    },
-                                                    leadingIcon = {
+                                                    }
+                                                    if (transient.aiBusy) {
+                                                        Row(
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                            modifier = Modifier.padding(end = 8.dp)
+                                                        ) {
+                                                            CircularProgressIndicator(
+                                                                modifier = Modifier.size(16.dp),
+                                                                strokeWidth = 2.dp,
+                                                                color = AetherCyan
+                                                            )
+                                                            Text("AI", style = MaterialTheme.typography.labelSmall, color = AetherCyan)
+                                                        }
+                                                    }
+                                                    IconButton(
+                                                        onClick = { showTitleScreen = true },
+                                                        modifier = Modifier.testTag("return_to_title_button")
+                                                    ) {
                                                         Icon(
-                                                            Icons.Rounded.Speed,
-                                                            contentDescription = "Toggle graphics performance mode",
-                                                            modifier = Modifier.size(15.dp),
-                                                            tint = if (perfState.lowGraphicsMode) EmeraldSage else AetherCyan
+                                                            imageVector = Icons.Rounded.Home,
+                                                            contentDescription = "Title screen menu",
+                                                            tint = GuildGold
                                                         )
-                                                    },
-                                                    colors = AssistChipDefaults.assistChipColors(
-                                                        containerColor = ObsidianBg,
-                                                        labelColor = if (perfState.lowGraphicsMode) EmeraldSage else AetherCyan
-                                                    ),
-                                                    modifier = Modifier.testTag("hud_toggle_lite_mode")
-                                                )
-                                                val zoneAudible = audioState.isZoneAudible(currentMusicZone)
-                                                AssistChip(
-                                                    onClick = { musicPlayer.toggleMuteForZoneOrMaster(currentMusicZone) },
-                                                    label = {
-                                                        Text(
-                                                            text = if (zoneAudible) "Music" else "Muted",
-                                                            style = MaterialTheme.typography.labelSmall
-                                                        )
-                                                    },
-                                                    leadingIcon = {
-                                                        Icon(
-                                                            imageVector = if (zoneAudible) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff,
-                                                            contentDescription = if (zoneAudible) "Mute ambient music" else "Unmute ambient music",
-                                                            modifier = Modifier.size(15.dp),
-                                                            tint = if (zoneAudible) GuildGold else MaterialTheme.colorScheme.onSurfaceVariant
-                                                        )
-                                                    },
-                                                    colors = AssistChipDefaults.assistChipColors(
-                                                        containerColor = ObsidianBg,
-                                                        labelColor = if (zoneAudible) GuildGold else MaterialTheme.colorScheme.onSurfaceVariant
-                                                    ),
-                                                    modifier = Modifier.testTag("hud_toggle_music_mute")
-                                                )
+                                                    }
+                                                    if (isGuest) {
+                                                        TextButton(
+                                                            onClick = triggerGoogleSignIn,
+                                                            modifier = Modifier.testTag("google_sync_button")
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Rounded.AccountCircle,
+                                                                contentDescription = "Sign in with Google",
+                                                                tint = GuildGold,
+                                                                modifier = Modifier.size(18.dp)
+                                                            )
+                                                            Spacer(Modifier.width(4.dp))
+                                                            Text("Sign in", color = GuildGold)
+                                                        }
+                                                    } else {
+                                                        IconButton(
+                                                            onClick = { signOut(credentialManager, scope) },
+                                                            modifier = Modifier.testTag("sign_out_button")
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.AutoMirrored.Rounded.Logout,
+                                                                contentDescription = "Sign out",
+                                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                                            )
+                                                        }
+                                                    }
+                                                }
+
+                                                FlowRow(
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                                ) {
+                                                    hudQuickChips()
+                                                }
                                             }
                                         }
                                     }
@@ -967,7 +1225,82 @@ private fun AetherguildRoot(
                                                             "Complete your Academy Tutorial & graduate to unlock the Adventurer's Guild!"
                                                         )
                                                     }
-                                                }
+                                                },
+                                                onSpeakCustomVoice = { speakerTag, voiceName, actingDirection, line ->
+                                                    voiceEngine.speak(
+                                                        speakerTag = speakerTag,
+                                                        spec = NeuralVoiceSpec(
+                                                            voiceId = speakerTag,
+                                                            prebuiltVoiceName = voiceName,
+                                                            actingDirection = actingDirection
+                                                        ),
+                                                        rawLine = line,
+                                                        force = true
+                                                    )
+                                                },
+                                                onWorldCraftOrBuy = { recipe, boughtFromStore ->
+                                                    viewModel.applyWorldCraftOrStorePurchase(hero, recipe, boughtFromStore)
+                                                },
+                                                storyProgress = storyProgress,
+                                                onSelectStoryTown = { townId ->
+                                                    viewModel.travelToStoryTown(townId)
+                                                },
+                                                onCompleteStoryChapter = { chapter, choiceId ->
+                                                    viewModel.completeStoryChapter(hero, chapter, choiceId)
+                                                },
+                                                onStartStoryBossBattle = { chapter ->
+                                                    viewModel.startStoryBossBattle(chapter)
+                                                },
+                                                onFoundFamilyReward = { event, choice ->
+                                                    viewModel.applyFoundFamilyChoiceReward(hero, event, choice)
+                                                },
+                                                activeSaga = activeSaga,
+                                                sagaProgress = sagaProgress,
+                                                onCultivateQi = { viewModel.cultivateQi(hero) },
+                                                onSelectSagaTownIndex = { idx -> viewModel.selectSagaTownIndex(idx) },
+                                                onCompleteSagaChapter = { ch, cid -> viewModel.completeSagaChapter(hero, ch, cid) },
+                                                onStartSagaBossBattle = { ch -> viewModel.startSagaBossBattle(ch) },
+                                                onStartNewRandomSaga = { viewModel.startNewRandomSaga(hero) },
+                                                mountState = mountTravelState,
+                                                onFastTravelMapNode = { node -> viewModel.fastTravelToMapNode(hero, node) },
+                                                onSelectOrUnlockMount = { mount -> viewModel.selectOrUnlockMount(hero, mount) },
+                                                onUpgradeMountStat = { mid, kind -> viewModel.upgradeMountStat(hero, mid, kind) },
+                                                onBuyOrEquipMountGear = { gear -> viewModel.buyOrEquipMountGear(hero, gear) },
+                                                onCompleteMountRace = { rId, rTitle, isCup, place, ms, g, ap, mxp, pxp, gUnlock ->
+                                                    viewModel.completeMountRace(hero, rId, rTitle, isCup, place, ms, g, ap, mxp, pxp, gUnlock)
+                                                },
+                                                onMarkMountTutorialDone = { viewModel.markMountTutorialDone() },
+                                                townDefenseState = townDefenseState,
+                                                onUpgradeTownWall = { viewModel.upgradeTownWall(hero) },
+                                                onRepairTownWall = { viewModel.repairTownWall(hero) },
+                                                onBuildOrUpgradeTower = { slot -> viewModel.buildOrUpgradeTower(hero, slot) },
+                                                onSetTowerKind = { slot, kind -> viewModel.setTowerKind(hero, slot, kind) },
+                                                onSetGuardFormation = { formation -> viewModel.setGuardFormation(formation) },
+                                                onTrainWithGuards = { paid -> viewModel.trainWithGuards(hero, paid) },
+                                                onSparCaptainThorne = { viewModel.startCaptainThorneSpar(hero) },
+                                                onStartSurgeOverlordDuel = { tier -> viewModel.startSurgeOverlordDuel(hero, tier) },
+                                                onCompleteSurgeDefense = { tier, victory, wallHpRemaining, totalKills ->
+                                                    viewModel.completeSurgeDefense(hero, tier, victory, wallHpRemaining, totalKills)
+                                                },
+                                                onSelectNationalDefenceStance = { stance ->
+                                                    viewModel.setNationalDefenceStance(hero, stance)
+                                                },
+                                                onRefreshAiBastionCommand = {
+                                                    viewModel.refreshAiBastionCommand(hero)
+                                                },
+                                                onDelegateSurgeToNpc = { tier ->
+                                                    viewModel.delegateSurgeToPowerfulNpc(hero, tier)
+                                                },
+                                                onLeadNpcRescueQuest = { questId ->
+                                                    viewModel.leadNpcRescueQuest(hero, questId)
+                                                },
+                                                onDispatchNpcRescueWing = { questId ->
+                                                    viewModel.dispatchNpcRescueWing(hero, questId)
+                                                },
+                                                onMarkBastionTutorialDone = { viewModel.markBastionTutorialDone() },
+                                                onPlaySfx = { kind -> sfxPlayer.play(kind, audioState.masterMuted) },
+                                                onShiftMusicZone = { zone -> musicPlayer.setZone(zone) },
+                                                onStopCustomVoice = { voiceEngine.stop() }
                                             )
 
                                             MainTab.SPHERE_GRID -> SphereGridScreen(
@@ -1022,7 +1355,19 @@ private fun AetherguildRoot(
                                                 animationsEnabled = perfState.animationsEnabled,
                                                 onDismissArenaHint = { viewModel.dismissHint(GameHintIds.ARENA_DUELS) },
                                                 onScoutRival = { rival -> viewModel.prepareRivalIntro(hero, rival) },
-                                                onStartDuel = { rival -> viewModel.startArenaDuel(rival) }
+                                                onStartDuel = { rival -> viewModel.startArenaDuel(rival) },
+                                                onSpeakCustomVoice = { speakerTag, voiceName, actingDirection, line ->
+                                                    voiceEngine.speak(
+                                                        speakerTag = speakerTag,
+                                                        spec = NeuralVoiceSpec(
+                                                            voiceId = speakerTag,
+                                                            prebuiltVoiceName = voiceName,
+                                                            actingDirection = actingDirection
+                                                        ),
+                                                        rawLine = line,
+                                                        force = true
+                                                    )
+                                                }
                                             )
 
                                             MainTab.CREATURES -> CreatureSanctuaryScreen(
@@ -1046,9 +1391,31 @@ private fun AetherguildRoot(
                                                 }
                                             )
                                         }
+
+                                        ActiveCornerMinimapHud(
+                                            snapshot = activeRadarSnapshot,
+                                            animationsEnabled = perfState.animationsEnabled,
+                                            lowGraphicsMode = perfState.lowGraphicsMode,
+                                            collapsed = minimapCollapsed,
+                                            onToggleCollapse = { minimapCollapsed = !minimapCollapsed },
+                                            onOpenInspector = { showAreaRadarDialog = true },
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(top = 8.dp, end = 8.dp)
+                                        )
                                     }
                                 }
                             }
+                        }
+
+                        if (showAreaRadarDialog) {
+                            ActiveAreaRadarDialog(
+                                snapshot = activeRadarSnapshot,
+                                animationsEnabled = perfState.animationsEnabled,
+                                lowGraphicsMode = perfState.lowGraphicsMode,
+                                onDismiss = { showAreaRadarDialog = false },
+                                onOpenWorldMap = { selectedTab = MainTab.TOWN }
+                            )
                         }
 
                         characterHubTab?.let { initialHubTab ->

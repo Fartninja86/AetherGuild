@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -48,8 +49,10 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.AiRivalIntro
 import com.example.model.ArenaRivalTemplate
+import com.example.model.FfActionCombatEngine
 import com.example.model.GameWorldCatalog
 import com.example.model.HeroProfile
+import com.example.model.LivingTownEcosystemCatalog
 import com.example.ui.components.DismissibleHintBanner
 import com.example.ui.components.GameHintIds
 import com.example.ui.theme.AetherCyan
@@ -70,7 +73,8 @@ fun RivalArenaScreen(
     animationsEnabled: Boolean = true,
     onDismissArenaHint: () -> Unit = {},
     onScoutRival: (ArenaRivalTemplate) -> Unit,
-    onStartDuel: (ArenaRivalTemplate) -> Unit
+    onStartDuel: (ArenaRivalTemplate) -> Unit,
+    onSpeakCustomVoice: (speakerTag: String, voiceName: String, actingDirection: String, line: String) -> Unit = { _, _, _, _ -> }
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -127,6 +131,10 @@ fun RivalArenaScreen(
 
         items(GameWorldCatalog.arenaRivals, key = { it.id }) { rival ->
             val intro = rivalIntros[rival.id]
+            val tactics = remember(rival.name) {
+                FfActionCombatEngine.resolveFoeTactics(rival.name, isArena = true, isBoss = false)
+            }
+            val voiceProfile = LivingTownEcosystemCatalog.arenaRivalVoices[rival.id]
             val recommendedLv = (rival.hp / 120L).coerceAtLeast(1L)
             val isReady = hero.level * 120L >= rival.hp / 2L
             var showTactics by remember(rival.id) { mutableStateOf(false) }
@@ -147,6 +155,16 @@ fun RivalArenaScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(rival.name, style = MaterialTheme.typography.titleMedium, color = GuildGold)
                             Text("${rival.title} • HP ${rival.hp} • ATK ${rival.atk}", style = MaterialTheme.typography.bodySmall, color = EmberCoral)
+                            Text(
+                                text = buildString {
+                                    append(tactics.maliciousTitle)
+                                    if (voiceProfile != null) {
+                                        append(" • Voice: ${voiceProfile.prebuiltVoiceName}")
+                                    }
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = AetherCyan
+                            )
                         }
                         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Surface(
@@ -174,12 +192,29 @@ fun RivalArenaScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = if (showTactics) rival.tacticsStyle else "Telegraphed Colosseum Bout",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.weight(1f)
-                        )
+                        ) {
+                            Surface(
+                                color = tactics.weakness.color.copy(alpha = 0.18f),
+                                shape = RoundedCornerShape(6.dp),
+                                border = BorderStroke(1.dp, tactics.weakness.color.copy(alpha = 0.7f))
+                            ) {
+                                Text(
+                                    text = "WEAK: ${tactics.weakness.displayName}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = tactics.weakness.color,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                )
+                            }
+                            Text(
+                                text = "Resists ${tactics.resistance.displayName}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                         OutlinedButton(
                             onClick = { showTactics = !showTactics },
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
@@ -187,7 +222,21 @@ fun RivalArenaScreen(
                                 .height(48.dp)
                                 .testTag("toggle_rival_tactics_${rival.id}")
                         ) {
-                            Text(if (showTactics) "Hide Tactics" else "Show Tactics", style = MaterialTheme.typography.labelSmall)
+                            Text(if (showTactics) "Hide Insight" else "Insight Read", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+
+                    if (showTactics) {
+                        Surface(
+                            color = ObsidianSurfaceHigh,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, EmberCoral.copy(alpha = 0.55f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("Malicious Intent: ${tactics.insightSummary}", style = MaterialTheme.typography.bodySmall, color = Color.White)
+                                Text("Parry Read: ${tactics.parryTip}", style = MaterialTheme.typography.labelSmall, color = EmeraldSage)
+                            }
                         }
                     }
 
@@ -201,6 +250,29 @@ fun RivalArenaScreen(
                                 Text("\"${intro.taunt}\"", style = MaterialTheme.typography.bodyMedium)
                                 Text("Tactical Read: ${intro.tacticalRead}", style = MaterialTheme.typography.bodySmall, color = AetherCyan)
                             }
+                        }
+                    }
+
+                    if (voiceProfile != null) {
+                        OutlinedButton(
+                            onClick = {
+                                val spoken = intro?.taunt?.takeIf { it.isNotBlank() } ?: voiceProfile.maliciousTauntLine
+                                onSpeakCustomVoice(
+                                    "rival:${rival.id}",
+                                    voiceProfile.prebuiltVoiceName,
+                                    voiceProfile.actingDirection,
+                                    spoken
+                                )
+                            },
+                            border = BorderStroke(1.dp, EmberCoral.copy(alpha = 0.75f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("voice_rival_${rival.id}")
+                        ) {
+                            Icon(Icons.Rounded.RecordVoiceOver, contentDescription = null, tint = EmberCoral, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Hear ${rival.name.substringBefore(" ")} (${voiceProfile.prebuiltVoiceName})", color = EmberCoral)
                         }
                     }
 

@@ -193,7 +193,7 @@ object GuildCastCatalog {
         hero.unlockedNodeIds.contains(summonDoneToken(summonId))
 
     fun buildSummonDoneTokens(existing: List<String>, summonId: String): List<String> =
-        (existing + summonDoneToken(summonId)).distinct().take(160)
+        HeroProfileTokenGuard.mergeTokens(existing, listOf(summonDoneToken(summonId)))
 
     /**
      * Generates a wildly unhinged, in-character joke tailored to both the speaker's personality

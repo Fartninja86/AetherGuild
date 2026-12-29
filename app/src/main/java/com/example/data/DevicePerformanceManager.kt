@@ -14,6 +14,12 @@ enum class GraphicsModePreference(val label: String, val subtitle: String) {
     LITE("Lite Performance", "Turns off animations & uses low graphics for maximum speed")
 }
 
+enum class ScreenOrientationPreference(val label: String, val subtitle: String, val androidOrientation: Int) {
+    LANDSCAPE_FIRST("Landscape (Recommended)", "Wide tactical view for battle, town bastion & minimap", android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE),
+    AUTO_ROTATE("Auto-Rotate", "Rotates naturally with device sensor", android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED),
+    PORTRAIT("Portrait", "Classic single-handed vertical screen", android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)
+}
+
 data class DeviceHardwareSnapshot(
     val totalRamMb: Long,
     val availableRamMb: Long,
@@ -32,6 +38,7 @@ data class DeviceHardwareSnapshot(
 
 data class GraphicsPerformanceState(
     val preference: GraphicsModePreference = GraphicsModePreference.AUTO,
+    val orientationPreference: ScreenOrientationPreference = ScreenOrientationPreference.LANDSCAPE_FIRST,
     val animationsEnabled: Boolean = true,
     val lowGraphicsMode: Boolean = false,
     val autoDetectedLite: Boolean = false,
@@ -92,18 +99,29 @@ class DevicePerformanceManager(context: Context) {
         )
     }
 
+    private fun loadOrientationPref(): ScreenOrientationPreference {
+        val raw = prefs.getString(KEY_ORIENTATION_PREF, ScreenOrientationPreference.LANDSCAPE_FIRST.name)
+        return ScreenOrientationPreference.entries.firstOrNull { it.name == raw }
+            ?: ScreenOrientationPreference.LANDSCAPE_FIRST
+    }
+
     private fun buildInitialState(): GraphicsPerformanceState {
         val savedPrefName = prefs.getString(KEY_PREF_MODE, GraphicsModePreference.AUTO.name)
         val pref = GraphicsModePreference.entries.firstOrNull { it.name == savedPrefName }
             ?: GraphicsModePreference.AUTO
         val hw = inspectHardware()
-        return resolveForPreference(pref, hw, aiOverride = null, aiReason = null)
+        return resolveForPreference(pref, loadOrientationPref(), hw, aiOverride = null, aiReason = null)
     }
 
     fun setPreference(pref: GraphicsModePreference) {
         prefs.edit().putString(KEY_PREF_MODE, pref.name).apply()
         val hw = inspectHardware()
-        _state.value = resolveForPreference(pref, hw, aiOverride = null, aiReason = null)
+        _state.value = resolveForPreference(pref, _state.value.orientationPreference, hw, aiOverride = null, aiReason = null)
+    }
+
+    fun setOrientationPreference(orientPref: ScreenOrientationPreference) {
+        prefs.edit().putString(KEY_ORIENTATION_PREF, orientPref.name).apply()
+        _state.value = _state.value.copy(orientationPreference = orientPref)
     }
 
     fun applyAiRecommendation(
@@ -135,6 +153,7 @@ class DevicePerformanceManager(context: Context) {
 
     private fun resolveForPreference(
         pref: GraphicsModePreference,
+        orientationPref: ScreenOrientationPreference,
         hw: DeviceHardwareSnapshot,
         aiOverride: Boolean?,
         aiReason: String?
@@ -142,6 +161,7 @@ class DevicePerformanceManager(context: Context) {
         return when (pref) {
             GraphicsModePreference.HIGH -> GraphicsPerformanceState(
                 preference = pref,
+                orientationPreference = orientationPref,
                 animationsEnabled = true,
                 lowGraphicsMode = false,
                 autoDetectedLite = false,
@@ -151,6 +171,7 @@ class DevicePerformanceManager(context: Context) {
             )
             GraphicsModePreference.LITE -> GraphicsPerformanceState(
                 preference = pref,
+                orientationPreference = orientationPref,
                 animationsEnabled = false,
                 lowGraphicsMode = true,
                 autoDetectedLite = true,
@@ -167,6 +188,7 @@ class DevicePerformanceManager(context: Context) {
                 }
                 GraphicsPerformanceState(
                     preference = pref,
+                    orientationPreference = orientationPref,
                     animationsEnabled = !lite,
                     lowGraphicsMode = lite,
                     autoDetectedLite = lite,
@@ -181,5 +203,6 @@ class DevicePerformanceManager(context: Context) {
     companion object {
         private const val PREFS_NAME = "aetherguild_perf_prefs"
         private const val KEY_PREF_MODE = "graphics_mode_pref"
+        private const val KEY_ORIENTATION_PREF = "screen_orientation_pref"
     }
 }

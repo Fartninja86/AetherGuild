@@ -5,7 +5,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -45,6 +44,8 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.HistoryEdu
 import androidx.compose.material.icons.rounded.LocationCity
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Shield
@@ -94,15 +95,21 @@ import androidx.compose.material3.TextButton
 import com.example.R
 import com.example.audio.AmbientAudioState
 import com.example.audio.AmbientMusicZone
+import com.example.audio.SoundEffectKind
 import com.example.data.EndgameProgressionState
 import com.example.model.AcademyCatalog
 import com.example.model.AdventureLogEntry
 import com.example.model.AetherCreature
+import com.example.model.CinematicCutscene
+import com.example.model.CinematicCutsceneCatalog
 import com.example.model.CraftRecipe
 import com.example.model.EndgameCatalog
 import com.example.model.EquipmentBreakthroughQuest
 import com.example.model.EquipmentSlot
+import com.example.model.FamilyEmotionalEvent
+import com.example.model.FamilyGuidanceChoice
 import com.example.model.GameWorldCatalog
+import com.example.model.GeneratedSaga
 import com.example.model.GuildCastCatalog
 import com.example.model.GuildCharacterId
 import com.example.model.GuildSpeechMessage
@@ -114,17 +121,35 @@ import com.example.model.HeroProfile
 import com.example.model.LodgingTierTemplate
 import com.example.model.MasterSchoolTemplate
 import com.example.model.MasterShopItem
+import com.example.model.MountAndTravelState
+import com.example.model.MountGearItem
+import com.example.model.MountSpec
+import com.example.model.MountUpgradeKind
+import com.example.model.DefenseTowerKind
+import com.example.model.DefenseTowerSlot
+import com.example.model.GuardFormation
+import com.example.model.NationalDefenceStance
+import com.example.model.NomadStoryProgress
+import com.example.model.ProceduralSagaEngine
 import com.example.model.ProfessionType
 import com.example.model.QuestCategory
+import com.example.model.SagaChapter
+import com.example.model.SagaRunProgress
 import com.example.model.StageRatingCatalog
+import com.example.model.StoryChapter
+import com.example.model.StoryTownId
+import com.example.model.SurgeIntensityTier
 import com.example.model.TownActionItem
 import com.example.model.TownActionKind
 import com.example.model.TownActivityAdvisor
 import com.example.model.TownDayPhase
+import com.example.model.TownDefenseState
 import com.example.model.TownEventTemplate
 import com.example.model.VillagerBlueprint
 import com.example.model.VillagerMemory
 import com.example.model.VillagerStoryChapter
+import com.example.model.WorldCraftRecipe
+import com.example.model.WorldMapNode
 import com.example.ui.components.DismissibleHintBanner
 import com.example.ui.components.GameHintIds
 import com.example.ui.components.StageRatingBadge
@@ -189,9 +214,61 @@ fun TownAndProfessionsScreen(
     onTrainAtMasterSchool: (MasterSchoolTemplate) -> Unit,
     onStartQualityQuest: (EquipmentBreakthroughQuest) -> Unit = {},
     onStartBeginnerCombatTest: () -> Unit = {},
-    onLockedGuildClick: () -> Unit = {}
+    onLockedGuildClick: () -> Unit = {},
+    onSpeakCustomVoice: (speakerTag: String, voiceName: String, actingDirection: String, line: String) -> Unit = { _, _, _, _ -> },
+    onWorldCraftOrBuy: (recipe: WorldCraftRecipe, boughtFromStore: Boolean) -> Unit = { _, _ -> },
+    storyProgress: NomadStoryProgress = NomadStoryProgress(),
+    onSelectStoryTown: (StoryTownId) -> Unit = {},
+    onCompleteStoryChapter: (StoryChapter, String?) -> Unit = { _, _ -> },
+    onStartStoryBossBattle: (StoryChapter) -> Unit = {},
+    onFoundFamilyReward: (FamilyEmotionalEvent, FamilyGuidanceChoice) -> Unit = { _, _ -> },
+    activeSaga: GeneratedSaga = remember { ProceduralSagaEngine.generate("default", "Nomad", 1) },
+    sagaProgress: SagaRunProgress = SagaRunProgress(),
+    onCultivateQi: () -> Unit = {},
+    onSelectSagaTownIndex: (Int) -> Unit = {},
+    onCompleteSagaChapter: (SagaChapter, String?) -> Unit = { _, _ -> },
+    onStartSagaBossBattle: (SagaChapter) -> Unit = {},
+    onStartNewRandomSaga: () -> Unit = {},
+    mountState: MountAndTravelState = MountAndTravelState(),
+    onFastTravelMapNode: (WorldMapNode) -> Unit = {},
+    onSelectOrUnlockMount: (MountSpec) -> Unit = {},
+    onUpgradeMountStat: (String, MountUpgradeKind) -> Unit = { _, _ -> },
+    onBuyOrEquipMountGear: (MountGearItem) -> Unit = {},
+    onCompleteMountRace: (raceId: String, title: String, isCup: Boolean, placement: Int, elapsedMs: Long, gold: Long, ap: Long, mountXp: Long, profXp: Long, bonusGearId: String?) -> Unit = { _, _, _, _, _, _, _, _, _, _ -> },
+    onMarkMountTutorialDone: () -> Unit = {},
+    townDefenseState: TownDefenseState = TownDefenseState(),
+    onUpgradeTownWall: () -> Unit = {},
+    onRepairTownWall: () -> Unit = {},
+    onBuildOrUpgradeTower: (DefenseTowerSlot) -> Unit = {},
+    onSetTowerKind: (DefenseTowerSlot, DefenseTowerKind) -> Unit = { _, _ -> },
+    onSetGuardFormation: (GuardFormation) -> Unit = {},
+    onTrainWithGuards: (paidDrill: Boolean) -> Unit = {},
+    onSparCaptainThorne: () -> Unit = {},
+    onSelectNationalDefenceStance: (NationalDefenceStance) -> Unit = {},
+    onRefreshAiBastionCommand: () -> Unit = {},
+    onDelegateSurgeToNpc: (SurgeIntensityTier) -> Unit = {},
+    onLeadNpcRescueQuest: (String) -> Unit = {},
+    onDispatchNpcRescueWing: (String) -> Unit = {},
+    onStartSurgeOverlordDuel: (SurgeIntensityTier) -> Unit = {},
+    onCompleteSurgeDefense: (tier: SurgeIntensityTier, victory: Boolean, wallHpRemaining: Int, totalKills: Int) -> Unit = { _, _, _, _ -> },
+    onMarkBastionTutorialDone: () -> Unit = {},
+    onPlaySfx: (SoundEffectKind) -> Unit = {},
+    onShiftMusicZone: (AmbientMusicZone) -> Unit = {},
+    onStopCustomVoice: () -> Unit = {}
 ) {
     var selectedSubTab by remember { mutableStateOf(TownSubTab.VILLAGERS) }
+    var showMechanicsTutorial by remember { mutableStateOf(false) }
+    var showStoryDialog by remember { mutableStateOf(false) }
+    var showTrilogyDialog by remember { mutableStateOf(false) }
+    var showFamilyDialog by remember { mutableStateOf(false) }
+    var showSagaDialog by remember { mutableStateOf(false) }
+    var showWorldMapDialog by remember { mutableStateOf(false) }
+    var worldMapInitialTab by remember { mutableStateOf(WorldHubTab.WORLD_MAP) }
+    var activeMountRace by remember { mutableStateOf<MountRaceLaunchConfig?>(null) }
+    var showBastionDialog by remember { mutableStateOf(false) }
+    var bastionInitialTab by remember { mutableStateOf(BastionDefenseTab.OVERVIEW) }
+    var activeSurgeTier by remember { mutableStateOf<SurgeIntensityTier?>(null) }
+    var activeCutscene by remember { mutableStateOf<CinematicCutscene?>(null) }
     var activeVillagerDialog by remember { mutableStateOf<VillagerBlueprint?>(null) }
     var activeMasterShop by remember { mutableStateOf<VillagerBlueprint?>(null) }
     var activeWatchMaster by remember { mutableStateOf<ProfessionType?>(null) }
@@ -201,7 +278,7 @@ fun TownAndProfessionsScreen(
     var directoryExpanded by remember { mutableStateOf(true) }
     var showReadyOnly by remember { mutableStateOf(false) }
 
-    val inMiniGameNow = activeWatchMaster != null || activeMiniGameQuest != null
+    val inMiniGameNow = activeWatchMaster != null || activeMiniGameQuest != null || activeMountRace != null || activeSurgeTier != null
     LaunchedEffect(showGuildHall, showGuildLoading, inMiniGameNow) {
         onActiveOverlayZoneChange(showGuildHall || showGuildLoading, inMiniGameNow)
     }
@@ -260,14 +337,15 @@ fun TownAndProfessionsScreen(
     val townInfo = remember(effectiveTier) {
         GameWorldCatalog.townTiers.firstOrNull { it.tier == effectiveTier } ?: GameWorldCatalog.townTiers.first()
     }
-    val townActions = remember(hero, villagers, activeCreature, dynamicQuests, dynamicEvents, endgameState) {
+    val townActions = remember(hero, villagers, activeCreature, dynamicQuests, dynamicEvents, endgameState, townDefenseState) {
         TownActivityAdvisor.buildTownDirectory(
             hero = hero,
             villagers = villagers,
             activeCreature = activeCreature,
             dynamicQuests = dynamicQuests,
             dynamicEvents = dynamicEvents,
-            endgameState = endgameState
+            endgameState = endgameState,
+            townDefenseState = townDefenseState
         )
     }
 
@@ -306,6 +384,10 @@ fun TownAndProfessionsScreen(
             }
             TownActionKind.QUALITY_QUEST -> {
                 GameWorldCatalog.findBreakthroughQuest(item.targetId)?.let(onStartQualityQuest)
+            }
+            TownActionKind.BASTION_DEFENSE -> {
+                bastionInitialTab = BastionDefenseTab.OVERVIEW
+                showBastionDialog = true
             }
         }
     }
@@ -616,9 +698,10 @@ fun TownAndProfessionsScreen(
         }
 
         item {
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 TownSubTab.entries.forEach { subTab ->
                     FilterChip(
@@ -632,11 +715,177 @@ fun TownAndProfessionsScreen(
                         modifier = Modifier.testTag("town_subtab_${subTab.name.lowercase()}")
                     )
                 }
+                OutlinedButton(
+                    onClick = { showMechanicsTutorial = true },
+                    border = BorderStroke(1.dp, AetherCyan.copy(alpha = 0.75f)),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("open_mechanics_tutorial_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.MenuBook,
+                        contentDescription = "How to Play",
+                        tint = AetherCyan,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    Text("How to Play", color = AetherCyan, style = MaterialTheme.typography.labelMedium)
+                }
+                OutlinedButton(
+                    onClick = { showTrilogyDialog = true },
+                    border = BorderStroke(1.dp, EmeraldSage.copy(alpha = 0.75f)),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("open_ff_trilogy_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = "Materia and Camp",
+                        tint = EmeraldSage,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    Text("Materia & Camp", color = EmeraldSage, style = MaterialTheme.typography.labelMedium)
+                }
+                OutlinedButton(
+                    onClick = { showFamilyDialog = true },
+                    border = BorderStroke(1.dp, EmberCoral.copy(alpha = 0.8f)),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("open_found_family_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Favorite,
+                        contentDescription = "Family Bonds",
+                        tint = EmberCoral,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    Text("Family Bonds", color = EmberCoral, style = MaterialTheme.typography.labelMedium)
+                }
+                OutlinedButton(
+                    onClick = { showSagaDialog = true },
+                    border = BorderStroke(1.dp, activeSaga.theme.accent),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("open_procedural_saga_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = "Random Saga",
+                        tint = activeSaga.theme.accent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    Text("Random Saga", color = activeSaga.theme.accent, style = MaterialTheme.typography.labelMedium)
+                }
+                OutlinedButton(
+                    onClick = {
+                        worldMapInitialTab = WorldHubTab.WORLD_MAP
+                        showWorldMapDialog = true
+                    },
+                    border = BorderStroke(1.dp, AetherCyan.copy(alpha = 0.85f)),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("open_world_map_mounts_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Map,
+                        contentDescription = "World Map and Mounts",
+                        tint = AetherCyan,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    Text("Map & Mounts", color = AetherCyan, style = MaterialTheme.typography.labelMedium)
+                }
+                OutlinedButton(
+                    onClick = {
+                        bastionInitialTab = BastionDefenseTab.OVERVIEW
+                        showBastionDialog = true
+                    },
+                    border = BorderStroke(
+                        1.dp,
+                        if (townDefenseState.surgeActive || townDefenseState.riftPressure >= 75) EmberCoral else GuildGold.copy(alpha = 0.85f)
+                    ),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("open_bastion_defense_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Shield,
+                        contentDescription = "Bastion Defense",
+                        tint = if (townDefenseState.surgeActive || townDefenseState.riftPressure >= 75) EmberCoral else GuildGold,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        text = if (townDefenseState.surgeActive) "Surge Alert!" else "Bastion Defense",
+                        color = if (townDefenseState.surgeActive || townDefenseState.riftPressure >= 75) EmberCoral else GuildGold,
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
             }
         }
 
         when (selectedSubTab) {
             TownSubTab.VILLAGERS -> {
+                item(key = "town_bastion_banner") {
+                    TownBastionBannerCard(
+                        hero = hero,
+                        defenseState = townDefenseState,
+                        onOpenBastion = { tab ->
+                            bastionInitialTab = tab
+                            showBastionDialog = true
+                        },
+                        onLaunchRecommendedSurge = { tier ->
+                            activeSurgeTier = tier
+                        }
+                    )
+                }
+                item(key = "world_map_mount_banner") {
+                    WorldMapMountBannerCard(
+                        mountState = mountState,
+                        onOpenMapTab = {
+                            worldMapInitialTab = WorldHubTab.WORLD_MAP
+                            showWorldMapDialog = true
+                        },
+                        onOpenStablesOrRace = { tab ->
+                            worldMapInitialTab = tab
+                            showWorldMapDialog = true
+                        }
+                    )
+                }
+                item(key = "nomad_story_banner") {
+                    NomadStoryBannerCard(
+                        progress = storyProgress,
+                        onOpenStoryline = { showStoryDialog = true },
+                        onWatchIntroMovie = {
+                            activeCutscene = CinematicCutsceneCatalog.forOpeningPrologue(hero.heroName)
+                        }
+                    )
+                }
+                item(key = "living_town_square_map") {
+                    LivingTownSquareCard(
+                        hero = hero,
+                        dayPhase = dayPhase,
+                        animationsEnabled = animationsEnabled,
+                        onSpeakNpcVoice = { npc, line ->
+                            onSpeakCustomVoice(
+                                "town:${npc.id}",
+                                npc.prebuiltVoiceName,
+                                npc.actingDirection,
+                                line
+                            )
+                        },
+                        onCraftWorldItem = onWorldCraftOrBuy
+                    )
+                }
                 items(GameWorldCatalog.villagers, key = { it.id }) { blueprint ->
                     val memory = villagers.firstOrNull { it.id == blueprint.id }
                     val affinity = memory?.affinity ?: 10L
@@ -747,7 +996,7 @@ fun TownAndProfessionsScreen(
                                     shape = RoundedCornerShape(10.dp)
                                 ) {
                                     Text(
-                                        text = "Remembers: ${memory?.lastChoiceSummary}",
+                                        text = "Remembers: ${memory.lastChoiceSummary}",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = EmeraldSage,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
@@ -1569,6 +1818,233 @@ fun TownAndProfessionsScreen(
             }
             else -> activeMiniGameQuest = null
         }
+    }
+
+    if (showMechanicsTutorial) {
+        GameMechanicsTutorialDialog(
+            onDismiss = { showMechanicsTutorial = false }
+        )
+    }
+
+    if (showStoryDialog) {
+        NomadStoryDialog(
+            hero = hero,
+            progress = storyProgress,
+            onDismiss = { showStoryDialog = false },
+            onSelectTown = onSelectStoryTown,
+            onCompleteChapter = onCompleteStoryChapter,
+            onStartBossBattle = onStartStoryBossBattle,
+            onSpeakVillainLine = { villain, line ->
+                onSpeakCustomVoice(
+                    "villain:${villain.id}",
+                    villain.prebuiltVoiceName,
+                    villain.actingDirection,
+                    line
+                )
+            },
+            onWatchScene = { chapter, villain ->
+                activeCutscene = CinematicCutsceneCatalog.forNomadChapter(chapter, villain)
+            }
+        )
+    }
+
+    if (showTrilogyDialog) {
+        FfTrilogyLoadoutDialog(
+            userId = hero.userId,
+            onDismiss = { showTrilogyDialog = false }
+        )
+    }
+
+    if (showFamilyDialog) {
+        FoundFamilyBondDialog(
+            userId = hero.userId,
+            onDismiss = { showFamilyDialog = false },
+            onSpeakNpcVoice = { npc, line ->
+                onSpeakCustomVoice(
+                    "town:${npc.id}",
+                    npc.prebuiltVoiceName,
+                    npc.actingDirection,
+                    line
+                )
+            },
+            onApplyChoiceReward = onFoundFamilyReward,
+            onWatchHeartScene = { event, leadNpc ->
+                activeCutscene = CinematicCutsceneCatalog.forFamilyEvent(event, leadNpc)
+            }
+        )
+    }
+
+    if (showSagaDialog) {
+        ProceduralSagaDialog(
+            hero = hero,
+            saga = activeSaga,
+            progress = sagaProgress,
+            onDismiss = { showSagaDialog = false },
+            onCultivateQi = onCultivateQi,
+            onSelectTownIndex = onSelectSagaTownIndex,
+            onCompleteChapter = onCompleteSagaChapter,
+            onStartBossBattle = onStartSagaBossBattle,
+            onStartNewRandomSaga = onStartNewRandomSaga,
+            onSpeakVillain = { villain, line ->
+                onSpeakCustomVoice(
+                    "saga:${villain.id}",
+                    villain.baseVoiceActorName,
+                    villain.actingDirection,
+                    line
+                )
+            },
+            onWatchScene = { chapter, villain ->
+                activeCutscene = CinematicCutsceneCatalog.forSagaChapter(activeSaga, chapter, villain)
+            }
+        )
+    }
+
+    if (showWorldMapDialog) {
+        WorldMapAndMountsDialog(
+            hero = hero,
+            mountState = mountState,
+            storyProgress = storyProgress,
+            initialTab = worldMapInitialTab,
+            animationsEnabled = animationsEnabled,
+            lowGraphicsMode = lowGraphicsMode,
+            onDismiss = { showWorldMapDialog = false },
+            onFastTravel = onFastTravelMapNode,
+            onSelectOrUnlockMount = onSelectOrUnlockMount,
+            onUpgradeMountStat = onUpgradeMountStat,
+            onBuyOrEquipGear = onBuyOrEquipMountGear,
+            onLaunchCup = { cup ->
+                activeMountRace = MountRaceLaunchConfig(
+                    raceId = cup.id,
+                    title = cup.name,
+                    subtitle = cup.rankLabel,
+                    isCup = true,
+                    themeHex = cup.trackThemeHex,
+                    distanceMeters = cup.distanceMeters,
+                    hazardDensity = 0.38f,
+                    boostDensity = 0.45f,
+                    rewardGold = cup.rewardGoldFirst,
+                    rewardAp = cup.rewardApFirst,
+                    rewardMountXp = cup.rewardMountXp,
+                    rewardProfXp = cup.rewardProfXp,
+                    bonusGearId = cup.bonusGearUnlockId,
+                    rivals = cup.rivals
+                )
+            },
+            onLaunchEvent = { evt ->
+                activeMountRace = MountRaceLaunchConfig(
+                    raceId = evt.id,
+                    title = evt.name,
+                    subtitle = evt.scheduleTag,
+                    isCup = false,
+                    themeHex = evt.accentHex,
+                    distanceMeters = evt.distanceMeters,
+                    hazardDensity = evt.hazardDensity,
+                    boostDensity = evt.boostPadDensity,
+                    rewardGold = evt.rewardGold,
+                    rewardAp = 30L,
+                    rewardMountXp = evt.rewardMountXp,
+                    rewardProfXp = evt.rewardProfXp,
+                    bonusGearId = null,
+                    rivals = evt.rivals
+                )
+            },
+            onMarkTutorialDone = onMarkMountTutorialDone
+        )
+    }
+
+    activeMountRace?.let { raceConfig ->
+        MountRaceMiniGameDialog(
+            config = raceConfig,
+            mountStats = mountState.activeMountStats(),
+            animationsEnabled = animationsEnabled,
+            lowGraphicsMode = lowGraphicsMode,
+            onDismiss = { activeMountRace = null },
+            onRaceFinished = { placement, elapsedMs ->
+                onPlaySfx(SoundEffectKind.REWARD)
+                onCompleteMountRace(
+                    raceConfig.raceId,
+                    raceConfig.title,
+                    raceConfig.isCup,
+                    placement,
+                    elapsedMs,
+                    raceConfig.rewardGold,
+                    raceConfig.rewardAp,
+                    raceConfig.rewardMountXp,
+                    raceConfig.rewardProfXp,
+                    raceConfig.bonusGearId
+                )
+            }
+        )
+    }
+
+    if (showBastionDialog) {
+        TownBastionDefenseDialog(
+            hero = hero,
+            defenseState = townDefenseState,
+            aiBusy = aiBusy,
+            initialTab = bastionInitialTab,
+            onDismiss = { showBastionDialog = false },
+            onUpgradeWall = onUpgradeTownWall,
+            onRepairWall = onRepairTownWall,
+            onUpgradeTower = onBuildOrUpgradeTower,
+            onChangeTowerKind = onSetTowerKind,
+            onSelectFormation = onSetGuardFormation,
+            onTrainGuards = onTrainWithGuards,
+            onSparCaptainThorne = {
+                showBastionDialog = false
+                onSparCaptainThorne()
+            },
+            onSelectNationalDefenceStance = onSelectNationalDefenceStance,
+            onRefreshAiCommand = onRefreshAiBastionCommand,
+            onDelegateSurgeToNpc = onDelegateSurgeToNpc,
+            onLeadRescueQuest = { qid ->
+                showBastionDialog = false
+                onLeadNpcRescueQuest(qid)
+            },
+            onDispatchNpcRescue = onDispatchNpcRescueWing,
+            onStartWaveDefense = { tier ->
+                showBastionDialog = false
+                activeSurgeTier = tier
+            },
+            onStartOverlordDuel = { tier ->
+                showBastionDialog = false
+                onStartSurgeOverlordDuel(tier)
+            },
+            onMarkTutorialDone = onMarkBastionTutorialDone
+        )
+    }
+
+    activeSurgeTier?.let { surgeTier ->
+        TownSurgeDefenseBattleDialog(
+            hero = hero,
+            defenseState = townDefenseState,
+            surgeTier = surgeTier,
+            animationsEnabled = animationsEnabled,
+            lowGraphicsMode = lowGraphicsMode,
+            onSelectFormation = onSetGuardFormation,
+            onPlaySfx = onPlaySfx,
+            onCompleteSurge = { victory, wallHpRemaining, totalKills ->
+                activeSurgeTier = null
+                onCompleteSurgeDefense(surgeTier, victory, wallHpRemaining, totalKills)
+            },
+            onDismiss = { activeSurgeTier = null }
+        )
+    }
+
+    activeCutscene?.let { cutscene ->
+        CinematicCutscenePlayer(
+            cutscene = cutscene,
+            animationsEnabled = animationsEnabled,
+            lowGraphicsMode = lowGraphicsMode,
+            onPlaySfx = onPlaySfx,
+            onShiftMusicZone = onShiftMusicZone,
+            onSpeakVoiceCue = onSpeakCustomVoice,
+            onStopVoice = onStopCustomVoice,
+            onDismiss = {
+                activeCutscene = null
+                onShiftMusicZone(AmbientMusicZone.TOWN)
+            }
+        )
     }
 }
 

@@ -160,6 +160,132 @@ object BattleLootCatalog {
             defBonus = 8,
             powerMultiplierBonus = 0.20f,
             healsPercentOnCast = 0.16f
+        ),
+        DroppedClassSkill(
+            id = "drop_skill_sa_shadowstep",
+            heroClass = HeroClass.SHADOW_ASSASSIN,
+            title = "Shadowstep Sever",
+            description = "Phantom ambush slash (+8 ATK, +6 SPD, +0.27x Skill Power).",
+            atkBonus = 8,
+            spdBonus = 6,
+            powerMultiplierBonus = 0.27f
+        ),
+        DroppedClassSkill(
+            id = "drop_skill_bz_frenzy",
+            heroClass = HeroClass.BERSERKER,
+            title = "Riftblood Roar",
+            description = "Frenzied greataxe cleave (+10 ATK, +32 HP, +0.28x Skill Power, heals 10% HP).",
+            hpBonus = 32,
+            atkBonus = 10,
+            powerMultiplierBonus = 0.28f,
+            healsPercentOnCast = 0.10f
+        ),
+        DroppedClassSkill(
+            id = "drop_skill_dg_skydive",
+            heroClass = HeroClass.DRAGOON,
+            title = "Wyrmcrest Plunge",
+            description = "High-altitude lance strike (+8 ATK, +4 SPD, +0.26x Skill Power).",
+            atkBonus = 8,
+            spdBonus = 4,
+            powerMultiplierBonus = 0.26f
+        ),
+        DroppedClassSkill(
+            id = "drop_skill_sg_quickdraw",
+            heroClass = HeroClass.SPELLGUNNER,
+            title = "Arcane Quickdraw",
+            description = "Split-second spell-cylinder barrage (+6 ATK, +6 MAG, +5 SPD, +0.26x Skill Power).",
+            atkBonus = 6,
+            magBonus = 6,
+            spdBonus = 5,
+            powerMultiplierBonus = 0.26f
+        ),
+        DroppedClassSkill(
+            id = "drop_skill_ar_stararrow",
+            heroClass = HeroClass.STARFALL_ARCHER,
+            title = "Meteor Piercer",
+            description = "Armor-splitting star arrow (+9 ATK, +4 SPD, +0.27x Skill Power).",
+            atkBonus = 9,
+            spdBonus = 4,
+            powerMultiplierBonus = 0.27f
+        ),
+        DroppedClassSkill(
+            id = "drop_skill_ap_dawnvow",
+            heroClass = HeroClass.AEGIS_PALADIN,
+            title = "Consecrated Bastion",
+            description = "Sacred shield vow (+9 DEF, +34 HP, heals 22% HP on skill cast).",
+            hpBonus = 34,
+            defBonus = 9,
+            powerMultiplierBonus = 0.21f,
+            healsPercentOnCast = 0.22f
+        ),
+        DroppedClassSkill(
+            id = "drop_skill_ib_juggernaut",
+            heroClass = HeroClass.IRON_BASTION,
+            title = "Colossus Shockwave",
+            description = "Unbreakable tower-shield slam (+11 DEF, +40 HP, heals 14% HP on cast).",
+            hpBonus = 40,
+            defBonus = 11,
+            powerMultiplierBonus = 0.24f,
+            healsPercentOnCast = 0.14f
+        ),
+        DroppedClassSkill(
+            id = "drop_skill_py_solar",
+            heroClass = HeroClass.PYROMANCER,
+            title = "Solar Corona",
+            description = "Superheated twin-sun flare (+10 MAG, +3 SPD, +0.30x Skill Power).",
+            magBonus = 10,
+            spdBonus = 3,
+            powerMultiplierBonus = 0.30f
+        ),
+        DroppedClassSkill(
+            id = "drop_skill_fw_rime",
+            heroClass = HeroClass.FROSTWEAVER,
+            title = "Rime Mirror",
+            description = "Glacial lotus ward (+8 MAG, +5 DEF, heals 18% HP on skill cast).",
+            magBonus = 8,
+            defBonus = 5,
+            powerMultiplierBonus = 0.22f,
+            healsPercentOnCast = 0.18f
+        ),
+        DroppedClassSkill(
+            id = "drop_skill_sb_runewaltz",
+            heroClass = HeroClass.SPELLBLADE,
+            title = "Prismatic Riposte",
+            description = "Spell-infused scimitar combo (+6 ATK, +7 MAG, +3 SPD, +0.26x Skill Power).",
+            atkBonus = 6,
+            magBonus = 7,
+            spdBonus = 3,
+            powerMultiplierBonus = 0.26f
+        ),
+        DroppedClassSkill(
+            id = "drop_skill_sr_siphon",
+            heroClass = HeroClass.SOUL_REAVER,
+            title = "Soul Siphon Bloom",
+            description = "Rift-scythe life drain (+7 ATK, +5 MAG, heals 22% HP on skill cast).",
+            atkBonus = 7,
+            magBonus = 5,
+            powerMultiplierBonus = 0.23f,
+            healsPercentOnCast = 0.22f
+        ),
+        DroppedClassSkill(
+            id = "drop_skill_bc_resonance",
+            heroClass = HeroClass.BEAST_CALLER,
+            title = "Esper Chorus",
+            description = "Amplified beast resonance (+7 MAG, +26 HP, heals 18% HP & boosts Esper synergy).",
+            hpBonus = 26,
+            magBonus = 7,
+            powerMultiplierBonus = 0.24f,
+            healsPercentOnCast = 0.18f
+        ),
+        DroppedClassSkill(
+            id = "drop_skill_al_elixir",
+            heroClass = HeroClass.ALCHEMIST_TACTICIAN,
+            title = "Magnum Tonic",
+            description = "Volatile healing elixir blast (+7 MAG, +4 SPD, heals 26% HP on skill cast).",
+            magBonus = 7,
+            spdBonus = 4,
+            powerMultiplierBonus = 0.20f,
+            healsPercentOnCast = 0.26f
         )
     )
 

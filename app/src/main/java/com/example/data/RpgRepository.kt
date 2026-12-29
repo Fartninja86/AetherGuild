@@ -6,6 +6,7 @@ import com.example.model.AdventureLogEntry
 import com.example.model.AetherCreature
 import com.example.model.HeroClass
 import com.example.model.HeroProfile
+import com.example.model.HeroProfileTokenGuard
 import com.example.model.LogCategory
 import com.example.model.TownDayPhase
 import com.example.model.VillagerMemory
@@ -189,7 +190,7 @@ class RpgRepository(
                 "abilitySpheres" to 1L,
                 "keySpheres" to 1L,
                 "activeNodeId" to heroClass.startNodeId,
-                "unlockedNodeIds" to (listOf(heroClass.startNodeId) + initialUnlockedTokens).distinct().take(160),
+                "unlockedNodeIds" to HeroProfileTokenGuard.mergeTokens(listOf(heroClass.startNodeId), initialUnlockedTokens),
                 "townTier" to 1L,
                 "townDayPhase" to TownDayPhase.MORNING.name,
                 "dungeonsCleared" to 0L,

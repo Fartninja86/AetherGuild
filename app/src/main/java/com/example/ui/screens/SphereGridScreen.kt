@@ -8,11 +8,13 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -142,133 +144,23 @@ fun SphereGridScreen(
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
     var isGridExpanded by remember { mutableStateOf(false) }
 
-    Column(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
-        // Sphere Resources & Synthesis Bar (Spheres unlock abilities/tiers; movement is FREE)
-        if (!isGridExpanded) {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
-                border = BorderStroke(1.dp, ObsidianOutline)
-            ) {
-                Column(
-                    modifier = Modifier.padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+        val isLandscape = maxWidth > maxHeight && maxWidth >= 680.dp
+
+        val resourceBarBlock: @Composable () -> Unit = {
+            if (!isGridExpanded) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
+                    border = BorderStroke(1.dp, ObsidianOutline)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Sphere Grid • Free Travel • ${hero.sphereLevels} S.Lv • ${hero.ap} AP",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = GuildGold
-                            )
-                            Text(
-                                text = "HP ${stats.maxHp} • ATK ${stats.atk} • MAG ${stats.mag} • DEF ${stats.def} • Skill x${String.format("%.2f", stats.skillPowerMultiplier)}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = AetherCyan
-                            )
-                        }
-                        OutlinedButton(
-                            onClick = onConvertAp,
-                            enabled = hero.ap >= 30L,
-                            modifier = Modifier.heightIn(min = 48.dp).testTag("convert_ap_button")
-                        ) {
-                            Text("30 AP -> S.Lv", style = MaterialTheme.typography.labelSmall)
-                        }
-                    }
-
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        SphereDistillChip(
-                            label = if (hero.sphereLevels >= 1L) "Power ${hero.powerSpheres} (+1)" else "Power ${hero.powerSpheres}",
-                            color = EmberCoral,
-                            enabled = hero.sphereLevels >= 1L,
-                            testTag = "distill_power_sphere",
-                            onClick = { onSynthesizeSphere("powerSpheres") }
-                        )
-                        SphereDistillChip(
-                            label = if (hero.sphereLevels >= 1L) "Mana ${hero.manaSpheres} (+1)" else "Mana ${hero.manaSpheres}",
-                            color = AetherCyan,
-                            enabled = hero.sphereLevels >= 1L,
-                            testTag = "distill_mana_sphere",
-                            onClick = { onSynthesizeSphere("manaSpheres") }
-                        )
-                        SphereDistillChip(
-                            label = if (hero.sphereLevels >= 1L) "Ability ${hero.abilitySpheres} (+1)" else "Ability ${hero.abilitySpheres}",
-                            color = EmeraldSage,
-                            enabled = hero.sphereLevels >= 1L,
-                            testTag = "distill_ability_sphere",
-                            onClick = { onSynthesizeSphere("abilitySpheres") }
-                        )
-                        SphereDistillChip(
-                            label = if (hero.sphereLevels >= 2L) "Key ${hero.keySpheres} (+1)" else "Key ${hero.keySpheres}",
-                            color = GuildGold,
-                            enabled = hero.sphereLevels >= 2L,
-                            testTag = "distill_key_sphere",
-                            onClick = { onSynthesizeSphere("keySpheres") }
-                        )
-                    }
-
-                    HorizontalDivider(color = ObsidianOutline.copy(alpha = 0.55f))
-
-                    if (ascensionClass != null) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            FilterChip(
-                                selected = viewingEvolvedTree,
-                                onClick = {
-                                    viewingEvolvedTree = true
-                                    panOffset = Offset.Zero
-                                    val targetOrigin = SphereGridCatalog.findNode(ascensionClass.originNodeId)
-                                    if (targetOrigin != null) {
-                                        inspectedNode = targetOrigin
-                                        showSkillDetails = true
-                                        if (!hero.activeNodeId.startsWith("asc_")) {
-                                            onMoveToNode(targetOrigin)
-                                        }
-                                    }
-                                },
-                                label = { Text("Evolved: ${ascensionClass.displayName}", maxLines = 1) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = AmethystArcane,
-                                    selectedLabelColor = ObsidianBg
-                                ),
-                                modifier = Modifier.testTag("toggle_evolved_tree_chip")
-                            )
-                            FilterChip(
-                                selected = !viewingEvolvedTree,
-                                onClick = {
-                                    viewingEvolvedTree = false
-                                    panOffset = Offset.Zero
-                                    val origin = SphereGridCatalog.findNode(hero.heroClassEnum().startNodeId)
-                                        ?: SphereGridCatalog.nodes.first()
-                                    inspectedNode = origin
-                                    showSkillDetails = true
-                                    if (hero.activeNodeId.startsWith("asc_")) {
-                                        onMoveToNode(origin)
-                                    }
-                                },
-                                label = { Text("Origin Grid", maxLines = 1) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = GuildGold,
-                                    selectedLabelColor = ObsidianBg
-                                ),
-                                modifier = Modifier.testTag("toggle_origin_tree_chip")
-                            )
-                        }
-                    } else {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -276,55 +168,164 @@ fun SphereGridScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = if (treeStatus.canAscend) {
-                                        "Lv.99+ & Origin Tree Complete — Ready to Ascend!"
-                                    } else {
-                                        "Ascension Milestone: Lv.${hero.level}/99+ • Nodes ${treeStatus.unlockedNodes}/${treeStatus.totalNodes} • Evo ${treeStatus.unlockedUpgrades}/${treeStatus.totalUpgrades}"
-                                    },
+                                    text = "Sphere Grid • Free Travel • ${hero.sphereLevels} S.Lv • ${hero.ap} AP",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = GuildGold
+                                )
+                                Text(
+                                    text = "HP ${stats.maxHp} • ATK ${stats.atk} • MAG ${stats.mag} • DEF ${stats.def} • Skill x${String.format("%.2f", stats.skillPowerMultiplier)}",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = if (treeStatus.canAscend) EmeraldSage else AmethystArcane
+                                    color = AetherCyan
                                 )
                             }
-                            if (treeStatus.canAscend) {
-                                Button(
-                                    onClick = { showAscensionDialog = true },
-                                    colors = ButtonDefaults.buttonColors(containerColor = AmethystArcane, contentColor = ObsidianBg),
-                                    modifier = Modifier.heightIn(min = 48.dp).testTag("open_ascension_dialog_button")
-                                ) {
-                                    Text("Ascend!", style = MaterialTheme.typography.labelMedium)
+                            OutlinedButton(
+                                onClick = onConvertAp,
+                                enabled = hero.ap >= 30L,
+                                modifier = Modifier.heightIn(min = 48.dp).testTag("convert_ap_button")
+                            ) {
+                                Text("30 AP -> S.Lv", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            SphereDistillChip(
+                                label = if (hero.sphereLevels >= 1L) "Power ${hero.powerSpheres} (+1)" else "Power ${hero.powerSpheres}",
+                                color = EmberCoral,
+                                enabled = hero.sphereLevels >= 1L,
+                                testTag = "distill_power_sphere",
+                                onClick = { onSynthesizeSphere("powerSpheres") }
+                            )
+                            SphereDistillChip(
+                                label = if (hero.sphereLevels >= 1L) "Mana ${hero.manaSpheres} (+1)" else "Mana ${hero.manaSpheres}",
+                                color = AetherCyan,
+                                enabled = hero.sphereLevels >= 1L,
+                                testTag = "distill_mana_sphere",
+                                onClick = { onSynthesizeSphere("manaSpheres") }
+                            )
+                            SphereDistillChip(
+                                label = if (hero.sphereLevels >= 1L) "Ability ${hero.abilitySpheres} (+1)" else "Ability ${hero.abilitySpheres}",
+                                color = EmeraldSage,
+                                enabled = hero.sphereLevels >= 1L,
+                                testTag = "distill_ability_sphere",
+                                onClick = { onSynthesizeSphere("abilitySpheres") }
+                            )
+                            SphereDistillChip(
+                                label = if (hero.sphereLevels >= 2L) "Key ${hero.keySpheres} (+1)" else "Key ${hero.keySpheres}",
+                                color = GuildGold,
+                                enabled = hero.sphereLevels >= 2L,
+                                testTag = "distill_key_sphere",
+                                onClick = { onSynthesizeSphere("keySpheres") }
+                            )
+                        }
+
+                        HorizontalDivider(color = ObsidianOutline.copy(alpha = 0.55f))
+
+                        if (ascensionClass != null) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                FilterChip(
+                                    selected = viewingEvolvedTree,
+                                    onClick = {
+                                        viewingEvolvedTree = true
+                                        panOffset = Offset.Zero
+                                        val targetOrigin = SphereGridCatalog.findNode(ascensionClass.originNodeId)
+                                        if (targetOrigin != null) {
+                                            inspectedNode = targetOrigin
+                                            showSkillDetails = true
+                                            if (!hero.activeNodeId.startsWith("asc_")) {
+                                                onMoveToNode(targetOrigin)
+                                            }
+                                        }
+                                    },
+                                    label = { Text("Evolved: ${ascensionClass.displayName}", maxLines = 1) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = AmethystArcane,
+                                        selectedLabelColor = ObsidianBg
+                                    ),
+                                    modifier = Modifier.testTag("toggle_evolved_tree_chip")
+                                )
+                                FilterChip(
+                                    selected = !viewingEvolvedTree,
+                                    onClick = {
+                                        viewingEvolvedTree = false
+                                        panOffset = Offset.Zero
+                                        val origin = SphereGridCatalog.findNode(hero.heroClassEnum().startNodeId)
+                                            ?: SphereGridCatalog.nodes.first()
+                                        inspectedNode = origin
+                                        showSkillDetails = true
+                                        if (hero.activeNodeId.startsWith("asc_")) {
+                                            onMoveToNode(origin)
+                                        }
+                                    },
+                                    label = { Text("Origin Grid", maxLines = 1) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = GuildGold,
+                                        selectedLabelColor = ObsidianBg
+                                    ),
+                                    modifier = Modifier.testTag("toggle_origin_tree_chip")
+                                )
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (treeStatus.canAscend) {
+                                            "Lv.99+ & Origin Tree Complete — Ready to Ascend!"
+                                        } else {
+                                            "Ascension Milestone: Lv.${hero.level}/99+ • Nodes ${treeStatus.unlockedNodes}/${treeStatus.totalNodes} • Evo ${treeStatus.unlockedUpgrades}/${treeStatus.totalUpgrades}"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (treeStatus.canAscend) EmeraldSage else AmethystArcane
+                                    )
                                 }
-                            } else {
-                                OutlinedButton(
-                                    onClick = { showAscensionDialog = true },
-                                    modifier = Modifier.heightIn(min = 48.dp).testTag("open_ascension_dialog_button")
-                                ) {
-                                    Text("Lv.99+ Paths", style = MaterialTheme.typography.labelSmall)
+                                if (treeStatus.canAscend) {
+                                    Button(
+                                        onClick = { showAscensionDialog = true },
+                                        colors = ButtonDefaults.buttonColors(containerColor = AmethystArcane, contentColor = ObsidianBg),
+                                        modifier = Modifier.heightIn(min = 48.dp).testTag("open_ascension_dialog_button")
+                                    ) {
+                                        Text("Ascend!", style = MaterialTheme.typography.labelMedium)
+                                    }
+                                } else {
+                                    OutlinedButton(
+                                        onClick = { showAscensionDialog = true },
+                                        modifier = Modifier.heightIn(min = 48.dp).testTag("open_ascension_dialog_button")
+                                    ) {
+                                        Text("Lv.99+ Paths", style = MaterialTheme.typography.labelSmall)
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
+
+            if (!isGridExpanded) {
+                DismissibleHintBanner(
+                    hintId = GameHintIds.GRID_NAV,
+                    text = "Tap any neighbor or awakened node to move for free, or tap any distant node to preview its skill.",
+                    visible = showGridHint,
+                    animationsEnabled = animationsEnabled,
+                    accentColor = EmeraldSage,
+                    onDismiss = { onDismissGridHint() }
+                )
+            }
         }
 
-        if (!isGridExpanded) {
-            DismissibleHintBanner(
-                hintId = GameHintIds.GRID_NAV,
-                text = "Tap any neighbor or awakened node to move for free, or tap any distant node to preview its skill.",
-                visible = showGridHint,
-                animationsEnabled = animationsEnabled,
-                accentColor = EmeraldSage,
-                onDismiss = { onDismissGridHint() }
-            )
-        }
-
-        // Larger Interactive Sphere Grid Canvas + Celestial Astrolabe Image
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .heightIn(min = if (isGridExpanded) 300.dp else 230.dp)
-                .clip(RoundedCornerShape(22.dp))
+        val gridCanvasBlock: @Composable (Modifier) -> Unit = { canvasMod ->
+            Box(
+                modifier = canvasMod
+                    .clip(RoundedCornerShape(22.dp))
                 .background(ObsidianBg)
                 .onSizeChanged { canvasSize = it }
                 .pointerInput(Unit) {
@@ -543,22 +544,20 @@ fun SphereGridScreen(
             }
 
         }
+        }
 
-        // Always-viewable Selected Node & Skill Inspector (never hidden by expanded canvas!)
-        val inspectedUnlocked = hero.unlockedNodeIds.contains(inspectedNode.id)
-        val cursorOnInspected = hero.activeNodeId == inspectedNode.id
-        val canTravelToInspected = activeNode.neighbors.contains(inspectedNode.id) || inspectedUnlocked
-        val missingNodeReqs = SphereGridCatalog.missingRequirementsForNode(hero, inspectedNode)
-        val nodeUpgrades = SphereGridCatalog.upgradesForNode(inspectedNode.id)
+        val inspectorBlock: @Composable (Modifier) -> Unit = { cardMod ->
+            val inspectedUnlocked = hero.unlockedNodeIds.contains(inspectedNode.id)
+            val cursorOnInspected = hero.activeNodeId == inspectedNode.id
+            val canTravelToInspected = activeNode.neighbors.contains(inspectedNode.id) || inspectedUnlocked
+            val missingNodeReqs = SphereGridCatalog.missingRequirementsForNode(hero, inspectedNode)
+            val nodeUpgrades = SphereGridCatalog.upgradesForNode(inspectedNode.id)
 
-        Card(
-            colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
-            border = BorderStroke(1.dp, if (cursorOnInspected) GuildGold else AetherCyan.copy(alpha = 0.7f)),
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(if (showSkillDetails) Modifier.heightIn(max = 310.dp) else Modifier)
-                .testTag("sphere_node_inspector_card")
-        ) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
+                border = BorderStroke(1.dp, if (cursorOnInspected) GuildGold else AetherCyan.copy(alpha = 0.7f)),
+                modifier = cardMod.testTag("sphere_node_inspector_card")
+            ) {
             if (!showSkillDetails) {
                 Row(
                     modifier = Modifier
@@ -827,6 +826,52 @@ fun SphereGridScreen(
                     }
                 }
             }
+            }
+        }
+
+        if (isLandscape && !isGridExpanded) {
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                gridCanvasBlock(
+                    Modifier
+                        .weight(1.1f)
+                        .fillMaxHeight()
+                        .heightIn(min = 240.dp)
+                )
+                Column(
+                    modifier = Modifier
+                        .weight(0.95f)
+                        .fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    resourceBarBlock()
+                    inspectorBlock(
+                        Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                    )
+                }
+            }
+        } else {
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                resourceBarBlock()
+                gridCanvasBlock(
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .heightIn(min = if (isGridExpanded) 300.dp else 230.dp)
+                )
+                inspectorBlock(
+                    Modifier
+                        .fillMaxWidth()
+                        .then(if (showSkillDetails) Modifier.heightIn(max = 310.dp) else Modifier)
+                )
+            }
         }
     }
 
@@ -924,7 +969,7 @@ private fun ClassAscensionDialog(
                 }
 
                 AscensionClass.entries.forEach { asc ->
-                    val isRecommended = asc.recommendedFrom == baseClass
+                    val isRecommended = asc.isRecommendedFor(baseClass)
                     Surface(
                         color = ObsidianBg,
                         shape = RoundedCornerShape(14.dp),
