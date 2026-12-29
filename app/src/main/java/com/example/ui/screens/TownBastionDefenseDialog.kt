@@ -79,7 +79,7 @@ enum class BastionDefenseTab(val label: String) {
     OVERVIEW("Overview & Surge"),
     WALLS_TOWERS("Walls & Towers"),
     GUARDS("Train Guards"),
-    COMMAND_RESCUE("Command & Rescues")
+    COMMAND_RESCUE("National Defence")
 }
 
 @Composable
@@ -146,7 +146,7 @@ fun TownBastionBannerCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = "${defenseState.nationalDefenceStance.badgeTitle} • In Charge: ${defenseState.assignedCommander.fullName} • ${defenseState.openRescueCount()} Rescue(s)",
+                            text = "${defenseState.nationalDefenceStance.badgeTitle} • In Charge: ${defenseState.assignedCommander.fullName}",
                             style = MaterialTheme.typography.labelSmall,
                             color = AetherCyan
                         )

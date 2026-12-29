@@ -837,8 +837,12 @@ object GameWorldCatalog {
         )
     )
 
+    private val speciesMap: Map<String, CreatureSpecies> by lazy(LazyThreadSafetyMode.NONE) {
+        creatureSpecies.associateBy { it.id }
+    }
+
     fun speciesById(id: String): CreatureSpecies =
-        creatureSpecies.firstOrNull { it.id == id } ?: creatureSpecies.first()
+        speciesMap[id] ?: creatureSpecies.first()
 
     val arenaRivals: List<ArenaRivalTemplate> = listOf(
         ArenaRivalTemplate(

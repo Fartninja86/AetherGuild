@@ -46,6 +46,18 @@ data class MountAndTravelState(
     fun isNodeUnlocked(node: WorldMapNode, storyProgress: NomadStoryProgress): Boolean =
         node.unlockedByDefault ||
             (node.linkedStoryTown != null && storyProgress.unlockedTownIds.contains(node.linkedStoryTown))
+
+    fun hasVisited(nodeId: String): Boolean = visitedNodeIds.contains(nodeId)
+
+    fun canFastTravelTo(
+        node: WorldMapNode,
+        storyProgress: NomadStoryProgress,
+        heroGold: Long
+    ): Boolean =
+        isNodeUnlocked(node, storyProgress) &&
+            hasVisited(node.id) &&
+            currentMapNodeId != node.id &&
+            heroGold >= node.fastTravelCostGold
 }
 
 class MountAndTravelStore(context: Context, userId: String) {
@@ -171,6 +183,16 @@ class MountAndTravelStore(context: Context, userId: String) {
             mountXpMap = cur.mountXpMap + (mid to nextXp),
             profXpMap = cur.profXpMap + (mid to nextProf),
             usesCountMap = cur.usesCountMap + (mid to nextUses)
+        )
+        save(next)
+        return next
+    }
+
+    fun markVisited(node: WorldMapNode): MountAndTravelState {
+        val cur = _state.value
+        val next = cur.copy(
+            currentMapNodeId = node.id,
+            visitedNodeIds = cur.visitedNodeIds + node.id
         )
         save(next)
         return next

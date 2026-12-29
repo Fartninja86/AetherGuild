@@ -100,7 +100,10 @@ fun WorldMapFastTravelTab(
         MountAndWorldMapCatalog.nodeById(selectedNodeId)
     }
     val selectedUnlocked = mountState.isNodeUnlocked(selectedNode, storyProgress)
+    val selectedVisited = mountState.hasVisited(selectedNode.id)
     val isCurrentStation = mountState.currentMapNodeId == selectedNode.id
+    val canAfford = hero.gold >= selectedNode.fastTravelCostGold
+    val canFastTravel = selectedUnlocked && selectedVisited && !isCurrentStation && canAfford
     val activeStats = mountState.activeMountStats()
 
     val pulse = if (animationsEnabled && !lowGraphicsMode) {
@@ -161,13 +164,18 @@ fun WorldMapFastTravelTab(
                 MountAndWorldMapCatalog.mapNodes.forEach { node ->
                     val center = Offset(node.xFraction * size.width, node.yFraction * size.height)
                     val unlocked = mountState.isNodeUnlocked(node, storyProgress)
+                    val visited = mountState.hasVisited(node.id)
                     val isHere = node.id == mountState.currentMapNodeId
                     val isSel = node.id == selectedNode.id
-                    val accent = if (unlocked) Color(node.accentHex) else Color.Gray
+                    val accent = when {
+                        !unlocked -> Color.Gray
+                        visited -> Color(node.accentHex)
+                        else -> Color(node.accentHex).copy(alpha = 0.45f)
+                    }
 
                     if (isHere || isSel) {
                         drawCircle(
-                            color = (if (isHere) EmeraldSage else GuildGold).copy(alpha = 0.28f),
+                            color = (if (isHere) EmeraldSage else if (visited) GuildGold else Color.Gray).copy(alpha = 0.28f),
                             radius = 19f * pulse,
                             center = center
                         )
@@ -177,6 +185,14 @@ fun WorldMapFastTravelTab(
                         radius = if (isHere || isSel) 11f else 8.5f,
                         center = center
                     )
+                    if (unlocked && !visited) {
+                        drawCircle(
+                            color = Color.LightGray.copy(alpha = 0.65f),
+                            radius = 12f,
+                            center = center,
+                            style = Stroke(width = 1.5f, pathEffect = dashEffect)
+                        )
+                    }
                     drawCircle(
                         color = ObsidianBg,
                         radius = 4f,
@@ -201,6 +217,7 @@ fun WorldMapFastTravelTab(
         ) {
             MountAndWorldMapCatalog.mapNodes.forEach { node ->
                 val unlocked = mountState.isNodeUnlocked(node, storyProgress)
+                val visited = mountState.hasVisited(node.id)
                 val isHere = mountState.currentMapNodeId == node.id
                 val selected = selectedNodeId == node.id
                 FilterChip(
@@ -211,7 +228,8 @@ fun WorldMapFastTravelTab(
                             text = when {
                                 !unlocked -> "Uncharted ???"
                                 isHere -> "${node.shortName} (Here)"
-                                else -> node.shortName
+                                !visited -> "${node.shortName} (Unvisited)"
+                                else -> "${node.shortName} • ${node.fastTravelCostGold}G"
                             },
                             style = MaterialTheme.typography.labelSmall
                         )
@@ -219,7 +237,7 @@ fun WorldMapFastTravelTab(
                     leadingIcon = {
                         Icon(
                             imageVector = when {
-                                !unlocked -> Icons.Rounded.Lock
+                                !unlocked || !visited -> Icons.Rounded.Lock
                                 isHere -> Icons.Rounded.CheckCircle
                                 else -> Icons.Rounded.Explore
                             },
@@ -262,20 +280,27 @@ fun WorldMapFastTravelTab(
                         style = MaterialTheme.typography.labelSmall,
                         color = AetherCyan
                     )
-                    val travelGold = selectedNode.travelGoldReward + activeStats.profRank.travelGoldBonus
-                    Text(
-                        text = "Fast Travel Yield: +${travelGold}G • +${selectedNode.travelMountXp} Mount XP • +${selectedNode.travelProfXp} Rider Proficiency",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = EmeraldSage
-                    )
+                    if (selectedVisited) {
+                        Text(
+                            text = "Fast Travel Fee: ${selectedNode.fastTravelCostGold}G (You have ${hero.gold}G) • +${selectedNode.travelMountXp} Mount XP • +${selectedNode.travelProfXp} Rider Proficiency",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (canAfford || isCurrentStation) EmeraldSage else Color(0xFFFF8A65)
+                        )
+                    } else {
+                        Text(
+                            text = "Never Visited — Explore & visit ${selectedNode.shortName} on foot via the open-world road gate to unlock Fast Travel (${selectedNode.fastTravelCostGold}G).",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFFFFB74D)
+                        )
+                    }
                 }
 
                 Button(
                     onClick = { onFastTravel(selectedNode) },
-                    enabled = selectedUnlocked && !isCurrentStation,
+                    enabled = canFastTravel,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = if (selectedUnlocked && !isCurrentStation) GuildGold else ObsidianSurface,
-                        contentColor = if (selectedUnlocked && !isCurrentStation) ObsidianBg else Color.Gray
+                        containerColor = if (canFastTravel) GuildGold else ObsidianSurface,
+                        contentColor = if (canFastTravel) ObsidianBg else Color.Gray
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -283,7 +308,7 @@ fun WorldMapFastTravelTab(
                         .testTag("fast_travel_confirm_button")
                 ) {
                     Icon(
-                        imageVector = if (selectedUnlocked) Icons.Rounded.Bolt else Icons.Rounded.Lock,
+                        imageVector = if (canFastTravel) Icons.Rounded.Bolt else Icons.Rounded.Lock,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
@@ -292,7 +317,9 @@ fun WorldMapFastTravelTab(
                         text = when {
                             !selectedUnlocked -> "Uncharted Region (Progress Journey to Discover)"
                             isCurrentStation -> "Currently Stationed in ${selectedNode.shortName}"
-                            else -> "Fast Travel to ${selectedNode.shortName} (${hero.gold}G)"
+                            !selectedVisited -> "Never Visited — Cannot Fast Travel"
+                            !canAfford -> "Need ${selectedNode.fastTravelCostGold}G (Have ${hero.gold}G)"
+                            else -> "Fast Travel to ${selectedNode.shortName} (-${selectedNode.fastTravelCostGold}G)"
                         },
                         fontWeight = FontWeight.Bold
                     )

@@ -85,8 +85,11 @@ fun HeroPortraitAvatar(
 ) {
     val context = LocalContext.current
     val rev by CharacterAppearanceBus.revision.collectAsState()
-    val custom = remember(hero.userId, rev) {
-        CharacterAppearanceStore(context, hero.userId).load()
+    val store = remember(context, hero.userId) {
+        CharacterAppearanceStore(context, hero.userId)
+    }
+    val custom = remember(store, rev) {
+        store.load()
     }
     val dna = remember(
         hero.userId,
@@ -121,7 +124,7 @@ fun HeroPortraitAvatarFromDna(
         PortraitFrameStyle.ROYAL_DIAMOND -> RoundedCornerShape(24.dp)
     }
 
-    val colorFilter = remember(dna.seedCode, dna.hueShiftDegrees, dna.brightnessShift, dna.contrastFactor, lowGraphicsMode) {
+    val colorFilter = remember(dna.seedCode, dna.gender, dna.hueShiftDegrees, dna.brightnessShift, dna.contrastFactor, lowGraphicsMode) {
         if (lowGraphicsMode) {
             null
         } else {

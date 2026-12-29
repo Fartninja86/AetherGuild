@@ -186,22 +186,27 @@ enum class AscensionClass(
     val token: String get() = "asc_cls_$id"
 
     fun isRecommendedFor(heroClass: HeroClass): Boolean = when (this) {
-        ASTRAL_VALKYRIE -> heroClass in setOf(
-            HeroClass.AETHERBLADE, HeroClass.SHADOW_ASSASSIN, HeroClass.DRAGOON, HeroClass.SPELLBLADE
-        )
-        ETERNAL_ARCHON -> heroClass in setOf(
-            HeroClass.CHRONOMANCER, HeroClass.PYROMANCER, HeroClass.FROSTWEAVER, HeroClass.SOUL_REAVER, HeroClass.SPELLGUNNER
-        )
-        SYLVAN_SOVEREIGN -> heroClass in setOf(
-            HeroClass.VERDANT_WARDEN, HeroClass.STARFALL_ARCHER, HeroClass.BEAST_CALLER, HeroClass.ALCHEMIST_TACTICIAN
-        )
-        CELESTIAL_ARTIFICER -> heroClass in setOf(
-            HeroClass.RUNESMITH, HeroClass.BERSERKER, HeroClass.AEGIS_PALADIN, HeroClass.IRON_BASTION
-        )
+        ASTRAL_VALKYRIE -> when (heroClass) {
+            HeroClass.AETHERBLADE, HeroClass.SHADOW_ASSASSIN, HeroClass.DRAGOON, HeroClass.SPELLBLADE -> true
+            else -> false
+        }
+        ETERNAL_ARCHON -> when (heroClass) {
+            HeroClass.CHRONOMANCER, HeroClass.PYROMANCER, HeroClass.FROSTWEAVER, HeroClass.SOUL_REAVER, HeroClass.SPELLGUNNER -> true
+            else -> false
+        }
+        SYLVAN_SOVEREIGN -> when (heroClass) {
+            HeroClass.VERDANT_WARDEN, HeroClass.STARFALL_ARCHER, HeroClass.BEAST_CALLER, HeroClass.ALCHEMIST_TACTICIAN -> true
+            else -> false
+        }
+        CELESTIAL_ARTIFICER -> when (heroClass) {
+            HeroClass.RUNESMITH, HeroClass.BERSERKER, HeroClass.AEGIS_PALADIN, HeroClass.IRON_BASTION -> true
+            else -> false
+        }
     }
 
     companion object {
-        fun fromId(id: String?): AscensionClass? = entries.firstOrNull { it.id == id }
+        private val byId: Map<String, AscensionClass> = entries.associateBy { it.id }
+        fun fromId(id: String?): AscensionClass? = if (id == null) null else byId[id]
     }
 }
 
@@ -932,6 +937,8 @@ object SphereGridCatalog {
     private val baseNodeMap = nodes.associateBy { it.id }
     private val evolvedNodeMap = evolvedNodes.associateBy { it.id }
     private val nodeMap = baseNodeMap + evolvedNodeMap
+    private val skillUpgradeMap = skillUpgrades.associateBy { it.id }
+    private val allAbilityNodes: List<SphereNode> = (nodes + evolvedNodes).filter { it.unlockedAbility != null }
     private val upgradesByParent = skillUpgrades.groupBy { it.parentNodeId }
 
     fun findNode(id: String): SphereNode? = nodeMap[id]
@@ -952,8 +959,9 @@ object SphereGridCatalog {
         ascensionClassFor(profile)?.displayName ?: profile.heroClassEnum().displayName
 
     fun baseTreeCompletion(profile: HeroProfile): BaseTreeCompletionStatus {
-        val unlockedNodes = nodes.count { profile.unlockedNodeIds.contains(it.id) }
-        val unlockedUpgrades = skillUpgrades.count { profile.unlockedNodeIds.contains(it.id) }
+        val unlockedSet = profile.unlockedNodeIds.toHashSet()
+        val unlockedNodes = nodes.count { unlockedSet.contains(it.id) }
+        val unlockedUpgrades = skillUpgrades.count { unlockedSet.contains(it.id) }
         val isMaxLevel = profile.level >= 99L
         val isComplete = unlockedNodes == nodes.size && unlockedUpgrades == skillUpgrades.size
         val alreadyAscended = ascensionClassFor(profile) != null
@@ -993,7 +1001,9 @@ object SphereGridCatalog {
         var beastMultBonus = heroClass.beastSynergyBonus
         var beastHealBonus = if (heroClass.beastSynergyBonus > 0f) 0.06f else 0f
 
-        profile.unlockedNodeIds.forEach { entryId ->
+        var hasApexTamer = false
+        for (entryId in profile.unlockedNodeIds) {
+            if (entryId == "apex_tamer") hasApexTamer = true
             val node = nodeMap[entryId]
             if (node != null) {
                 hp += node.hpBonus
@@ -1016,14 +1026,18 @@ object SphereGridCatalog {
                         highestTier = maxOf(highestTier, 5)
                     } else if (node.type == SphereNodeType.PARAGON) {
                         multiplier = maxOf(multiplier, 1.85f)
-                        highestTitle = it
-                        highestTier = maxOf(highestTier, 3)
+                        if (highestTier <= 3) {
+                            highestTitle = it
+                            highestTier = 3
+                        }
                         if (node.id == "apex_alchemist") maxHealPct = maxOf(maxHealPct, 0.30f)
                     } else if (node.type == SphereNodeType.NEXUS) {
                         multiplier = maxOf(multiplier, 1.65f)
-                        highestTitle = it
-                        highestTier = maxOf(highestTier, 2)
-                    } else {
+                        if (highestTier <= 2) {
+                            highestTitle = it
+                            highestTier = 2
+                        }
+                    } else if (highestTier <= 1) {
                         highestTitle = it
                     }
                     if (it.contains("Mending") || it.contains("Aegis") || it.contains("Chrono") ||
@@ -1034,7 +1048,7 @@ object SphereGridCatalog {
                     }
                 }
             } else {
-                val upg = skillUpgrades.firstOrNull { it.id == entryId }
+                val upg = skillUpgradeMap[entryId]
                 if (upg != null) {
                     hp += upg.hpBonus
                     atk += upg.atkBonus
@@ -1049,7 +1063,7 @@ object SphereGridCatalog {
                         highestTitle = upg.title
                     }
                 } else {
-                    val droppedClass = BattleLootCatalog.classSkillDrops.firstOrNull { it.id == entryId }
+                    val droppedClass = BattleLootCatalog.classSkillDropMap[entryId]
                     if (droppedClass != null) {
                         hp += droppedClass.hpBonus
                         atk += droppedClass.atkBonus
@@ -1063,7 +1077,7 @@ object SphereGridCatalog {
                             highestTitle = droppedClass.title
                         }
                     } else {
-                        val droppedBeast = BattleLootCatalog.beastSkillDrops.firstOrNull { it.id == entryId }
+                        val droppedBeast = BattleLootCatalog.beastSkillDropMap[entryId]
                         if (droppedBeast != null) {
                             beastMultBonus += droppedBeast.assistMultiplierBonus
                             beastHealBonus += droppedBeast.assistHealBonus
@@ -1174,7 +1188,7 @@ object SphereGridCatalog {
             highestSkillTitle = highestTitle,
             skillPowerMultiplier = totalSkillPowerMultiplier,
             skillHealPercent = maxHealPct,
-            hasBeastResonanceBoost = profile.unlockedNodeIds.contains("apex_tamer") || ascension == AscensionClass.SYLVAN_SOVEREIGN,
+            hasBeastResonanceBoost = hasApexTamer || ascension == AscensionClass.SYLVAN_SOVEREIGN,
             beastAssistMultiplierBonus = beastMultBonus,
             beastAssistHealBonus = beastHealBonus,
             cooldownScale = cooldownScale.coerceIn(0.60f, 1.0f),
@@ -1331,11 +1345,12 @@ object SphereGridCatalog {
                 (stats.skillPowerMultiplier * 45f).toInt()
             ).coerceAtLeast(20)
 
-        val gridSkills = nodes.count { profile.unlockedNodeIds.contains(it.id) && it.unlockedAbility != null }
-        val evolutions = skillUpgrades.count { profile.unlockedNodeIds.contains(it.id) }
-        val evolvedArts = evolvedNodes.count { profile.unlockedNodeIds.contains(it.id) && it.unlockedAbility != null }
-        val classDrops = BattleLootCatalog.unlockedClassSkills(profile).size
-        val beastDrops = BattleLootCatalog.unlockedBeastSkills(profile).size
+        val unlockedSet = profile.unlockedNodeIds.toHashSet()
+        val gridSkills = nodes.count { unlockedSet.contains(it.id) && it.unlockedAbility != null }
+        val evolutions = skillUpgrades.count { unlockedSet.contains(it.id) }
+        val evolvedArts = evolvedNodes.count { unlockedSet.contains(it.id) && it.unlockedAbility != null }
+        val classDrops = BattleLootCatalog.classSkillDrops.count { unlockedSet.contains(it.id) }
+        val beastDrops = BattleLootCatalog.beastSkillDrops.count { unlockedSet.contains(it.id) }
         val profAdvancementRanks = ProfessionType.entries.sumOf { prof ->
             (GameWorldCatalog.professionLevel(GameWorldCatalog.professionXpFor(profile, prof)) - 1).coerceAtLeast(0)
         }
@@ -1433,9 +1448,10 @@ object SphereGridCatalog {
         profile: HeroProfile,
         baseRank: Int,
         maxStageRank: Int = 20,
-        linkedProfession: ProfessionType? = null
+        linkedProfession: ProfessionType? = null,
+        resolvedStartRoll: StartingStageRoll? = null
     ): SkillStageEvaluation {
-        val startRoll = StageRatingCatalog.resolveStartingStage(profile)
+        val startRoll = resolvedStartRoll ?: StageRatingCatalog.resolveStartingStage(profile)
         val effectiveMaxRank = (maxStageRank + startRoll.affinity.bonusSkillCapSteps)
             .coerceIn(baseRank.coerceAtLeast(1), StageRatingCatalog.MAX_STAGE_RANK)
 
@@ -1528,6 +1544,8 @@ object SphereGridCatalog {
         activeCreature: AetherCreature? = null
     ): List<BattleSkillEntry> {
         val heroClass = profile.heroClassEnum()
+        val unlockedSet = profile.unlockedNodeIds.toHashSet()
+        val startRoll = StageRatingCatalog.resolveStartingStage(profile)
         val entries = mutableListOf<BattleSkillEntry>()
         val usedNames = mutableSetOf<String>()
 
@@ -1536,7 +1554,8 @@ object SphereGridCatalog {
         val primaryEval = evaluateIndividualSkill(
             profile = profile,
             baseRank = 1,
-            maxStageRank = 16 // C • Peak cap for starter skill
+            maxStageRank = 16, // C • Peak cap for starter skill
+            resolvedStartRoll = startRoll
         )
         entries.add(
             BattleSkillEntry(
@@ -1579,10 +1598,8 @@ object SphereGridCatalog {
         }
 
         // Unlocked Sphere Grid nodes with abilities (base + evolved ascension arts)
-        val unlockedNodes = (nodes + evolvedNodes).filter {
-            profile.unlockedNodeIds.contains(it.id) && it.unlockedAbility != null
-        }
-        unlockedNodes.forEach { node ->
+        allAbilityNodes.forEach { node ->
+            if (!unlockedSet.contains(node.id)) return@forEach
             val name = node.unlockedAbility ?: return@forEach
             if (!usedNames.add(name.lowercase())) return@forEach
             val isEvolved = node.id.startsWith("asc_")
@@ -1596,7 +1613,7 @@ object SphereGridCatalog {
                 else -> 1
             }
             val maxRank = maxStageRankForNode(node)
-            val eval = evaluateIndividualSkill(profile, baseRank, maxRank, node.requiredProfession)
+            val eval = evaluateIndividualSkill(profile, baseRank, maxRank, node.requiredProfession, startRoll)
             val spCost = when {
                 isEvolved && node.type == SphereNodeType.NEXUS -> 22
                 isEvolved -> 16
@@ -1637,14 +1654,15 @@ object SphereGridCatalog {
         }
 
         // High-tier skill evolutions (Tier II / III / IV)
-        skillUpgrades.filter { profile.unlockedNodeIds.contains(it.id) }.forEach { upg ->
+        skillUpgrades.forEach { upg ->
+            if (!unlockedSet.contains(upg.id)) return@forEach
             if (!usedNames.add(upg.title.lowercase())) return@forEach
             val baseRank = when {
                 upg.tier >= 4 -> 18
                 upg.tier == 3 -> 12
                 else -> 7
             }
-            val eval = evaluateIndividualSkill(profile, baseRank, maxStageRankForUpgrade(upg), upg.requiredProfession)
+            val eval = evaluateIndividualSkill(profile, baseRank, maxStageRankForUpgrade(upg), upg.requiredProfession, startRoll)
             entries.add(
                 BattleSkillEntry(
                     id = upg.id,
@@ -1661,9 +1679,10 @@ object SphereGridCatalog {
         }
 
         // Battle-acquired class skill drops
-        BattleLootCatalog.unlockedClassSkills(profile).forEach { drop ->
+        BattleLootCatalog.classSkillDrops.forEach { drop ->
+            if (!unlockedSet.contains(drop.id)) return@forEach
             if (!usedNames.add(drop.title.lowercase())) return@forEach
-            val eval = evaluateIndividualSkill(profile, baseRank = 10, maxStageRank = 30)
+            val eval = evaluateIndividualSkill(profile, baseRank = 10, maxStageRank = 30, resolvedStartRoll = startRoll)
             entries.add(
                 BattleSkillEntry(
                     id = drop.id,
@@ -1685,7 +1704,8 @@ object SphereGridCatalog {
                 profile = profile,
                 baseRank = 3 + (beast.bond.toInt() / 20),
                 maxStageRank = 26,
-                linkedProfession = ProfessionType.BEAST_TAMING
+                linkedProfession = ProfessionType.BEAST_TAMING,
+                resolvedStartRoll = startRoll
             )
             entries.add(
                 BattleSkillEntry(

@@ -126,7 +126,7 @@ class AetherAiEngine {
 
     private fun systemPrompt() = content {
         text(
-            "You are the AI Game Master for Aetherguild, a cozy yet heroic fantasy action RPG. " +
+            "You are the AI Game Master for Riftborn Exile, a cozy yet heroic fantasy action RPG. " +
                 "Write concise, vivid, charming prose (never break character, never emit markdown code fences). " +
                 "Keep all responses PG-13 and tightly aligned with the game state provided."
         )
@@ -562,7 +562,7 @@ class AetherAiEngine {
     ): Result<TownEventTemplate> = try {
         val lvl = hero.level.toInt().coerceAtLeast(1)
         val prompt = """
-            Generate 1 randomized, lively town or outskirts event for Aetherguild.
+            Generate 1 randomized, lively town or outskirts event for Riftborn Exile.
             Hero: ${hero.heroName} (Lv.$lvl ${hero.heroClassEnum().displayName}), Town Tier: $townTier, Time of Day: ${hero.dayPhaseEnum().displayName}, Completed Quests: $completedCount, Seed: $seed.
             Make it feel cozy, unexpected, and rewarding (e.g., lantern markets, wandering troubadours, scholar fairs, frontier watch parades, creature gatherings).
         """.trimIndent()

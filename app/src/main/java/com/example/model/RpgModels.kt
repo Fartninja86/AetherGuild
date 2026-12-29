@@ -41,8 +41,10 @@ data class ClassSkillPreviewOption(
     val summary: String,
     val animationStyleName: String
 ) {
-    fun animationStyle(): BattleAnimationStyle =
-        BattleAnimationStyle.entries.firstOrNull { it.name == animationStyleName } ?: BattleAnimationStyle.SLASH_ARC
+    private val cachedStyle: BattleAnimationStyle by lazy(LazyThreadSafetyMode.NONE) {
+        BattleAnimationStyle.byName[animationStyleName] ?: BattleAnimationStyle.SLASH_ARC
+    }
+    fun animationStyle(): BattleAnimationStyle = cachedStyle
 }
 
 enum class HeroClass(
@@ -451,8 +453,8 @@ enum class HeroClass(
     );
 
     companion object {
-        fun fromRaw(raw: String): HeroClass =
-            entries.firstOrNull { it.name == raw } ?: AETHERBLADE
+        private val byName: Map<String, HeroClass> = entries.associateBy { it.name }
+        fun fromRaw(raw: String): HeroClass = byName[raw] ?: AETHERBLADE
     }
 }
 
@@ -470,8 +472,8 @@ enum class TownDayPhase(val displayName: String, val subtitle: String) {
     }
 
     companion object {
-        fun fromRaw(raw: String): TownDayPhase =
-            entries.firstOrNull { it.name == raw } ?: MORNING
+        private val byName: Map<String, TownDayPhase> = entries.associateBy { it.name }
+        fun fromRaw(raw: String): TownDayPhase = byName[raw] ?: MORNING
     }
 }
 
@@ -483,8 +485,8 @@ enum class CreatureElement(val displayName: String) {
     ASTRAL("Astral");
 
     companion object {
-        fun fromRaw(raw: String): CreatureElement =
-            entries.firstOrNull { it.name == raw } ?: EMBER
+        private val byName: Map<String, CreatureElement> = entries.associateBy { it.name }
+        fun fromRaw(raw: String): CreatureElement = byName[raw] ?: EMBER
     }
 }
 
@@ -492,8 +494,8 @@ enum class LogCategory {
     TOWN, DUNGEON, ARENA, PROFESSION, CREATURE;
 
     companion object {
-        fun fromRaw(raw: String): LogCategory =
-            entries.firstOrNull { it.name == raw } ?: TOWN
+        private val byName: Map<String, LogCategory> = entries.associateBy { it.name }
+        fun fromRaw(raw: String): LogCategory = byName[raw] ?: TOWN
     }
 }
 

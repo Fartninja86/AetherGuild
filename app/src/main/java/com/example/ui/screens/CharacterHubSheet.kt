@@ -46,6 +46,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,6 +56,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -85,6 +87,8 @@ import com.example.model.FinisherAuraStyle
 import com.example.model.GameWorldCatalog
 import com.example.model.GearDisplayInfo
 import com.example.model.GearPerkId
+import com.example.model.CharacterAppearanceBus
+import com.example.model.CharacterAppearanceStore
 import com.example.model.GuildQuestCatalog
 import com.example.model.HeroGender
 import com.example.model.HeroIdentityCatalog
@@ -156,9 +160,17 @@ fun CharacterHubDialog(
     val stats = remember(hero, activeCreature, equippedPerk, guildRank) {
         SphereGridCatalog.computeStats(hero, activeCreature, equippedPerk, guildRank)
     }
+    val context = LocalContext.current
+    val appearanceRev by CharacterAppearanceBus.revision.collectAsState()
+    val appearanceStore = remember(context, hero.userId) {
+        CharacterAppearanceStore(context, hero.userId)
+    }
+    val customLook = remember(appearanceStore, appearanceRev) {
+        appearanceStore.load()
+    }
     val heroClass = hero.heroClassEnum()
-    val dna = remember(hero.userId, hero.heroName, hero.heroClass, hero.unlockedNodeIds) {
-        HeroIdentityCatalog.resolveDna(hero)
+    val dna = remember(hero.userId, hero.heroName, hero.heroClass, hero.unlockedNodeIds, customLook) {
+        HeroIdentityCatalog.resolveDna(hero, customLook)
     }
 
     Dialog(
@@ -1579,40 +1591,7 @@ private fun EquipmentUpgradeCard(
                     Text(if (isMaxed) maxLabel else actionLabel)
                 }
             }
-            if (breakthroughQuest != null) {
-                Surface(
-                    color = ObsidianSurfaceHigh,
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, GuildGold),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = "TRIGGERED QUALITY QUEST: ${breakthroughQuest.title}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = GuildGold
-                        )
-                        Text(
-                            text = breakthroughQuest.description,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Button(
-                            onClick = { onStartBreakthroughQuest(breakthroughQuest) },
-                            colors = ButtonDefaults.buttonColors(containerColor = AmethystArcane, contentColor = ObsidianBg),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .testTag(questTestTag)
-                        ) {
-                            Text("Start Breakthrough Trial -> ${breakthroughQuest.toQuality.displayName}")
-                        }
-                    }
-                }
-            }
+            // Uncompleted quests are intentionally hidden outside the Live Quest Tracker.
         }
     }
 }

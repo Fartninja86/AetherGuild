@@ -6,6 +6,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -250,11 +252,21 @@ class MountAndClassesRobolectricTest {
         }
         assertTrue(completedTutorial)
 
-        // Go back to World Map & fast travel to Timberwind
+        // Go back to World Map & confirm unvisited Timberwind is blocked from fast travel
         composeRule.onNodeWithTag("world_hub_tab_world_map").performScrollTo().performClick()
         composeRule.onNodeWithTag("world_map_canvas").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("world_map_node_timberwind_crossroads").performScrollTo().performClick()
-        composeRule.onNodeWithTag("fast_travel_confirm_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("fast_travel_confirm_button").performScrollTo().assertIsNotEnabled()
+        assertEquals("oakhaven", mountStore.state.value.currentMapNodeId)
+
+        // Once discovered on foot, fast travel to Timberwind succeeds
+        val timberwind = MountAndWorldMapCatalog.mapNodes.first { it.id == "timberwind_crossroads" }
+        val oakhaven = MountAndWorldMapCatalog.mapNodes.first { it.id == "oakhaven" }
+        mountStore.markVisited(timberwind)
+        mountStore.markVisited(oakhaven)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("world_map_node_timberwind_crossroads").performScrollTo().performClick()
+        composeRule.onNodeWithTag("fast_travel_confirm_button").performScrollTo().assertIsEnabled().performClick()
         assertEquals("timberwind_crossroads", mountStore.state.value.currentMapNodeId)
 
         // Switch to Stables, filter Vehicle & equip Chocowalker Mk.II

@@ -458,11 +458,23 @@ object BattleLootCatalog {
         )
     )
 
-    fun unlockedClassSkills(profile: HeroProfile): List<DroppedClassSkill> =
-        classSkillDrops.filter { profile.unlockedNodeIds.contains(it.id) }
+    internal val classSkillDropMap: Map<String, DroppedClassSkill> by lazy(LazyThreadSafetyMode.NONE) {
+        classSkillDrops.associateBy { it.id }
+    }
 
-    fun unlockedBeastSkills(profile: HeroProfile): List<DroppedBeastSkill> =
-        beastSkillDrops.filter { profile.unlockedNodeIds.contains(it.id) }
+    internal val beastSkillDropMap: Map<String, DroppedBeastSkill> by lazy(LazyThreadSafetyMode.NONE) {
+        beastSkillDrops.associateBy { it.id }
+    }
+
+    fun unlockedClassSkills(profile: HeroProfile): List<DroppedClassSkill> {
+        val unlockedSet = profile.unlockedNodeIds.toHashSet()
+        return classSkillDrops.filter { unlockedSet.contains(it.id) }
+    }
+
+    fun unlockedBeastSkills(profile: HeroProfile): List<DroppedBeastSkill> {
+        val unlockedSet = profile.unlockedNodeIds.toHashSet()
+        return beastSkillDrops.filter { unlockedSet.contains(it.id) }
+    }
 
     fun insightCountFor(profile: HeroProfile, dungeon: HiddenDungeonTemplate): Int =
         (1..dungeon.requiredInsights).count { idx ->

@@ -328,7 +328,7 @@ object GuildQuestCatalog {
         ),
         LodgingTierTemplate(
             id = "lodging_manor",
-            name = "Aetherguild Manor & Study",
+            name = "Riftborn Exile Manor & Study",
             subtitle = "Tier III Late-Game Estate",
             description = "A crystalline hillside manor reserved for renowned champions. Deep rest here distills a full Sphere Level for late-game grids!",
             requiredQuestsCompleted = 5,
@@ -465,6 +465,26 @@ object GuildQuestCatalog {
 
     fun completedQuestCount(hero: HeroProfile): Int =
         hero.unlockedNodeIds.count { it.startsWith(PREFIX_DONE) }
+
+    fun completedQuestTitles(
+        hero: HeroProfile,
+        dynamicPool: List<GuildQuestTemplate> = emptyList()
+    ): List<String> {
+        val byId = (quests + dynamicPool).associateBy { it.id }
+        return hero.unlockedNodeIds
+            .asSequence()
+            .filter { it.startsWith(PREFIX_DONE) }
+            .map { token ->
+                val questId = token.removePrefix(PREFIX_DONE)
+                byId[questId]?.title
+                    ?: questId.removePrefix("q_")
+                        .split("_")
+                        .filter { it.isNotBlank() }
+                        .joinToString(" ") { part -> part.replaceFirstChar { it.uppercase() } }
+            }
+            .distinct()
+            .toList()
+    }
 
     fun activeQuests(hero: HeroProfile, dynamicPool: List<GuildQuestTemplate> = emptyList()): List<GuildQuestTemplate> {
         val combined = (quests + dynamicPool).distinctBy { it.id }

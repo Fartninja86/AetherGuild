@@ -358,6 +358,9 @@ internal fun ClassStudioTab(
         }
     }
 
+    val roleCounts = remember {
+        ClassRoleCategory.entries.associateWith { role -> HeroClass.entries.count { it.roleCategory == role } }
+    }
     val filteredClasses = remember(roleFilter, difficultyFilter) {
         HeroClass.entries.filter { hc ->
             (roleFilter == null || hc.roleCategory == roleFilter) &&
@@ -410,21 +413,6 @@ internal fun ClassStudioTab(
 
                 // Training Arena Canvas showing Hero + Esper + Target + Live Skill VFX
                 val activeStyle = activeSkill?.animationStyle() ?: BattleAnimationStyle.SLASH_ARC
-                val progress = vfxProgress.value
-                val timeSec = idleCycle.value * 4.5f
-                val heroLunge = if (activeStyle != BattleAnimationStyle.HEAL_BLOOM &&
-                    activeStyle != BattleAnimationStyle.GUARD_STANCE &&
-                    activeStyle != BattleAnimationStyle.BEAST_ASSIST
-                ) {
-                    sin(progress * Math.PI.toFloat()) * 24f
-                } else 0f
-                val beastLunge = if (activeStyle == BattleAnimationStyle.BEAST_ASSIST) {
-                    sin(progress * Math.PI.toFloat()) * 42f
-                } else 0f
-                val dummyHit = progress in 0.35f..0.72f &&
-                    activeStyle != BattleAnimationStyle.HEAL_BLOOM &&
-                    activeStyle != BattleAnimationStyle.GUARD_STANCE
-
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -437,63 +425,14 @@ internal fun ClassStudioTab(
                         )
                         .border(1.dp, ObsidianOutline, RoundedCornerShape(14.dp))
                 ) {
-                    Canvas(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .testTag("class_skill_preview_canvas")
-                    ) {
-                        val floorY = size.height * 0.72f
-                        drawLine(
-                            color = Color(0xFF3E4D7A).copy(alpha = 0.55f),
-                            start = Offset(16f, floorY),
-                            end = Offset(size.width - 16f, floorY),
-                            strokeWidth = 2f
-                        )
-                        val heroCenter = Offset(size.width * 0.25f, size.height * 0.58f)
-                        val companionCenter = Offset(size.width * 0.13f, size.height * 0.68f)
-                        val dummyCenter = Offset(size.width * 0.76f, size.height * 0.56f)
-
-                        drawCompanionBattleSprite(
-                            center = companionCenter,
-                            spriteScale = 0.76f,
-                            element = selectedBeast.element.name,
-                            timeSec = timeSec,
-                            lungeX = beastLunge
-                        )
-                        drawHeroBattleSprite(
-                            center = heroCenter,
-                            spriteScale = 0.92f,
-                            heroClass = selectedClass,
-                            dna = dna,
-                            ascension = null,
-                            timeSec = timeSec,
-                            lungeX = heroLunge,
-                            hitFlash = false,
-                            guarding = activeStyle == BattleAnimationStyle.GUARD_STANCE,
-                            koAlpha = 1f
-                        )
-                        drawEnemyBattleSprite(
-                            center = dummyCenter,
-                            spriteScale = 0.88f,
-                            foeName = "Training Dummy",
-                            isBoss = false,
-                            isArena = false,
-                            isTrainingDummy = true,
-                            phaseTwo = false,
-                            timeSec = timeSec,
-                            lungeX = 0f,
-                            hitFlash = dummyHit,
-                            koAlpha = 1f
-                        )
-                        drawBattleVfx(
-                            style = activeStyle,
-                            progress = progress,
-                            heroPos = heroCenter,
-                            companionPos = companionCenter,
-                            enemyPos = dummyCenter,
-                            accentColor = dna.primaryAccent
-                        )
-                    }
+                    SkillPreviewCanvas(
+                        selectedClass = selectedClass,
+                        dna = dna,
+                        beastElement = selectedBeast.element.name,
+                        activeStyle = activeStyle,
+                        vfxProgress = vfxProgress,
+                        idleCycle = idleCycle
+                    )
 
                     // Overlay tags for skill & Lite mode status
                     Row(
@@ -589,7 +528,7 @@ internal fun ClassStudioTab(
                 modifier = Modifier.testTag("role_filter_all")
             )
             ClassRoleCategory.entries.forEach { role ->
-                val count = HeroClass.entries.count { it.roleCategory == role }
+                val count = roleCounts[role] ?: 0
                 val selected = roleFilter == role
                 FilterChip(
                     selected = selected,
@@ -757,11 +696,11 @@ internal fun ClassStudioTab(
 
                         Text(heroClass.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
-                        StatBarRow("HP", heroClass.baseHp + selectedRace.hpBonus, 190, EmeraldSage)
-                        StatBarRow("ATK", heroClass.baseAtk + selectedRace.atkBonus, 28, EmberCoral)
-                        StatBarRow("MAG", heroClass.baseMag + selectedRace.magBonus, 28, AetherCyan)
-                        StatBarRow("DEF", heroClass.baseDef + selectedRace.defBonus, 28, GuildGold)
-                        StatBarRow("SPD", heroClass.baseSpd + selectedRace.spdBonus, 26, AmethystArcane)
+                        StatBarRow("HP", heroClass.baseHp + selectedRace.hpBonus, 200, EmeraldSage)
+                        StatBarRow("ATK", heroClass.baseAtk + selectedRace.atkBonus, 30, EmberCoral)
+                        StatBarRow("MAG", heroClass.baseMag + selectedRace.magBonus, 32, AetherCyan)
+                        StatBarRow("DEF", heroClass.baseDef + selectedRace.defBonus, 30, GuildGold)
+                        StatBarRow("SPD", heroClass.baseSpd + selectedRace.spdBonus, 28, AmethystArcane)
 
                         Text(
                             text = "Skills: ${heroClass.skillPreviewOptions.joinToString(" • ") { it.skillName }}",
@@ -777,6 +716,89 @@ internal fun ClassStudioTab(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SkillPreviewCanvas(
+    selectedClass: HeroClass,
+    dna: CharacterAppearanceDna,
+    beastElement: String,
+    activeStyle: BattleAnimationStyle,
+    vfxProgress: Animatable<Float, *>,
+    idleCycle: Animatable<Float, *>
+) {
+    Canvas(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("class_skill_preview_canvas")
+    ) {
+        val progress = vfxProgress.value
+        val timeSec = idleCycle.value * 4.5f
+        val heroLunge = if (activeStyle != BattleAnimationStyle.HEAL_BLOOM &&
+            activeStyle != BattleAnimationStyle.GUARD_STANCE &&
+            activeStyle != BattleAnimationStyle.BEAST_ASSIST
+        ) {
+            sin(progress * Math.PI.toFloat()) * 24f
+        } else 0f
+        val beastLunge = if (activeStyle == BattleAnimationStyle.BEAST_ASSIST) {
+            sin(progress * Math.PI.toFloat()) * 42f
+        } else 0f
+        val dummyHit = progress in 0.35f..0.72f &&
+            activeStyle != BattleAnimationStyle.HEAL_BLOOM &&
+            activeStyle != BattleAnimationStyle.GUARD_STANCE
+
+        val floorY = size.height * 0.72f
+        drawLine(
+            color = Color(0xFF3E4D7A).copy(alpha = 0.55f),
+            start = Offset(16f, floorY),
+            end = Offset(size.width - 16f, floorY),
+            strokeWidth = 2f
+        )
+        val heroCenter = Offset(size.width * 0.25f, size.height * 0.58f)
+        val companionCenter = Offset(size.width * 0.13f, size.height * 0.68f)
+        val dummyCenter = Offset(size.width * 0.76f, size.height * 0.56f)
+
+        drawCompanionBattleSprite(
+            center = companionCenter,
+            spriteScale = 0.76f,
+            element = beastElement,
+            timeSec = timeSec,
+            lungeX = beastLunge
+        )
+        drawHeroBattleSprite(
+            center = heroCenter,
+            spriteScale = 0.92f,
+            heroClass = selectedClass,
+            dna = dna,
+            ascension = null,
+            timeSec = timeSec,
+            lungeX = heroLunge,
+            hitFlash = false,
+            guarding = activeStyle == BattleAnimationStyle.GUARD_STANCE,
+            koAlpha = 1f
+        )
+        drawEnemyBattleSprite(
+            center = dummyCenter,
+            spriteScale = 0.88f,
+            foeName = "Training Dummy",
+            isBoss = false,
+            isArena = false,
+            isTrainingDummy = true,
+            phaseTwo = false,
+            timeSec = timeSec,
+            lungeX = 0f,
+            hitFlash = dummyHit,
+            koAlpha = 1f
+        )
+        drawBattleVfx(
+            style = activeStyle,
+            progress = progress,
+            heroPos = heroCenter,
+            companionPos = companionCenter,
+            enemyPos = dummyCenter,
+            accentColor = dna.primaryAccent
+        )
     }
 }
 
@@ -815,7 +837,7 @@ internal fun DestinyStudioTab(
             OutlinedButton(
                 onClick = {
                     val pool = HeroIdentityCatalog.sampleNames.filter { it != heroName }
-                    onNameChange(pool.random())
+                    onNameChange(pool.ifEmpty { HeroIdentityCatalog.sampleNames }.random())
                 },
                 modifier = Modifier
                     .height(54.dp)
@@ -948,11 +970,11 @@ internal fun SummaryStudioTab(
                 StageRatingBadge(rating = startingStageRoll.rating)
             }
 
-            StatBarRow("HP", hc.baseHp + rc.hpBonus, 180, EmeraldSage)
-            StatBarRow("ATK", hc.baseAtk + rc.atkBonus, 28, EmberCoral)
-            StatBarRow("MAG", hc.baseMag + rc.magBonus, 28, AetherCyan)
-            StatBarRow("DEF", hc.baseDef + rc.defBonus, 26, GuildGold)
-            StatBarRow("SPD", hc.baseSpd + rc.spdBonus, 24, AmethystArcane)
+            StatBarRow("HP", hc.baseHp + rc.hpBonus, 200, EmeraldSage)
+            StatBarRow("ATK", hc.baseAtk + rc.atkBonus, 30, EmberCoral)
+            StatBarRow("MAG", hc.baseMag + rc.magBonus, 32, AetherCyan)
+            StatBarRow("DEF", hc.baseDef + rc.defBonus, 30, GuildGold)
+            StatBarRow("SPD", hc.baseSpd + rc.spdBonus, 28, AmethystArcane)
 
             Text("Signature Finisher: ${dna.signatureFinisherTitle}", style = MaterialTheme.typography.labelMedium, color = AmethystArcane)
             Text("Starter Companion: ${beast.archetypeName} (${beast.element.displayName})", style = MaterialTheme.typography.labelMedium, color = EmeraldSage)

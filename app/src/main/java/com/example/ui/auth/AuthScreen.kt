@@ -243,7 +243,7 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
                 ) {
                     Image(
                         painter = painterResource(id = R.drawable.img_town_evolving_1797824842905),
-                        contentDescription = "Aetherguild town lantern banner",
+                        contentDescription = "Riftborn Exile town lantern banner",
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop
                     )
@@ -262,12 +262,12 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
                             .padding(16.dp)
                     ) {
                         Text(
-                            text = "AETHERGUILD",
+                            text = "RIFTBORN EXILE",
                             style = MaterialTheme.typography.displaySmall,
                             color = GuildGold
                         )
                         Text(
-                            text = "Chronicles of Oakhaven & the Shifting Sanctum",
+                            text = "Formerly Aetherguild • Chronicles of Oakhaven",
                             style = MaterialTheme.typography.bodyMedium,
                             color = AetherCyan
                         )

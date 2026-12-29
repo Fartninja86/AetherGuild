@@ -5,7 +5,7 @@ import kotlin.math.roundToInt
 import kotlin.random.Random
 
 /**
- * Core elemental affinities matching Aetherguild's five elements, mapped directly
+ * Core elemental affinities matching Riftborn Exile's five elements, mapped directly
  * to Final Fantasy-style Weakness / Resistance / Stagger Break mechanics.
  */
 enum class FfElement(
@@ -73,7 +73,7 @@ data class FfFoeTactics(
 )
 
 /**
- * Pure JVM math & rules engine for Aetherguild's Final Fantasy-style Action RPG combat:
+ * Pure JVM math & rules engine for Riftborn Exile's Final Fantasy-style Action RPG combat:
  * - Real-time ATB (2 segments, 50 units each = 100 max)
  * - 14% Tactical Slow-Mo when opening Command / Magic menus
  * - 3-Hit real-time Combo Chain building ATB, Limit, and Stagger

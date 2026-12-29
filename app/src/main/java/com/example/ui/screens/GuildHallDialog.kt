@@ -211,8 +211,8 @@ fun GuildHallDialog(
                         Column {
                             Text("Oakhaven Adventurer's Guild", style = MaterialTheme.typography.titleMedium, color = GuildGold)
                             Text(
-                                text = if (isMember) "Official Member • $completedCount Quest(s) Completed"
-                                else "Visitor • Complete Beginner Quest to Join",
+                                text = if (isMember) "Official Member • ${guildRank.title}"
+                                else "Adventurer's Guild Hall",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (isMember) EmeraldSage else AetherCyan
                             )
@@ -251,9 +251,9 @@ fun GuildHallDialog(
                     onOpenProfile = { selectedProfile = bannerSpeaker }
                 )
 
-                // Guild Council Roster & Rule-Driven Summons Quests
+                // Guild Council Roster (pending uncompleted summons hidden outside Live Quest Tracker)
                 GuildCouncilSection(
-                    summons = pendingSummons,
+                    summons = emptyList(),
                     activeSpeakerId = activeSpeakerId,
                     isSpeaking = isGuildVoiceSpeaking,
                     animationsEnabled = animationsEnabled,
@@ -378,22 +378,8 @@ fun GuildHallDialog(
                     }
                 }
 
-                // AI Randomizer Button for Quests & Town Events
-                OutlinedButton(
-                    onClick = onRefreshAiQuests,
-                    enabled = !aiBusy,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("refresh_ai_quests_button")
-                ) {
-                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = AmethystArcane, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(if (aiBusy) "AI Scripting Quests & Events..." else "AI Roll New Randomized Quests & Event")
-                }
-
-                // Beginner Guild Initiation Card
-                if (!isMember && !beginnerDone) {
+                // All uncompleted quests & quest boards are hidden; completed quests appear only in the Live Quest Tracker.
+                if (false) {
                     Surface(
                         color = ObsidianSurfaceHigh,
                         shape = RoundedCornerShape(14.dp),
@@ -653,35 +639,7 @@ fun GuildHallDialog(
                     }
                 }
 
-                // Upcoming Locked Quests Preview
-                if (lockedQuests.isNotEmpty() && isMember) {
-                    Text("Higher-Rank Guild Quests", style = MaterialTheme.typography.titleSmall, color = AmethystArcane)
-                    lockedQuests.forEach { quest ->
-                        Surface(
-                            color = ObsidianBg,
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, ObsidianOutline)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(quest.title, style = MaterialTheme.typography.labelLarge)
-                                    Text(
-                                        text = "Requires ${quest.requiredQuestsCompleted} completed Guild Quests ($completedCount/${quest.requiredQuestsCompleted})",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = EmberCoral
-                                    )
-                                }
-                                Icon(Icons.Rounded.Lock, contentDescription = "Locked", tint = AmethystArcane, modifier = Modifier.size(18.dp))
-                            }
-                        }
-                    }
-                }
+                // Upcoming Locked Quests Preview (hidden)
 
                 // Lodgings & Late-Game Master Schools Progression
                 Text("Personal Lodgings & Late-Game Schools", style = MaterialTheme.typography.titleSmall, color = GuildGold)
@@ -703,7 +661,7 @@ fun GuildHallDialog(
                                 Text("Lodging: ${lodging.name}", style = MaterialTheme.typography.labelLarge, color = GuildGold)
                                 Text(
                                     text = if (unlocked) "Unlocked! +${lodging.hpBonus} HP, +${lodging.atkBonus} ATK, +${lodging.magBonus} MAG"
-                                    else "Complete ${lodging.requiredQuestsCompleted} quest(s) ($completedCount/${lodging.requiredQuestsCompleted})",
+                                    else "Locked Tier",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = if (unlocked) EmeraldSage else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -735,7 +693,7 @@ fun GuildHallDialog(
                                 Text("School: ${school.schoolName}", style = MaterialTheme.typography.labelLarge, color = AmethystArcane)
                                 Text(
                                     text = if (unlocked) "${school.masterName} • ${school.statBonusSummary}"
-                                    else "Complete ${school.requiredQuestsCompleted} quest(s) ($completedCount/${school.requiredQuestsCompleted})",
+                                    else "Locked School",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = if (unlocked) EmeraldSage else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -768,8 +726,8 @@ fun GuildHallDialog(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text("Town Event: ${evt.title}", style = MaterialTheme.typography.labelLarge, color = GuildGold)
                                 Text(
-                                    text = if (unlocked) "Unlocked! Check Active Quests tab in Town."
-                                    else "Complete ${evt.requiredQuestsCompleted} quests ($completedCount/${evt.requiredQuestsCompleted})",
+                                    text = if (unlocked) "Unlocked! Available in Town."
+                                    else "Locked Event",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = if (unlocked) EmeraldSage else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -800,7 +758,7 @@ fun GuildHallDialog(
                                 Text("Guild Dungeon: ${dng.name}", style = MaterialTheme.typography.labelLarge, color = AetherCyan)
                                 Text(
                                     text = if (unlocked) "Unlocked in Dungeon tab! ${dng.rewardHighlight}"
-                                    else "Complete ${dng.requiredQuestsCompleted} quests ($completedCount/${dng.requiredQuestsCompleted})",
+                                    else "Locked Expedition",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = if (unlocked) EmeraldSage else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -822,7 +780,7 @@ fun GuildHallDialog(
             profile = profile,
             hero = hero,
             creatures = creatures,
-            pendingSummons = pendingSummons,
+            pendingSummons = emptyList(),
             isSpeaking = isGuildVoiceSpeaking && activeSpeakerId == profile.id,
             animationsEnabled = animationsEnabled,
             onSpeakLine = { id, line -> onSpeakGuildLine(id, line, true) },

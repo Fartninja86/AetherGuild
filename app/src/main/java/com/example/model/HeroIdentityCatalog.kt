@@ -8,7 +8,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.UUID
-import kotlin.math.abs
 
 enum class HeroGender(
     val id: String,
@@ -30,14 +29,18 @@ enum class HeroGender(
     );
 
     companion object {
+        private val byId: Map<String, HeroGender> = entries.associateBy { it.id }
+
+        internal fun fromId(id: String): HeroGender? = byId[id]
+
         fun token(gender: HeroGender): String = "gender_${gender.id}"
 
         fun fromTokens(tokens: List<String>, fallbackSeed: String = ""): HeroGender {
             val found = tokens.firstOrNull { it.startsWith("gender_") }?.removePrefix("gender_")
             if (found != null) {
-                return entries.firstOrNull { it.id == found } ?: MALE
+                return byId[found] ?: MALE
             }
-            return if (abs(fallbackSeed.hashCode()) % 2 == 0) MALE else FEMALE
+            return if ((fallbackSeed.hashCode() and 0x7FFFFFFF) % 2 == 0) MALE else FEMALE
         }
     }
 }
@@ -122,14 +125,18 @@ enum class HeroRace(
     );
 
     companion object {
+        private val byId: Map<String, HeroRace> = entries.associateBy { it.id }
+
+        internal fun fromId(id: String): HeroRace? = byId[id]
+
         fun token(race: HeroRace): String = "race_${race.id}"
 
         fun fromTokens(tokens: List<String>, fallbackSeed: String = ""): HeroRace {
             val found = tokens.firstOrNull { it.startsWith("race_") }?.removePrefix("race_")
             if (found != null) {
-                return entries.firstOrNull { it.id == found } ?: HUMAN
+                return byId[found] ?: HUMAN
             }
-            val idx = abs(fallbackSeed.hashCode()) % entries.size
+            val idx = (fallbackSeed.hashCode() and 0x7FFFFFFF) % entries.size
             return entries[idx]
         }
     }
@@ -245,18 +252,19 @@ object HeroIdentityCatalog {
         "Aurelia", "Dorian", "Freya", "Riven", "Mireille", "Lucian", "Elowen", "Zarek"
     )
 
+    private fun positiveHash(raw: String): Int = raw.hashCode() and 0x7FFFFFFF
+
     fun generateUniqueSeedCode(heroName: String = ""): String {
-        val raw = "${UUID.randomUUID()}-$heroName-${System.nanoTime()}"
-        val h1 = raw.hashCode()
-        val h2 = UUID.randomUUID().toString().hashCode()
-        val combined = ((h1.toLong() shl 32) xor (h2.toLong() and 0xFFFFFFFFL))
+        val uuid = UUID.randomUUID()
+        val rawMix = ("$uuid-$heroName-${System.nanoTime()}").hashCode().toLong()
+        val combined = (uuid.mostSignificantBits xor uuid.leastSignificantBits xor (rawMix shl 16))
         return "seed_" + java.lang.Long.toHexString(combined).takeLast(8).padStart(8, '0')
     }
 
     fun extractOrCreateSeed(tokens: List<String>, hero: HeroProfile): String {
         val existing = tokens.firstOrNull { it.startsWith("seed_") }
         if (existing != null && existing.length >= 9) return existing
-        val deterministic = abs((hero.userId + ":" + hero.heroName + ":" + hero.heroClass).hashCode())
+        val deterministic = positiveHash(hero.userId + ":" + hero.heroName + ":" + hero.heroClass)
             .toString(16)
             .padStart(8, '0')
             .take(8)
@@ -287,9 +295,28 @@ object HeroIdentityCatalog {
         custom: CharacterAppearanceCustom? = null
     ): CharacterAppearanceDna {
         val fallbackSeed = "${hero.userId}:${hero.heroName}:${hero.heroClass}"
-        val race = HeroRace.fromTokens(hero.unlockedNodeIds, fallbackSeed)
-        val gender = HeroGender.fromTokens(hero.unlockedNodeIds, fallbackSeed)
-        val seedCode = extractOrCreateSeed(hero.unlockedNodeIds, hero)
+        var rawRace: String? = null
+        var rawGender: String? = null
+        var rawSeed: String? = null
+        for (token in hero.unlockedNodeIds) {
+            when {
+                rawRace == null && token.startsWith("race_") -> rawRace = token.removePrefix("race_")
+                rawGender == null && token.startsWith("gender_") -> rawGender = token.removePrefix("gender_")
+                rawSeed == null && token.startsWith("seed_") && token.length >= 9 -> rawSeed = token
+            }
+            if (rawRace != null && rawGender != null && rawSeed != null) break
+        }
+        val race = if (rawRace != null) {
+            HeroRace.fromId(rawRace) ?: HeroRace.HUMAN
+        } else {
+            HeroRace.entries[positiveHash(fallbackSeed) % HeroRace.entries.size]
+        }
+        val gender = if (rawGender != null) {
+            HeroGender.fromId(rawGender) ?: HeroGender.MALE
+        } else {
+            if (positiveHash(fallbackSeed) % 2 == 0) HeroGender.MALE else HeroGender.FEMALE
+        }
+        val seedCode = rawSeed ?: ("seed_" + positiveHash(fallbackSeed).toString(16).padStart(8, '0').take(8))
         return resolveDnaFromParts(
             seedCode = seedCode,
             race = race,
@@ -301,9 +328,9 @@ object HeroIdentityCatalog {
     }
 
     fun customFromSeed(seedCode: String, race: HeroRace, gender: HeroGender, heroClass: HeroClass, heroName: String): CharacterAppearanceCustom {
-        val mix1 = abs("${seedCode}_${heroName}_${race.id}_${gender.id}_1".hashCode())
-        val mix2 = abs("${seedCode}_${heroClass.name}_${gender.id}_2".hashCode())
-        val mix3 = abs("${seedCode}_${race.id}_3".hashCode())
+        val mix1 = positiveHash("${seedCode}_${heroName}_${race.id}_${gender.id}_1")
+        val mix2 = positiveHash("${seedCode}_${heroClass.name}_${gender.id}_2")
+        val mix3 = positiveHash("${seedCode}_${race.id}_3")
         val pIdx = mix1 % accentPalette.size
         var sIdx = mix2 % secondaryPalette.size
         if (accentPalette[pIdx] == secondaryPalette[sIdx]) {
@@ -330,9 +357,9 @@ object HeroIdentityCatalog {
         heroName: String,
         custom: CharacterAppearanceCustom? = null
     ): CharacterAppearanceDna {
-        val mix1 = abs("${seedCode}_${heroName}_${race.id}_${gender.id}_1".hashCode())
-        val mix2 = abs("${seedCode}_${heroClass.name}_${gender.id}_2".hashCode())
-        val mix3 = abs("${seedCode}_${race.id}_3".hashCode())
+        val mix1 = positiveHash("${seedCode}_${heroName}_${race.id}_${gender.id}_1")
+        val mix2 = positiveHash("${seedCode}_${heroClass.name}_${gender.id}_2")
+        val mix3 = positiveHash("${seedCode}_${race.id}_3")
 
         val primary = if (custom != null) {
             accentPalette[custom.primaryAccentIndex.coerceIn(0, accentPalette.lastIndex)]

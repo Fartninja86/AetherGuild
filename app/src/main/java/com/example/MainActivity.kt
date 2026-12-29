@@ -1306,7 +1306,11 @@ private fun AetherguildRoot(
                                                 onMarkBastionTutorialDone = { viewModel.markBastionTutorialDone() },
                                                 onPlaySfx = { kind -> sfxPlayer.play(kind, audioState.masterMuted) },
                                                 onShiftMusicZone = { zone -> musicPlayer.setZone(zone) },
-                                                onStopCustomVoice = { voiceEngine.stop() }
+                                                onStopCustomVoice = { voiceEngine.stop() },
+                                                onDiscoverMapNode = { node -> viewModel.discoverMapNodeOnFoot(node) },
+                                                onGrantOpenWorldReward = { goldDelta, xpDelta, label ->
+                                                    viewModel.grantOpenWorldReward(hero, goldDelta, xpDelta, label)
+                                                }
                                             )
 
                                             MainTab.SPHERE_GRID -> SphereGridScreen(

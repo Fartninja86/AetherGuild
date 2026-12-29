@@ -731,8 +731,9 @@ fun MysteryDungeonScreen(
                                 Icon(if (isUnlocked) Icons.Rounded.Explore else Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text(
-                                    if (isUnlocked) "Enter Guild Dungeon (Lv.${questDungeon.minRecommendedLevel}+)"
-                                    else "Complete ${questDungeon.requiredQuestsCompleted - completedQuests} More Guild Quest(s)"
+                                    text = if (isUnlocked) "Enter Guild Dungeon (Lv.${questDungeon.minRecommendedLevel}+)"
+                                    else "Locked Expedition",
+                                    maxLines = 1
                                 )
                             }
                         }

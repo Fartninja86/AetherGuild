@@ -30,7 +30,11 @@ import com.example.model.TownDefenseStore
 import com.example.model.WallTier
 import com.example.ui.auth.GameTitleScreen
 import com.example.ui.auth.HeroCreationScreen
+import com.example.model.GameWorldCatalog
+import com.example.model.GuildRank
+import com.example.model.TownDayPhase
 import com.example.ui.screens.ActionCombatOverlay
+import com.example.ui.screens.ActionRpgWorldStage
 import com.example.ui.screens.BastionDefenseTab
 import com.example.ui.screens.MechanicsTutorialCatalog
 import com.example.ui.screens.TownBastionDefenseDialog
@@ -392,5 +396,78 @@ class TownDefenseAndLandscapeRobolectricTest {
         composeRule.onNodeWithTag("battle_cmd_guard").assertIsDisplayed()
         composeRule.onNodeWithTag("battle_cmd_skills").assertIsDisplayed()
         composeRule.onNodeWithText("Kael Lv.4").assertIsDisplayed()
+    }
+
+    @Test
+    fun actionRpgWalkableWorldRendersWithMovementMountAndNpcInteractions() {
+        val hero = HeroProfile(
+            userId = "arpg_hero_1",
+            heroName = "Valen",
+            heroClass = HeroClass.AETHERBLADE.name,
+            level = 5L,
+            gold = 350L,
+            ap = 120L
+        )
+        val companion = AetherCreature(id = "comp_spark", customName = "Spark", element = "EMBER")
+        val townInfo = GameWorldCatalog.townTiers.first()
+        var openedBastion = false
+        var openedWorldMap = false
+        var switchedCodex = false
+
+        composeRule.setContent {
+            AetherguildTheme {
+                ActionRpgWorldStage(
+                    hero = hero,
+                    villagers = emptyList(),
+                    activeCreature = companion,
+                    townDefenseState = TownDefenseState(wallLevel = 2, wallCurrentHp = 180),
+                    dayPhase = TownDayPhase.AFTERNOON,
+                    effectiveTier = 1,
+                    townInfo = townInfo,
+                    townActions = emptyList(),
+                    activeQuests = emptyList(),
+                    pendingGuildSummons = emptyList(),
+                    isGuildUnlocked = true,
+                    isGuildMember = true,
+                    guildRank = GuildRank.INITIATE,
+                    animationsEnabled = false,
+                    lowGraphicsMode = true,
+                    onOpenBastion = { openedBastion = true },
+                    onOpenWorldMap = { openedWorldMap = true },
+                    onOpenGuild = {},
+                    onAdvanceDayPhase = {},
+                    onOpenDungeon = {},
+                    onOpenArtisanShop = {},
+                    onOpenWatchMaster = {},
+                    onOpenVillager = {},
+                    onOpenTrilogy = {},
+                    onOpenTutorial = {},
+                    onOpenStory = {},
+                    onLaunchSurge = {},
+                    onStartBeginnerCombat = {},
+                    onStartQuestCombat = {},
+                    onRestAtLodgings = {},
+                    onPlaySfx = {},
+                    onSwitchToDirectoryCodex = { switchedCodex = true }
+                )
+            }
+        }
+
+        // 1. World canvas & stage presence
+        composeRule.onNodeWithTag("action_rpg_world_stage").assertIsDisplayed()
+
+        // 2. Interactive action controls: Mount toggle, Sprint button & Primary Action
+        composeRule.onNodeWithTag("action_mount_toggle").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("action_sprint_button").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("action_bar_primary_action").assertIsDisplayed().performClick()
+
+        // 3. Switch to Codex button
+        composeRule.onNodeWithTag("switch_to_directory_codex").assertIsDisplayed().performClick()
+        assertTrue("Switch to Directory Codex callback should be invoked", switchedCodex)
+
+        // 4. Tactical Drawer toggle
+        composeRule.onNodeWithTag("action_toggle_tactical_drawer").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("action_open_bastion_overview").assertIsDisplayed().performClick()
+        assertTrue("Bastion overview callback should be triggered", openedBastion)
     }
 }

@@ -184,13 +184,16 @@ object StageRatingCatalog {
     }
 
     fun resolveStartingStage(hero: HeroProfile): StartingStageRoll {
-        val rawRank = hero.unlockedNodeIds
-            .firstOrNull { it.startsWith(PREFIX_INIT_STAGE) }
-            ?.removePrefix(PREFIX_INIT_STAGE)
-            ?.toIntOrNull()
-        val rawAffinityId = hero.unlockedNodeIds
-            .firstOrNull { it.startsWith(PREFIX_INIT_AFFINITY) }
-            ?.removePrefix(PREFIX_INIT_AFFINITY)
+        var rawRank: Int? = null
+        var rawAffinityId: String? = null
+        for (token in hero.unlockedNodeIds) {
+            if (rawRank == null && token.startsWith(PREFIX_INIT_STAGE)) {
+                rawRank = token.removePrefix(PREFIX_INIT_STAGE).toIntOrNull()
+            } else if (rawAffinityId == null && token.startsWith(PREFIX_INIT_AFFINITY)) {
+                rawAffinityId = token.removePrefix(PREFIX_INIT_AFFINITY)
+            }
+            if (rawRank != null && rawAffinityId != null) break
+        }
 
         if (rawRank != null) {
             val clampedRank = rawRank.coerceIn(1, MAX_STARTING_STAGE_RANK)
@@ -199,8 +202,7 @@ object StageRatingCatalog {
         }
 
         // Legacy/fixture heroes without rolled tokens receive a deterministic F-stage baseline.
-        val hash = ("${hero.userId}:${hero.heroName}:${hero.heroClass}").hashCode()
-        val positive = if (hash == Int.MIN_VALUE) 0 else kotlin.math.abs(hash)
+        val positive = ("${hero.userId}:${hero.heroName}:${hero.heroClass}").hashCode() and 0x7FFFFFFF
         val rank = (positive % 4) + 1 // F • Low .. F • Peak
         val affinities = StartingStageAffinity.entries
         val affinity = affinities[(positive / 4) % affinities.size]
@@ -263,7 +265,8 @@ enum class StartingStageAffinity(
     );
 
     companion object {
-        fun fromId(id: String?): StartingStageAffinity? = entries.firstOrNull { it.id == id }
+        private val byId: Map<String, StartingStageAffinity> = entries.associateBy { it.id }
+        fun fromId(id: String?): StartingStageAffinity? = if (id == null) null else byId[id]
     }
 }
 
@@ -302,6 +305,10 @@ enum class BattleAnimationStyle(val displayName: String) {
     HEAL_BLOOM("Heal Bloom"),
     BEAST_ASSIST("Beast Rush"),
     GUARD_STANCE("Guard Ward"),
-    ENEMY_STRIKE("Foe Strike")
+    ENEMY_STRIKE("Foe Strike");
+
+    companion object {
+        val byName: Map<String, BattleAnimationStyle> = entries.associateBy { it.name }
+    }
 }
 

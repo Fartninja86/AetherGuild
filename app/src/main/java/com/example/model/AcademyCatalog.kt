@@ -622,7 +622,7 @@ object AcademyCatalog {
         )
         val topEntry = profScores.maxByOrNull { it.value }
         val topProf = if (topEntry != null && topEntry.value > 0L) topEntry.key else null
-        val heroClass = runCatching { HeroClass.valueOf(hero.heroClass) }.getOrNull()
+        val heroClass = hero.heroClassEnum()
         val academy = selectedAcademy(hero)
         val maxBond = creatures.maxOfOrNull { it.bond } ?: 0L
         val canBoostWeapon = GameWorldCatalog.canDirectUpgradeGear(hero.weaponTier)

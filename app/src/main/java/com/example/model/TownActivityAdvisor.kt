@@ -80,77 +80,27 @@ object TownActivityAdvisor {
             val supplyDone = GuildQuestCatalog.isBeginnerSupplyDone(hero)
             items += TownActionItem(
                 id = "town_guild_join",
-                title = when {
-                    beginnerActive && supplyDone -> "Initiation 2/2: Combat Test vs. Guild Dummy"
-                    beginnerActive -> "Initiation 1/2: Supply Match & Combat Test"
-                    else -> "Join the Adventurer's Guild"
-                },
-                subtitle = when {
-                    beginnerActive && supplyDone -> "Face the Ironbound Training Dummy to earn your Guild Skill Rating & Crest!"
-                    beginnerActive -> "Complete the Supply Match first, then pass the Guild Dummy Combat Test."
-                    else -> "Sign up for the Beginner Quest (Supply Match + Combat Test) to earn your Skill Rating."
-                },
-                ctaLabel = when {
-                    beginnerActive && supplyDone -> "Combat Test"
-                    beginnerActive -> "Part 1/2"
-                    else -> "Open Guild"
-                },
-                kind = if (beginnerActive) TownActionKind.ACTIVE_QUEST else TownActionKind.GUILD_HALL,
-                isReadyNow = true,
-                categoryTag = "Guild",
-                targetId = beginner.id
-            )
-        } else {
-            val availableContracts = GuildQuestCatalog.availableQuestsToAccept(hero, dynamicQuests)
-            items += TownActionItem(
-                id = "town_guild_board",
-                title = "Adventurer's Guild (${activeQuests.size} Active • ${availableContracts.size} Open)",
-                subtitle = "Accept new town or dungeon contracts, check Skill Rating & roll AI quests.",
+                title = "Adventurer's Guild",
+                subtitle = "Visit the Guild Hall to check your Rank standing & Skill Rating.",
                 ctaLabel = "Open Guild",
                 kind = TownActionKind.GUILD_HALL,
-                isReadyNow = availableContracts.isNotEmpty(),
+                isReadyNow = true,
+                categoryTag = "Guild"
+            )
+        } else {
+            items += TownActionItem(
+                id = "town_guild_board",
+                title = "Adventurer's Guild Hall",
+                subtitle = "Check Guild Rank standing, council roster & Skill Rating.",
+                ctaLabel = "Open Guild",
+                kind = TownActionKind.GUILD_HALL,
+                isReadyNow = true,
                 categoryTag = "Guild"
             )
         }
 
-        // 2. Active Quests ready to launch right now
-        activeQuests.forEach { quest ->
-            val beginnerSupplyDone = quest.category == QuestCategory.BEGINNER_TRIAL && GuildQuestCatalog.isBeginnerSupplyDone(hero)
-            items += TownActionItem(
-                id = "town_active_${quest.id}",
-                title = if (quest.category == QuestCategory.BEGINNER_TRIAL) {
-                    if (beginnerSupplyDone) "Initiation (2/2): Guild Dummy Combat Test"
-                    else "Initiation (1/2): Supply Sorting Trial"
-                } else {
-                    "Active Quest: ${quest.title}"
-                },
-                subtitle = "+${quest.rewardGold}G • +${quest.rewardAp} AP • ${quest.category.label}",
-                ctaLabel = when (quest.category) {
-                    QuestCategory.BEGINNER_TRIAL -> if (beginnerSupplyDone) "Combat Test" else "Part 1/2"
-                    QuestCategory.TOWN_MATCH, QuestCategory.TOWN_HIDDEN_OBJECTS -> "Play"
-                    QuestCategory.TOWN_PATROL_COMBAT -> "Battle"
-                    QuestCategory.DUNGEON_EXPEDITION -> "Dungeon"
-                },
-                kind = TownActionKind.ACTIVE_QUEST,
-                isReadyNow = true,
-                categoryTag = "Quest",
-                targetId = quest.id
-            )
-        }
-
-        // 2b. Triggered Equipment Quality Breakthrough Quests
-        GameWorldCatalog.activeBreakthroughQuests(hero).forEach { qQuest ->
-            items += TownActionItem(
-                id = "town_quality_${qQuest.id}",
-                title = qQuest.title,
-                subtitle = "${qQuest.giver} • ${qQuest.fromQuality.displayName} Max -> ${qQuest.toQuality.displayName} Tier 1/10",
-                ctaLabel = "Breakthrough",
-                kind = TownActionKind.QUALITY_QUEST,
-                isReadyNow = true,
-                categoryTag = "Quality",
-                targetId = qQuest.id
-            )
-        }
+        // All uncompleted quests are intentionally hidden outside the Live Quest Tracker.
+        // Completed quests are shown exclusively in the Live Quest Tracker.
 
         // 3. Villager 3-Stage Story Chapters ready + Open Shops
         GameWorldCatalog.villagers.forEach { bp ->

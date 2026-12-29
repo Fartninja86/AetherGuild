@@ -613,7 +613,7 @@ class ExampleUnitTest {
     assertEquals(com.example.model.EquipmentQuality.UNCOMMON, charmQuest!!.fromQuality)
     assertEquals(com.example.model.EquipmentQuality.RARE, charmQuest.toQuality)
 
-    // TownActivityAdvisor surfaces both triggered Quality Breakthrough Quests
+    // TownActivityAdvisor hides uncompleted Quality Breakthrough Quests (only completed quests show in Live Quest Tracker)
     val directory = com.example.model.TownActivityAdvisor.buildTownDirectory(
       hero = cappedCommon,
       villagers = emptyList(),
@@ -623,7 +623,7 @@ class ExampleUnitTest {
       endgameState = com.example.data.EndgameProgressionState()
     )
     val qActions = directory.filter { it.kind == com.example.model.TownActionKind.QUALITY_QUEST }
-    assertEquals(2, qActions.size)
+    assertEquals(0, qActions.size)
 
     // Completing quest enters Uncommon Tier 1/10 (rank 11), and ceiling is Celestial Tier 10/10 (rank 70)
     val uncommonWeapon = com.example.model.GameWorldCatalog.weaponGearInfo(HeroClass.AETHERBLADE, 11L)
@@ -1568,6 +1568,186 @@ class ExampleUnitTest {
     assertEquals("Mist Initiate", com.example.model.CultivationCatalog.realmForQi(100).title)
     assertEquals("Astral Immortal", com.example.model.CultivationCatalog.realmForQi(1500).title)
     assertTrue(com.example.model.CultivationCatalog.realmForQi(1500).bonusAtk > com.example.model.CultivationCatalog.realmForQi(0).bonusAtk)
+  }
+
+  @Test
+  fun racesClassesAndDestiniesAuditInvariantsHold() {
+    // 1. All races resolve cleanly via O(1) tokens and stat caps fit every Race+Class combo
+    HeroRace.entries.forEach { race ->
+      assertEquals(race, HeroRace.fromTokens(listOf(HeroRace.token(race))))
+      assertTrue(race.portraitResId != 0)
+    }
+
+    // 2. All 17 HeroClasses have valid startNodeId, starterSpeciesId, previews, and ascension match
+    HeroClass.entries.forEach { hc ->
+      assertEquals(hc, HeroClass.fromRaw(hc.name))
+      assertNotNull("startNodeId missing for $hc", SphereGridCatalog.findNode(hc.startNodeId))
+      assertEquals(hc.starterSpeciesId, com.example.model.GameWorldCatalog.speciesById(hc.starterSpeciesId).id)
+      assertTrue("Expected 3 preview skills for $hc", hc.skillPreviewOptions.size == 3)
+      hc.skillPreviewOptions.forEach { opt ->
+        assertNotNull(opt.animationStyle())
+      }
+      val recommendedCount = com.example.model.AscensionClass.entries.count { it.isRecommendedFor(hc) }
+      assertEquals("Expected exactly 1 recommended ascension path for $hc", 1, recommendedCount)
+    }
+
+    // 3. Max combined base stats fit inside Studio stat bar ceilings (200 / 30 / 32 / 30 / 28)
+    val maxHp = HeroClass.entries.maxOf { hc -> HeroRace.entries.maxOf { hc.baseHp + it.hpBonus } }
+    val maxAtk = HeroClass.entries.maxOf { hc -> HeroRace.entries.maxOf { hc.baseAtk + it.atkBonus } }
+    val maxMag = HeroClass.entries.maxOf { hc -> HeroRace.entries.maxOf { hc.baseMag + it.magBonus } }
+    val maxDef = HeroClass.entries.maxOf { hc -> HeroRace.entries.maxOf { hc.baseDef + it.defBonus } }
+    val maxSpd = HeroClass.entries.maxOf { hc -> HeroRace.entries.maxOf { hc.baseSpd + it.spdBonus } }
+    assertTrue("maxHp=$maxHp exceeds 200", maxHp <= 200)
+    assertTrue("maxAtk=$maxAtk exceeds 30", maxAtk <= 30)
+    assertTrue("maxMag=$maxMag exceeds 32", maxMag <= 32)
+    assertTrue("maxDef=$maxDef exceeds 30", maxDef <= 30)
+    assertTrue("maxSpd=$maxSpd exceeds 28", maxSpd <= 28)
+
+    // 4. Destiny tokens (init_stage_r_* AND init_aff_*) are strictly protected under overflow
+    com.example.model.StartingStageAffinity.entries.forEach { aff ->
+      val roll = com.example.model.StartingStageRoll(
+        rating = com.example.model.StageRatingCatalog.fromRank(8),
+        affinity = aff
+      )
+      val tokens = com.example.model.StageRatingCatalog.buildStartingStageTokens(emptyList(), roll)
+      tokens.forEach { tok ->
+        assertTrue(
+          "Destiny token '$tok' must be protected by HeroProfileTokenGuard",
+          com.example.model.HeroProfileTokenGuard.isProtectedToken(tok)
+        )
+      }
+      val fillers = (1..650).map { "filler_log_$it" }
+      val merged = com.example.model.HeroProfileTokenGuard.mergeTokens(fillers, tokens)
+      val resolved = com.example.model.StageRatingCatalog.resolveStartingStage(
+        HeroProfile(userId = "audit", unlockedNodeIds = merged)
+      )
+      assertEquals(8, resolved.rating.rank)
+      assertEquals(aff, resolved.affinity)
+    }
+
+    // 5. Higher-tier Paragon/Nexus highestTitle is never overwritten by a starter node appearing later
+    val heroWithOrder = HeroProfile(
+      userId = "audit",
+      heroClass = HeroClass.AETHERBLADE.name,
+      unlockedNodeIds = listOf("apex_forgemaster", "nx_core", "ab_start")
+    )
+    val computed = SphereGridCatalog.computeStats(heroWithOrder, null)
+    assertEquals("Celestial Forge Cleave", computed.highestSkillTitle)
+  }
+
+  @Test
+  fun fastTravelPricingAndVisitedOnlyGating() {
+    val nodes = com.example.model.MountAndWorldMapCatalog.mapNodes
+    val oakhaven = nodes.first { it.id == "oakhaven" }
+    val timberwind = nodes.first { it.id == "timberwind_crossroads" }
+    val moonbrook = nodes.first { it.id == "moonbrook_stables" }
+    val cinderwatch = nodes.first { it.id == "cinderwatch" }
+    val aurelia = nodes.first { it.id == "aurelia_capital" }
+
+    // Distinct per-town travel prices, ascending by remoteness
+    val distinctPrices = nodes.map { it.fastTravelCostGold }.distinct()
+    assertEquals(nodes.size, distinctPrices.size)
+    assertTrue(oakhaven.fastTravelCostGold < timberwind.fastTravelCostGold)
+    assertTrue(timberwind.fastTravelCostGold < moonbrook.fastTravelCostGold)
+    assertTrue(moonbrook.fastTravelCostGold < cinderwatch.fastTravelCostGold)
+    assertTrue(cinderwatch.fastTravelCostGold < aurelia.fastTravelCostGold)
+
+    val story = com.example.model.NomadStoryProgress()
+    val freshState = com.example.model.MountAndTravelState(
+      currentMapNodeId = oakhaven.id,
+      visitedNodeIds = setOf(oakhaven.id)
+    )
+    // Unlocked but unvisited cannot be fast-traveled to
+    assertTrue(freshState.isNodeUnlocked(timberwind, story))
+    assertFalse(freshState.hasVisited(timberwind.id))
+    assertFalse(freshState.canFastTravelTo(timberwind, story, heroGold = 500L))
+
+    // Once visited, requires sufficient gold and must not be current node
+    val visitedState = freshState.copy(
+      currentMapNodeId = oakhaven.id,
+      visitedNodeIds = setOf(oakhaven.id, timberwind.id)
+    )
+    assertFalse(visitedState.canFastTravelTo(timberwind, story, heroGold = timberwind.fastTravelCostGold - 1))
+    assertTrue(visitedState.canFastTravelTo(timberwind, story, heroGold = timberwind.fastTravelCostGold))
+    assertFalse(visitedState.canFastTravelTo(oakhaven, story, heroGold = 500L))
+  }
+
+  @Test
+  fun completedQuestTrackerExcludesActiveQuests() {
+    val hero = HeroProfile(
+      userId = "quest_audit",
+      unlockedNodeIds = listOf(
+        "q_act_iron_bounty",
+        "q_done_slime_cleanup",
+        "q_act_lost_relic",
+        "q_done_ash_watch"
+      )
+    )
+    val titles = com.example.model.GuildQuestCatalog.completedQuestTitles(hero)
+    assertEquals(2, titles.size)
+    assertTrue(titles.any { it.contains("Slime", ignoreCase = true) })
+    assertTrue(titles.any { it.contains("Ash", ignoreCase = true) })
+    assertFalse(titles.any { it.contains("Iron", ignoreCase = true) })
+    assertFalse(titles.any { it.contains("Relic", ignoreCase = true) })
+  }
+
+  @Test
+  fun walkableWorldEnemiesAndDungeonZonesAreValid() {
+    val foes = com.example.ui.screens.WalkableWorldCatalog.defaultOpenWorldEnemies(heroLevel = 5)
+    assertTrue(foes.size >= 5)
+    foes.forEach { foe ->
+      assertTrue(foe.hp > 0 && foe.hp == foe.maxHp)
+      assertTrue(foe.rewardGold > 0L && foe.rewardXp > 0L)
+    }
+
+    val zones = com.example.ui.screens.WalkableWorldCatalog.dungeonZones(heroLevel = 5)
+    assertTrue(zones.size >= 3)
+    zones.forEach { zone ->
+      assertTrue("Zone ${zone.id} must have a boss", zone.enemies.any { it.isBoss })
+      assertTrue("Zone ${zone.id} must have chests", zone.chests.isNotEmpty())
+      assertTrue("Zone ${zone.id} must have pillars", zone.pillars.isNotEmpty())
+    }
+  }
+
+  @Test
+  fun wildEventsEngineSpawnsAllKindsIncludingTreasureFruitAndWellspring() {
+    com.example.ui.screens.WildEventKind.entries.forEach { kind ->
+      val event = com.example.ui.screens.WildEventsEngine.spawnRandom(
+        heroLevel = 4,
+        seed = 42,
+        preferredKind = kind
+      )
+      assertEquals(kind, event.kind)
+      assertTrue(event.rewardGold > 0L && event.rewardXp > 0L)
+      assertTrue(event.remainingTicks > 0)
+      if (kind == com.example.ui.screens.WildEventKind.BAD_WEATHER) {
+        assertTrue(event.weather != com.example.ui.screens.WildWeatherType.NONE)
+        assertTrue(event.hazards.isNotEmpty())
+      }
+      if (kind == com.example.ui.screens.WildEventKind.TREASURE_DROP) {
+        assertTrue(event.crates.any { it.kind == com.example.ui.screens.WildNodeKind.TREASURE_CHEST })
+      }
+      if (kind == com.example.ui.screens.WildEventKind.CULTIVATION_FRUIT) {
+        assertTrue(event.crates.any { it.kind == com.example.ui.screens.WildNodeKind.CULTIVATION_FRUIT && it.healsHero })
+      }
+      if (kind == com.example.ui.screens.WildEventKind.WELLSPRING_GUARDIAN) {
+        assertTrue(event.actors.any { it.isBoss })
+        assertTrue(event.crates.any { it.kind == com.example.ui.screens.WildNodeKind.WELLSPRING && it.requiresGuardianClear && it.healsHero })
+      }
+    }
+
+    // Faction hostility rules
+    val guard = com.example.ui.screens.WildFaction.ALLIED_GUARD
+    val survivor = com.example.ui.screens.WildFaction.SURVIVOR
+    val alpha = com.example.ui.screens.WildFaction.MONSTER_ALPHA
+    val beta = com.example.ui.screens.WildFaction.MONSTER_BETA
+    val raider = com.example.ui.screens.WildFaction.HOSTILE_RAIDER
+    assertFalse(guard.attacksPlayer)
+    assertFalse(survivor.attacksPlayer)
+    assertTrue(alpha.isHostileTo(beta))
+    assertTrue(beta.isHostileTo(alpha))
+    assertTrue(guard.isHostileTo(raider))
+    assertFalse(survivor.isHostileTo(raider))
   }
 }
 

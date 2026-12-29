@@ -88,7 +88,8 @@ data class WorldMapNode(
     val accentHex: Long,
     val linkedStoryTown: StoryTownId? = null,
     val unlockedByDefault: Boolean = false,
-    val travelGoldReward: Long = 18L,
+    val fastTravelCostGold: Long = 20L,
+    val travelGoldReward: Long = 0L,
     val travelMountXp: Long = 22L,
     val travelProfXp: Long = 18L,
     val facilities: List<String> = emptyList()
@@ -169,7 +170,8 @@ object MountAndWorldMapCatalog {
             accentHex = 0xFF5EE2A0,
             linkedStoryTown = StoryTownId.OAKHAVEN,
             unlockedByDefault = true,
-            travelGoldReward = 14L,
+            fastTravelCostGold = 15L,
+            travelGoldReward = 0L,
             travelMountXp = 20L,
             travelProfXp = 18L,
             facilities = listOf("Guild Hall", "Town Forge", "Swiftfoot Stables")
@@ -184,7 +186,8 @@ object MountAndWorldMapCatalog {
             yFraction = 0.56f,
             accentHex = 0xFF4CC4E8,
             unlockedByDefault = true,
-            travelGoldReward = 22L,
+            fastTravelCostGold = 30L,
+            travelGoldReward = 0L,
             travelMountXp = 26L,
             travelProfXp = 24L,
             facilities = listOf("Meadow Cup Track", "Roadhouse Market", "Wild Grazing")
@@ -199,7 +202,8 @@ object MountAndWorldMapCatalog {
             yFraction = 0.28f,
             accentHex = 0xFFA28CFF,
             unlockedByDefault = true,
-            travelGoldReward = 26L,
+            fastTravelCostGold = 45L,
+            travelGoldReward = 0L,
             travelMountXp = 30L,
             travelProfXp = 26L,
             facilities = listOf("Skiff Hangar", "Saddle Outfitter", "Skyline Trials")
@@ -215,7 +219,8 @@ object MountAndWorldMapCatalog {
             accentHex = 0xFFFF7043,
             linkedStoryTown = StoryTownId.CINDERWATCH,
             unlockedByDefault = false,
-            travelGoldReward = 34L,
+            fastTravelCostGold = 70L,
+            travelGoldReward = 0L,
             travelMountXp = 38L,
             travelProfXp = 32L,
             facilities = listOf("Foundry Cup", "Magitek Foundry", "Smuggler Wharf")
@@ -231,7 +236,8 @@ object MountAndWorldMapCatalog {
             accentHex = 0xFFE3B341,
             linkedStoryTown = StoryTownId.AURELIA_CAPITAL,
             unlockedByDefault = false,
-            travelGoldReward = 48L,
+            fastTravelCostGold = 110L,
+            travelGoldReward = 0L,
             travelMountXp = 52L,
             travelProfXp = 42L,
             facilities = listOf("Grand Prix", "Celestial Saddlery", "Imperial Spire")

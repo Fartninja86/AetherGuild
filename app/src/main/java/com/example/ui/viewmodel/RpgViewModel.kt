@@ -1084,26 +1084,78 @@ class RpgViewModel(
             _transient.update { it.copy(errorMessage = "${node.name} is still locked in the storyline.") }
             return
         }
-        val activeStats = currentState.activeMountStats()
+        if (!currentState.hasVisited(node.id)) {
+            _transient.update {
+                it.copy(errorMessage = "You have never been to ${node.name} before. Discover it on foot first to unlock Fast Travel.")
+            }
+            return
+        }
         val alreadyThere = currentState.currentMapNodeId == node.id
         if (alreadyThere) {
             _transient.update { it.copy(bannerMessage = "Already stationed at ${node.name}.") }
             return
         }
-        val updated = mountStore?.recordFastTravel(node) ?: currentState
-        node.linkedStoryTown?.let { storyStore?.selectTown(it) }
-        val newStats = updated.activeMountStats()
-        val leveledUp = newStats.level > activeStats.level
-        val profUp = newStats.profRank != activeStats.profRank
-        val travelGold = node.travelGoldReward + activeStats.profRank.travelGoldBonus
+        val cost = node.fastTravelCostGold
+        if (hero.gold < cost) {
+            _transient.update {
+                it.copy(errorMessage = "Need ${cost}G to fast travel to ${node.name} (you have ${hero.gold}G).")
+            }
+            return
+        }
+        val activeStats = currentState.activeMountStats()
 
         viewModelScope.launch {
-            repository.updateHeroFields(mapOf("gold" to (hero.gold + travelGold))).onSuccess {
+            repository.updateHeroFields(mapOf("gold" to (hero.gold - cost))).onSuccess {
+                val updated = mountStore?.recordFastTravel(node) ?: currentState
+                node.linkedStoryTown?.let { storyStore?.selectTown(it) }
+                val newStats = updated.activeMountStats()
+                val leveledUp = newStats.level > activeStats.level
+                val profUp = newStats.profRank != activeStats.profRank
                 val lvMsg = if (leveledUp) " • ${newStats.mount.name} Lv.${newStats.level}!" else ""
                 val prMsg = if (profUp) " • Rider Rank: ${newStats.profRank.label}!" else ""
                 _transient.update {
                     it.copy(
-                        bannerMessage = "Fast-traveled to ${node.name} on ${activeStats.mount.name} (${activeStats.fastTravelSecondsSavedLabel}) • +${travelGold}G, +${node.travelMountXp} Mount XP$lvMsg$prMsg"
+                        bannerMessage = "Fast-traveled to ${node.name} (-${cost}G) on ${activeStats.mount.name} • +${node.travelMountXp} Mount XP$lvMsg$prMsg"
+                    )
+                }
+            }.onFailure { err ->
+                _transient.update { it.copy(errorMessage = err.localizedMessage ?: "Fast travel failed.") }
+            }
+        }
+    }
+
+    fun discoverMapNodeOnFoot(node: com.example.model.WorldMapNode) {
+        val currentState = mountTravelState.value
+        if (!currentState.isNodeUnlocked(node, storyProgress.value)) {
+            _transient.update { it.copy(errorMessage = "${node.name} is still sealed beyond the mist.") }
+            return
+        }
+        val firstTime = !currentState.hasVisited(node.id)
+        mountStore?.markVisited(node)
+        node.linkedStoryTown?.let { storyStore?.selectTown(it) }
+        _transient.update {
+            it.copy(
+                bannerMessage = if (firstTime) {
+                    "Discovered ${node.name}! Fast Travel (${node.fastTravelCostGold}G) is now unlocked."
+                } else {
+                    "Arrived in ${node.name}."
+                }
+            )
+        }
+    }
+
+    fun grantOpenWorldReward(hero: HeroProfile, goldDelta: Long, xpDelta: Long, label: String) {
+        val safeGold = (hero.gold + goldDelta.coerceAtLeast(0L)).coerceAtMost(999_999_999L)
+        val safeXp = (hero.xp + xpDelta.coerceAtLeast(0L))
+        val updates = mutableMapOf<String, Any>("gold" to safeGold)
+        if (xpDelta > 0L) {
+            updates["xp"] = safeXp
+        }
+        viewModelScope.launch {
+            repository.updateHeroFields(updates).onSuccess {
+                _transient.update {
+                    it.copy(
+                        bannerMessage = "$label: +${goldDelta}G" + if (xpDelta > 0L) ", +${xpDelta} XP" else ""
                     )
                 }
             }
