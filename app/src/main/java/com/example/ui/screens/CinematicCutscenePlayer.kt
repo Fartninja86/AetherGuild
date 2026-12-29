@@ -97,6 +97,7 @@ fun CinematicCutscenePlayer(
     cutscene: CinematicCutscene,
     animationsEnabled: Boolean = true,
     lowGraphicsMode: Boolean = false,
+    animationResolution: com.example.data.AnimationResolutionPreference = com.example.data.AnimationResolutionPreference.AUTO,
     onPlaySfx: (SoundEffectKind) -> Unit = {},
     onShiftMusicZone: (AmbientMusicZone) -> Unit = {},
     onSpeakVoiceCue: (speakerTag: String, voiceName: String, actingDirection: String, line: String) -> Unit = { _, _, _, _ -> },
@@ -236,12 +237,13 @@ fun CinematicCutscenePlayer(
                                 }
                         )
 
-                        // Atmospheric Movie FX Layer (respects Android Lite & lowGraphicsMode!)
+                        // Atmospheric Movie FX Layer (respects Android Lite, lowGraphicsMode & 480p/720p resolution!)
                         if (animationsEnabled) {
                             CutsceneAtmosphereCanvas(
                                 fxKind = activeSlide.fxKind,
                                 progress = fxProgress,
                                 lowGraphicsMode = lowGraphicsMode,
+                                animationResolution = animationResolution,
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
@@ -481,13 +483,15 @@ private fun CutsceneAtmosphereCanvas(
     fxKind: CutsceneFxKind,
     progress: Float,
     lowGraphicsMode: Boolean,
+    animationResolution: com.example.data.AnimationResolutionPreference,
     modifier: Modifier = Modifier
 ) {
+    val is480p = lowGraphicsMode || animationResolution == com.example.data.AnimationResolutionPreference.P480
     val count = when {
-        lowGraphicsMode -> 14
-        fxKind == CutsceneFxKind.RAIN -> 42
-        fxKind == CutsceneFxKind.STARLIGHT_RIFT -> 34
-        else -> 24
+        is480p -> 12
+        fxKind == CutsceneFxKind.RAIN -> 38
+        fxKind == CutsceneFxKind.STARLIGHT_RIFT -> 30
+        else -> 22
     }
     val rainColor = remember { Color(0x66B3E5FC) }
     val emberOrange = remember { Color(0xAAFF7043) }

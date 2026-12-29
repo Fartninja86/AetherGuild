@@ -83,6 +83,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.R
+import com.example.data.AnimationResolutionPreference
 import com.example.data.GraphicsModePreference
 import com.example.data.GraphicsPerformanceState
 import com.example.data.ScreenOrientationPreference
@@ -119,6 +120,7 @@ fun GameTitleScreen(
     onNewGame: () -> Unit,
     onSelectGraphicsMode: (GraphicsModePreference) -> Unit,
     onSelectOrientationMode: (ScreenOrientationPreference) -> Unit = {},
+    onSelectAnimationResolution: (AnimationResolutionPreference) -> Unit = {},
     onToggleMusicMuted: () -> Unit,
     onToggleSfxMuted: () -> Unit,
     onToggleVoiceMuted: () -> Unit,
@@ -587,6 +589,7 @@ fun GameTitleScreen(
             voiceMuted = voiceMuted,
             onSelectGraphicsMode = onSelectGraphicsMode,
             onSelectOrientationMode = onSelectOrientationMode,
+            onSelectAnimationResolution = onSelectAnimationResolution,
             onToggleMusicMuted = onToggleMusicMuted,
             onToggleSfxMuted = onToggleSfxMuted,
             onToggleVoiceMuted = onToggleVoiceMuted,
@@ -656,6 +659,7 @@ private fun GameOptionsDialog(
     voiceMuted: Boolean,
     onSelectGraphicsMode: (GraphicsModePreference) -> Unit,
     onSelectOrientationMode: (ScreenOrientationPreference) -> Unit,
+    onSelectAnimationResolution: (AnimationResolutionPreference) -> Unit,
     onToggleMusicMuted: () -> Unit,
     onToggleSfxMuted: () -> Unit,
     onToggleVoiceMuted: () -> Unit,
@@ -717,6 +721,34 @@ private fun GameOptionsDialog(
                             )
                             Text(
                                 text = orient.subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+
+                Text("Animation Resolution (480p / 720p)", style = MaterialTheme.typography.titleSmall, color = AetherCyan)
+                AnimationResolutionPreference.entries.forEach { res ->
+                    val selected = perfState.animationResolution == res
+                    Surface(
+                        color = if (selected) ObsidianSurfaceHigh else ObsidianBg,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(if (selected) 1.8.dp else 1.dp, if (selected) AetherCyan else ObsidianOutline),
+                        onClick = { onSelectAnimationResolution(res) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("options_anim_res_${res.name.lowercase()}")
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Text(
+                                text = res.label,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = if (selected) AetherCyan else Color.White
+                            )
+                            Text(
+                                text = res.subtitle,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

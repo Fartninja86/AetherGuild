@@ -412,9 +412,9 @@ private fun AetherguildRoot(
         }
     }
 
-    var showTitleScreen by rememberSaveable { mutableStateOf(true) }
+    var showTitleScreen by rememberSaveable { mutableStateOf(false) }
     var inNewGameCreator by rememberSaveable { mutableStateOf(false) }
-    var showOpeningMovie by remember { mutableStateOf(false) }
+    var showOpeningMovie by rememberSaveable { mutableStateOf(true) }
     var showHandbookFromTitle by remember { mutableStateOf(false) }
     val appearanceRev by CharacterAppearanceBus.revision.collectAsStateWithLifecycle()
 
@@ -473,6 +473,7 @@ private fun AetherguildRoot(
                     cutscene = CinematicCutsceneCatalog.forOpeningPrologue(hero?.heroName ?: detectedDisplayName.ifBlank { "Exile" }),
                     animationsEnabled = perfState.animationsEnabled,
                     lowGraphicsMode = perfState.lowGraphicsMode,
+                    animationResolution = perfState.animationResolution,
                     onPlaySfx = { kind -> sfxPlayer.play(kind, audioState.masterMuted) },
                     onShiftMusicZone = { zone -> musicPlayer.setZone(zone) },
                     onSpeakVoiceCue = { tag, voice, direction, line ->
@@ -484,7 +485,11 @@ private fun AetherguildRoot(
                         )
                     },
                     onStopVoice = { voiceEngine.stop() },
-                    onDismiss = { showOpeningMovie = false }
+                    onDismiss = {
+                        sfxPlayer.play(SoundEffectKind.CINEMATIC_CHIME, audioState.masterMuted)
+                        showOpeningMovie = false
+                        showTitleScreen = true
+                    }
                 )
             } else if (showHandbookFromTitle) {
                 GameMechanicsTutorialDialog(onDismiss = { showHandbookFromTitle = false })
@@ -511,6 +516,7 @@ private fun AetherguildRoot(
                     },
                     onSelectGraphicsMode = { pref -> perfManager.setPreference(pref) },
                     onSelectOrientationMode = { mode -> perfManager.setOrientationPreference(mode) },
+                    onSelectAnimationResolution = { res -> perfManager.setAnimationResolutionPreference(res) },
                     onToggleMusicMuted = { musicPlayer.toggleMasterMute() },
                     onToggleSfxMuted = { sfxPlayer.toggleSfxMute() },
                     onToggleVoiceMuted = toggleAllVoices,
