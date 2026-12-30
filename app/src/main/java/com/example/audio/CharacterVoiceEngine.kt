@@ -4,6 +4,8 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.util.Log
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
@@ -15,6 +17,7 @@ import com.google.firebase.ai.type.SpeechConfig
 import com.google.firebase.ai.type.Voice
 import com.google.firebase.ai.type.generationConfig
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -29,21 +32,25 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Character voice definition backed by Gemini 3.1 Flash TTS neural voice actors.
- * Each character uses a unique prebuilt voice + inline director prompt (no robotic Android TTS).
+ * Character voice definition backed by Gemini 3.1 Flash TTS neural voice actors,
+ * with tuned pitch/rate hints if an offline on-device speech fallback is ever needed.
  */
 data class NeuralVoiceSpec(
     val voiceId: String,
     val prebuiltVoiceName: String,
-    val actingDirection: String
+    val actingDirection: String,
+    val fallbackPitch: Float = 1.0f,
+    val fallbackRate: Float = 1.0f
 )
 
 /**
@@ -180,10 +187,17 @@ class CharacterVoiceEngine(context: Context) {
     private val _lastError = MutableStateFlow<String?>(null)
     val lastError: StateFlow<String?> = _lastError.asStateFlow()
 
+    private val _isUsingFallbackVoice = MutableStateFlow(false)
+    val isUsingFallbackVoice: StateFlow<Boolean> = _isUsingFallbackVoice.asStateFlow()
+
     @Volatile
     private var activeJob: Job? = null
     @Volatile
     private var activeTrack: AudioTrack? = null
+    @Volatile
+    private var fallbackTts: TextToSpeech? = null
+    @Volatile
+    private var fallbackTtsReady: Boolean = false
     @Volatile
     private var lastAutoKey: String? = null
     @Volatile
@@ -217,9 +231,11 @@ class CharacterVoiceEngine(context: Context) {
 
         stopPlaybackOnly()
         _lastError.value = null
+        _isUsingFallbackVoice.value = false
         _activeSpeakerTag.value = speakerTag
 
         activeJob = scope.launch {
+            var cloudFailureMessage: String? = null
             try {
                 // 1. Check bounded disk cache first for instant replay (zero network cost)
                 val cached = readFromCache(key)
@@ -227,8 +243,20 @@ class CharacterVoiceEngine(context: Context) {
                     cached
                 } else {
                     _isSynthesizing.value = true
-                    val fetched = synthesizeFromGemini(spec, cleaned)
-                    _isSynthesizing.value = false
+                    var fetched: DecodedPcmAudio? = null
+                    try {
+                        fetched = synthesizeFromGemini(spec, cleaned)
+                    } catch (e: TimeoutCancellationException) {
+                        Log.w(TAG, "Gemini TTS timed out for $speakerTag (${spec.prebuiltVoiceName}); trying device voice fallback", e)
+                        cloudFailureMessage = "Character voice timed out. Tap Hear Voice to retry."
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Gemini TTS failed for $speakerTag (${spec.prebuiltVoiceName}); trying device voice fallback", e)
+                        cloudFailureMessage = e.localizedMessage ?: "Character voice unavailable right now."
+                    } finally {
+                        _isSynthesizing.value = false
+                    }
                     if (fetched != null) {
                         writeToCache(key, fetched)
                     }
@@ -236,17 +264,18 @@ class CharacterVoiceEngine(context: Context) {
                 }
 
                 currentCoroutineContext().ensureActive()
-                if (audio == null || audio.pcmBytes.isEmpty()) {
-                    _lastError.value = "Voice clip returned empty audio."
-                    clearActiveState(speakerTag)
+                if (audio != null && audio.pcmBytes.isNotEmpty()) {
+                    _isUsingFallbackVoice.value = false
+                    playPcm(audio, speakerTag)
                     return@launch
                 }
 
-                playPcm(audio, speakerTag)
-            } catch (e: TimeoutCancellationException) {
-                Log.e(TAG, "Character voice timed out for $speakerTag (${spec.prebuiltVoiceName})", e)
-                _lastError.value = "Character voice timed out. Tap Speak to retry."
-                clearActiveState(speakerTag)
+                // 2. Resilient on-device TextToSpeech fallback when offline or cloud TTS returned empty/errored
+                val spokeLocally = speakWithSystemTtsFallback(cleaned, spec, speakerTag)
+                if (!spokeLocally) {
+                    _lastError.value = cloudFailureMessage ?: "Voice clip returned empty audio."
+                    clearActiveState(speakerTag)
+                }
             } catch (e: CancellationException) {
                 clearActiveState(speakerTag)
                 throw e
@@ -349,6 +378,110 @@ class CharacterVoiceEngine(context: Context) {
         }
     }
 
+    private suspend fun ensureSystemTts(): TextToSpeech? = withContext(Dispatchers.Main) {
+        if (released) return@withContext null
+        val existing = fallbackTts
+        if (existing != null && fallbackTtsReady) return@withContext existing
+
+        val ready = CompletableDeferred<Boolean>()
+        var instance: TextToSpeech? = null
+        val created = runCatching {
+            instance = TextToSpeech(appContext) { status ->
+                val ok = status == TextToSpeech.SUCCESS
+                fallbackTtsReady = ok
+                if (ok) {
+                    runCatching {
+                        instance?.setAudioAttributes(
+                            AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_GAME)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                                .build()
+                        )
+                        val langRes = instance?.isLanguageAvailable(Locale.US) ?: TextToSpeech.LANG_NOT_SUPPORTED
+                        if (langRes >= TextToSpeech.LANG_AVAILABLE) {
+                            instance?.language = Locale.US
+                        }
+                    }
+                }
+                if (!ready.isCompleted) ready.complete(ok)
+            }
+            instance
+        }.getOrNull() ?: return@withContext null
+
+        val ok = withTimeoutOrNull(SYSTEM_TTS_INIT_TIMEOUT_MS) { ready.await() } == true
+        if (!ok || released) {
+            runCatching { created.shutdown() }
+            if (fallbackTts === created) {
+                fallbackTts = null
+                fallbackTtsReady = false
+            }
+            return@withContext null
+        }
+        fallbackTts = created
+        created
+    }
+
+    private suspend fun speakWithSystemTtsFallback(
+        cleanedLine: String,
+        spec: NeuralVoiceSpec,
+        speakerTag: String
+    ): Boolean {
+        val tts = ensureSystemTts() ?: return false
+        currentCoroutineContext().ensureActive()
+
+        val utteranceId = "${speakerTag}_${System.nanoTime()}"
+        val done = CompletableDeferred<Boolean>()
+
+        return withContext(Dispatchers.Main) {
+            if (released) return@withContext false
+            _isUsingFallbackVoice.value = true
+            _isSpeaking.value = true
+            try {
+                tts.setPitch(spec.fallbackPitch.coerceIn(0.62f, 1.45f))
+                tts.setSpeechRate(spec.fallbackRate.coerceIn(0.80f, 1.25f))
+                tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(id: String?) {
+                        if (id == utteranceId) {
+                            _isSpeaking.value = true
+                        }
+                    }
+
+                    override fun onDone(id: String?) {
+                        if (id == utteranceId && !done.isCompleted) {
+                            done.complete(true)
+                        }
+                    }
+
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(id: String?) {
+                        if (id == utteranceId && !done.isCompleted) {
+                            done.complete(false)
+                        }
+                    }
+
+                    override fun onError(id: String?, errorCode: Int) {
+                        if (id == utteranceId && !done.isCompleted) {
+                            done.complete(false)
+                        }
+                    }
+                })
+                val result = tts.speak(cleanedLine, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+                if (result != TextToSpeech.SUCCESS) {
+                    return@withContext false
+                }
+                withTimeoutOrNull(SYSTEM_TTS_SPEAK_TIMEOUT_MS) { done.await() } ?: true
+            } catch (e: CancellationException) {
+                runCatching { tts.stop() }
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "System TTS fallback playback failed for $speakerTag", e)
+                false
+            } finally {
+                clearActiveState(speakerTag)
+            }
+        }
+    }
+
     private fun clearActiveState(speakerTag: String) {
         if (_activeSpeakerTag.value == speakerTag) {
             _isSynthesizing.value = false
@@ -415,14 +548,19 @@ class CharacterVoiceEngine(context: Context) {
             }
         }
         activeTrack = null
+        runCatching { fallbackTts?.stop() }
         _isSynthesizing.value = false
         _isSpeaking.value = false
+        _isUsingFallbackVoice.value = false
         _activeSpeakerTag.value = null
     }
 
     fun release() {
         released = true
         stopPlaybackOnly()
+        runCatching { fallbackTts?.shutdown() }
+        fallbackTts = null
+        fallbackTtsReady = false
         modelCache.clear()
         scope.cancel()
     }
@@ -431,6 +569,8 @@ class CharacterVoiceEngine(context: Context) {
         private const val TAG = "CharacterVoiceEngine"
         private const val TTS_MODEL_NAME = "gemini-3.1-flash-tts-preview"
         private const val CACHE_FOLDER = "ai_character_voices"
-        private const val SYNTH_TIMEOUT_MS = 28_000L
+        private const val SYNTH_TIMEOUT_MS = 18_000L
+        private const val SYSTEM_TTS_INIT_TIMEOUT_MS = 4_000L
+        private const val SYSTEM_TTS_SPEAK_TIMEOUT_MS = 14_000L
     }
 }

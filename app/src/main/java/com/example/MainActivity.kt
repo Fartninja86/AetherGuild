@@ -341,7 +341,11 @@ private fun AetherguildRoot(
     val isGuildVoiceSpeaking = isGuildVoiceSpeakingRaw || isGuildVoiceSynthesizing
     val activeGuildSpeakerId by guildVoice.activeSpeakerId.collectAsStateWithLifecycle()
     val isGuildVoiceMuted by guildVoice.isMuted.collectAsStateWithLifecycle()
+    val voiceEngineSpeaking by voiceEngine.isSpeaking.collectAsStateWithLifecycle()
+    val voiceEngineSynthesizing by voiceEngine.isSynthesizing.collectAsStateWithLifecycle()
+    val activeVoiceSpeakerTag by voiceEngine.activeSpeakerTag.collectAsStateWithLifecycle()
     val voiceError by voiceEngine.lastError.collectAsStateWithLifecycle()
+    val isHeroStudioVoiceTag = activeVoiceSpeakerTag == "hero_studio_audition"
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, musicPlayer, sfxPlayer, voiceEngine, teacherVoice, guildVoice) {
         val observer = LifecycleEventObserver { _, event ->
@@ -755,7 +759,33 @@ private fun AetherguildRoot(
                     suggestedName = detectedDisplayName,
                     isGuest = isGuest,
                     lowGraphicsMode = perfState.lowGraphicsMode,
+                    isVoiceSynthesizing = voiceEngineSynthesizing && isHeroStudioVoiceTag,
+                    isVoiceSpeaking = voiceEngineSpeaking && isHeroStudioVoiceTag,
+                    voiceStatusError = voiceError,
+                    onPreviewHeroVoice = { race, gender, archetype ->
+                        val previewSpec = HeroIdentityCatalog.resolveHeroVoiceSpec(
+                            race = race,
+                            gender = gender,
+                            archetype = archetype
+                        )
+                        voiceEngine.speak(
+                            speakerTag = "hero_studio_audition",
+                            spec = NeuralVoiceSpec(
+                                voiceId = previewSpec.voiceId,
+                                prebuiltVoiceName = previewSpec.prebuiltVoiceName,
+                                actingDirection = previewSpec.actingDirection,
+                                fallbackPitch = previewSpec.fallbackPitch,
+                                fallbackRate = previewSpec.fallbackRate
+                            ),
+                            rawLine = previewSpec.sampleLine,
+                            force = true
+                        )
+                    },
+                    onStopHeroVoice = {
+                        voiceEngine.stop()
+                    },
                     onBackToTitle = {
+                        voiceEngine.stop()
                         inNewGameCreator = false
                         showTitleScreen = true
                     },

@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.aetherguild.vrkmtp"
     minSdk = 24
     targetSdk = 37
-    versionCode = 17
-    versionName = "17.0"
+    versionCode = 19
+    versionName = "19.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

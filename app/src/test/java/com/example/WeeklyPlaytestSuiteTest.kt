@@ -1,10 +1,13 @@
 package com.example
 
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import com.example.audio.AmbientMusicZone
 import com.example.audio.AmbientSynthEngine
@@ -45,6 +48,7 @@ import org.junit.Rule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -557,5 +561,107 @@ class WeeklyPlaytestSuiteTest {
         val endgameStore = com.example.data.EndgamePrefsStore(context, testUid)
         assertEquals(0, endgameStore.state.value.spireBestFloor)
         assertTrue(endgameStore.state.value.hintsEnabled)
+    }
+
+    @Test
+    fun characterVoiceCatalog_everyRaceHasDistinctFemaleAndMaleVoicesAcrossAllArchetypes() {
+        val allBaseActorPairs = mutableSetOf<String>()
+        HeroRace.entries.forEach { race ->
+            val femaleSpec = HeroIdentityCatalog.resolveHeroVoiceSpec(race, HeroGender.FEMALE, HeroVoiceArchetype.RESOLUTE)
+            val maleSpec = HeroIdentityCatalog.resolveHeroVoiceSpec(race, HeroGender.MALE, HeroVoiceArchetype.RESOLUTE)
+            assertNotEquals(
+                "Female and Male voices for ${race.displayName} must use distinct prebuilt voice actors",
+                femaleSpec.prebuiltVoiceName,
+                maleSpec.prebuiltVoiceName
+            )
+            assertTrue(
+                "Female pitch should be higher than Male pitch for ${race.displayName}",
+                femaleSpec.fallbackPitch > maleSpec.fallbackPitch
+            )
+            allBaseActorPairs += femaleSpec.prebuiltVoiceName
+            allBaseActorPairs += maleSpec.prebuiltVoiceName
+
+            HeroGender.entries.forEach { gender ->
+                HeroVoiceArchetype.entries.forEach { archetype ->
+                    val spec = HeroIdentityCatalog.resolveHeroVoiceSpec(race, gender, archetype)
+                    assertTrue(spec.voiceId.isNotBlank())
+                    assertTrue(spec.prebuiltVoiceName.isNotBlank())
+                    assertTrue(spec.actorLabel.contains(gender.displayName))
+                    assertTrue(spec.actorLabel.contains(race.displayName))
+                    assertTrue(spec.actingDirection.isNotBlank())
+                    assertTrue(spec.sampleLine.contains(archetype.battleCry))
+                    assertTrue(spec.fallbackPitch in 0.62f..1.45f)
+                    assertTrue(spec.fallbackRate in 0.82f..1.18f)
+                }
+            }
+        }
+        assertEquals("Expected 10 distinct voice actors across all 5 races x 2 genders", 10, allBaseActorPairs.size)
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp")
+    fun characterStudio_selectingEveryRaceGenderAndVoiceTriggersAudition() {
+        val heardPreviews = mutableListOf<Triple<HeroRace, HeroGender, HeroVoiceArchetype>>()
+        var stopCount = 0
+        var isSpeakingState by androidx.compose.runtime.mutableStateOf(false)
+
+        composeRule.setContent {
+            AetherguildTheme {
+                HeroCreationScreen(
+                    isBusy = false,
+                    statusMessage = null,
+                    errorMessage = null,
+                    suggestedName = "Lyra",
+                    isGuest = true,
+                    lowGraphicsMode = true,
+                    isVoiceSpeaking = isSpeakingState,
+                    onPreviewHeroVoice = { race, gender, archetype ->
+                        heardPreviews += Triple(race, gender, archetype)
+                    },
+                    onStopHeroVoice = {
+                        stopCount++
+                        isSpeakingState = false
+                    },
+                    onCreateHero = { _, _, _, _, _, _, _ -> }
+                )
+            }
+        }
+
+        // Audition both Male and Female across every single race
+        HeroRace.entries.forEach { race ->
+            composeRule.onNodeWithTag("race_card_${race.id}").performScrollTo().performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("gender_option_female").performScrollTo().performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("gender_option_male").performScrollTo().performClick()
+            composeRule.waitForIdle()
+
+            assertTrue(
+                "Expected Female audition for ${race.displayName}, got=$heardPreviews",
+                heardPreviews.any { it.first == race && it.second == HeroGender.FEMALE }
+            )
+            assertTrue(
+                "Expected Male audition for ${race.displayName}, got=$heardPreviews",
+                heardPreviews.any { it.first == race && it.second == HeroGender.MALE }
+            )
+        }
+
+        // Audition via quick Hear Voice button at top
+        val beforeQuick = heardPreviews.size
+        composeRule.onNodeWithTag("gender_voice_preview_button").performScrollTo().performClick()
+        assertEquals(beforeQuick + 1, heardPreviews.size)
+
+        // Audition Voice Archetype chip & bottom Hear Voice card button
+        composeRule.onNodeWithTag("voice_archetype_fierce").performScrollTo().performClick()
+        assertTrue(heardPreviews.last().third == HeroVoiceArchetype.FIERCE)
+
+        composeRule.onNodeWithTag("hero_voice_audition_button").performScrollTo().performClick()
+        assertTrue(heardPreviews.size >= beforeQuick + 3)
+
+        // When voice is actively speaking, clicking audition button invokes onStopHeroVoice
+        isSpeakingState = true
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("hero_voice_audition_button").performScrollTo().performClick()
+        assertEquals(1, stopCount)
     }
 }

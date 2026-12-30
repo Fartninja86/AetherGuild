@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -28,15 +29,19 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Female
 import androidx.compose.material.icons.rounded.Male
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Replay
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -111,13 +116,23 @@ internal fun AppearanceStudioTab(
     selectedRace: HeroRace,
     customLook: CharacterAppearanceCustom,
     lowGraphicsMode: Boolean = false,
+    isVoiceSynthesizing: Boolean = false,
+    isVoiceSpeaking: Boolean = false,
+    voiceStatusError: String? = null,
     onSelectGender: (HeroGender) -> Unit,
     onSelectRace: (HeroRace) -> Unit,
-    onUpdateLook: (CharacterAppearanceCustom) -> Unit
+    onUpdateLook: (CharacterAppearanceCustom) -> Unit,
+    onPreviewVoice: (() -> Unit)? = null,
+    onStopVoice: (() -> Unit)? = null
 ) {
+    val activeVoiceSpec = remember(selectedRace, selectedGender, customLook.voiceArchetype) {
+        HeroIdentityCatalog.resolveHeroVoiceSpec(selectedRace, selectedGender, customLook.voiceArchetype)
+    }
+    val voiceActive = isVoiceSynthesizing || isVoiceSpeaking
+
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         // Gender / Body Silhouette
-        StudioSectionLabel("Silhouette & Crest")
+        StudioSectionLabel("Silhouette & Voice")
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             HeroGender.entries.forEach { gender ->
                 val selected = selectedGender == gender
@@ -146,6 +161,92 @@ internal fun AppearanceStudioTab(
                             text = gender.displayName,
                             style = MaterialTheme.typography.titleSmall,
                             color = if (selected) GuildGold else Color.White
+                        )
+                    }
+                }
+            }
+        }
+
+        // Quick Race + Gender Voice Audition Bar (always visible above ancestry cards)
+        Surface(
+            color = ObsidianSurface,
+            shape = RoundedCornerShape(14.dp),
+            border = BorderStroke(
+                width = if (voiceActive) 1.5.dp else 1.dp,
+                color = if (voiceActive) GuildGold else ObsidianOutline
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("gender_race_voice_bar")
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.RecordVoiceOver,
+                    contentDescription = null,
+                    tint = if (voiceActive) GuildGold else AetherCyan,
+                    modifier = Modifier.size(20.dp)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = activeVoiceSpec.actorLabel,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = if (voiceActive) GuildGold else Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = when {
+                            voiceStatusError != null -> voiceStatusError
+                            isVoiceSynthesizing -> "Preparing ${selectedGender.displayName} ${selectedRace.displayName} voice..."
+                            isVoiceSpeaking -> "Playing ${customLook.voiceArchetype.label} audition..."
+                            else -> "Tap Female/Male, Race, or Hear Voice to audition"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (voiceStatusError != null) EmberCoral else AetherCyan,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                OutlinedButton(
+                    onClick = {
+                        if (voiceActive && onStopVoice != null) {
+                            onStopVoice()
+                        } else {
+                            onPreviewVoice?.invoke()
+                        }
+                    },
+                    enabled = onPreviewVoice != null,
+                    border = BorderStroke(1.dp, if (voiceActive) EmberCoral else GuildGold),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("gender_voice_preview_button")
+                ) {
+                    if (isVoiceSynthesizing) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(14.dp),
+                            strokeWidth = 2.dp,
+                            color = GuildGold
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("Stop", color = GuildGold, maxLines = 1)
+                    } else {
+                        Icon(
+                            imageVector = if (isVoiceSpeaking) Icons.Rounded.Stop else Icons.AutoMirrored.Rounded.VolumeUp,
+                            contentDescription = if (isVoiceSpeaking) "Stop voice preview" else "Hear ${selectedGender.displayName} ${selectedRace.displayName} voice",
+                            tint = if (isVoiceSpeaking) EmberCoral else GuildGold,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (isVoiceSpeaking) "Stop" else "Hear Voice",
+                            color = if (isVoiceSpeaking) EmberCoral else GuildGold,
+                            maxLines = 1
                         )
                     }
                 }
@@ -314,9 +415,16 @@ internal fun AppearanceStudioTab(
 
         // HD Studio Textures, Lighting, Hair, Eyes, Ornaments, Body Build, Aura & Voice
         HdCustomizationPanel(
+            selectedRace = selectedRace,
+            selectedGender = selectedGender,
             customLook = customLook,
             lowGraphicsMode = lowGraphicsMode,
-            onUpdateLook = onUpdateLook
+            isVoiceSynthesizing = isVoiceSynthesizing,
+            isVoiceSpeaking = isVoiceSpeaking,
+            voiceStatusError = voiceStatusError,
+            onUpdateLook = onUpdateLook,
+            onPreviewVoice = onPreviewVoice,
+            onStopVoice = onStopVoice
         )
     }
 }

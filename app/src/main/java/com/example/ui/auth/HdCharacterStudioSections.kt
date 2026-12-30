@@ -15,19 +15,25 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Hd
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -40,6 +46,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -66,12 +73,15 @@ import com.example.model.BodyBuildOption
 import com.example.model.CharacterAppearanceCustom
 import com.example.model.HairStyleOption
 import com.example.model.HeroAuraPreset
+import com.example.model.HeroGender
 import com.example.model.HeroIdentityCatalog
 import com.example.model.HeroOrnamentStyle
+import com.example.model.HeroRace
 import com.example.model.HeroVoiceArchetype
 import com.example.model.StudioLightingMood
 import com.example.ui.theme.AetherCyan
 import com.example.ui.theme.AmethystArcane
+import com.example.ui.theme.EmberCoral
 import com.example.ui.theme.GuildGold
 import com.example.ui.theme.ObsidianBg
 import com.example.ui.theme.ObsidianOutline
@@ -188,11 +198,22 @@ internal fun HdArmorTextureOverlay(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun HdCustomizationPanel(
+    selectedRace: HeroRace,
+    selectedGender: HeroGender,
     customLook: CharacterAppearanceCustom,
     lowGraphicsMode: Boolean,
-    onUpdateLook: (CharacterAppearanceCustom) -> Unit
+    isVoiceSynthesizing: Boolean = false,
+    isVoiceSpeaking: Boolean = false,
+    voiceStatusError: String? = null,
+    onUpdateLook: (CharacterAppearanceCustom) -> Unit,
+    onPreviewVoice: (() -> Unit)? = null,
+    onStopVoice: (() -> Unit)? = null
 ) {
     val effectiveHd = customLook.hdTexturesEnabled && !lowGraphicsMode
+    val voiceSpec = remember(selectedRace, selectedGender, customLook.voiceArchetype) {
+        HeroIdentityCatalog.resolveHeroVoiceSpec(selectedRace, selectedGender, customLook.voiceArchetype)
+    }
+    val voiceActive = isVoiceSynthesizing || isVoiceSpeaking
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         // HD Textures / Lite Toggle Card
@@ -443,7 +464,7 @@ internal fun HdCustomizationPanel(
             }
         }
 
-        // Voice Archetype & Battle Cry Preview
+        // Voice Archetype & Race/Gender Voice Audition
         StudioSectionLabel("Voice Archetype & Battle Cry")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             HeroVoiceArchetype.entries.forEach { voice ->
@@ -472,26 +493,99 @@ internal fun HdCustomizationPanel(
         }
         Surface(
             color = ObsidianSurface,
-            shape = RoundedCornerShape(12.dp),
-            border = BorderStroke(1.dp, ObsidianOutline),
-            modifier = Modifier.fillMaxWidth()
+            shape = RoundedCornerShape(14.dp),
+            border = BorderStroke(if (voiceActive) 1.5.dp else 1.dp, if (voiceActive) GuildGold else ObsidianOutline),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("hero_voice_audition_card")
         ) {
-            Row(
+            Column(
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.RecordVoiceOver,
-                    contentDescription = null,
-                    tint = AetherCyan,
-                    modifier = Modifier.size(18.dp)
-                )
-                Text(
-                    text = "\"${customLook.voiceArchetype.battleCry}\"",
-                    style = MaterialTheme.typography.bodySmall.copy(fontStyle = FontStyle.Italic),
-                    color = Color(0xFFE3E8F7)
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.RecordVoiceOver,
+                        contentDescription = null,
+                        tint = if (voiceActive) GuildGold else AetherCyan,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = voiceSpec.actorLabel,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = GuildGold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "\"${voiceSpec.sampleLine}\"",
+                            style = MaterialTheme.typography.bodySmall.copy(fontStyle = FontStyle.Italic),
+                            color = Color(0xFFE3E8F7)
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = when {
+                            voiceStatusError != null -> voiceStatusError
+                            isVoiceSynthesizing -> "Synthesizing voice clip..."
+                            isVoiceSpeaking -> "Playing voice preview..."
+                            else -> "Tap Hear Voice to audition"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (voiceStatusError != null) EmberCoral else AetherCyan,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp)
+                    )
+                    Button(
+                        onClick = {
+                            if (voiceActive && onStopVoice != null) {
+                                onStopVoice()
+                            } else {
+                                onPreviewVoice?.invoke()
+                            }
+                        },
+                        enabled = onPreviewVoice != null,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (voiceActive) EmberCoral else GuildGold,
+                            contentColor = ObsidianBg
+                        ),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("hero_voice_audition_button")
+                    ) {
+                        if (isVoiceSynthesizing) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = ObsidianBg
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text("Stop", style = MaterialTheme.typography.labelLarge)
+                        } else {
+                            Icon(
+                                imageVector = if (isVoiceSpeaking) Icons.Rounded.Stop else Icons.AutoMirrored.Rounded.VolumeUp,
+                                contentDescription = if (isVoiceSpeaking) "Stop voice audition" else "Hear character voice",
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = if (isVoiceSpeaking) "Stop" else "Hear Voice",
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
+                    }
+                }
             }
         }
     }

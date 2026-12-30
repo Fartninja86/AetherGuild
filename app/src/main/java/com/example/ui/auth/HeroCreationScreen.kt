@@ -66,6 +66,7 @@ import com.example.model.HeroClass
 import com.example.model.HeroGender
 import com.example.model.HeroIdentityCatalog
 import com.example.model.HeroRace
+import com.example.model.HeroVoiceArchetype
 import com.example.model.StageRatingCatalog
 import com.example.model.StartingStageRoll
 import com.example.ui.components.HeroPortraitAvatarFromDna
@@ -97,6 +98,11 @@ fun HeroCreationScreen(
     suggestedName: String = "",
     isGuest: Boolean = true,
     lowGraphicsMode: Boolean = false,
+    isVoiceSynthesizing: Boolean = false,
+    isVoiceSpeaking: Boolean = false,
+    voiceStatusError: String? = null,
+    onPreviewHeroVoice: ((HeroRace, HeroGender, HeroVoiceArchetype) -> Unit)? = null,
+    onStopHeroVoice: (() -> Unit)? = null,
     onBackToTitle: (() -> Unit)? = null,
     onGoogleSignIn: (() -> Unit)? = null,
     onCreateHero: (
@@ -110,6 +116,7 @@ fun HeroCreationScreen(
     ) -> Unit
 ) {
     BackHandler(enabled = onBackToTitle != null) {
+        onStopHeroVoice?.invoke()
         onBackToTitle?.invoke()
     }
 
@@ -176,7 +183,10 @@ fun HeroCreationScreen(
                     ) {
                         if (onBackToTitle != null) {
                             IconButton(
-                                onClick = onBackToTitle,
+                                onClick = {
+                                    onStopHeroVoice?.invoke()
+                                    onBackToTitle()
+                                },
                                 modifier = Modifier.testTag("studio_back_to_title")
                             ) {
                                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back to title screen", tint = GuildGold)
@@ -220,7 +230,11 @@ fun HeroCreationScreen(
 
             val showcaseStage: @Composable (Modifier) -> Unit = { mod ->
                 val effectiveHd = customLook.hdTexturesEnabled && !lowGraphicsMode
-                val stageHeight = if (isLandscapeWide) 186.dp else 204.dp
+                val stageHeight = when {
+                    isLandscapeWide -> 186.dp
+                    maxHeight < 640.dp -> 152.dp
+                    else -> 204.dp
+                }
                 Surface(
                     color = Color(0xCC0D1124),
                     shape = RoundedCornerShape(20.dp),
@@ -448,9 +462,28 @@ fun HeroCreationScreen(
                                 selectedRace = selectedRace,
                                 customLook = customLook,
                                 lowGraphicsMode = lowGraphicsMode,
-                                onSelectGender = { selectedGender = it },
-                                onSelectRace = { selectedRace = it },
-                                onUpdateLook = { customLook = it }
+                                isVoiceSynthesizing = isVoiceSynthesizing,
+                                isVoiceSpeaking = isVoiceSpeaking,
+                                voiceStatusError = voiceStatusError,
+                                onSelectGender = { gender ->
+                                    selectedGender = gender
+                                    onPreviewHeroVoice?.invoke(selectedRace, gender, customLook.voiceArchetype)
+                                },
+                                onSelectRace = { race ->
+                                    selectedRace = race
+                                    onPreviewHeroVoice?.invoke(race, selectedGender, customLook.voiceArchetype)
+                                },
+                                onUpdateLook = { updated ->
+                                    val voiceChanged = updated.voiceArchetype != customLook.voiceArchetype
+                                    customLook = updated
+                                    if (voiceChanged) {
+                                        onPreviewHeroVoice?.invoke(selectedRace, selectedGender, updated.voiceArchetype)
+                                    }
+                                },
+                                onPreviewVoice = {
+                                    onPreviewHeroVoice?.invoke(selectedRace, selectedGender, customLook.voiceArchetype)
+                                },
+                                onStopVoice = onStopHeroVoice
                             )
                             StudioStep.CLASS -> ClassStudioTab(
                                 selectedClass = selectedClass,
@@ -527,6 +560,7 @@ fun HeroCreationScreen(
                         } else {
                             Button(
                                 onClick = {
+                                    onStopHeroVoice?.invoke()
                                     onCreateHero(
                                         heroName.trim().ifBlank { "Aldric" },
                                         selectedClass,

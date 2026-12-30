@@ -230,6 +230,16 @@ enum class HeroAuraPreset(val label: String) {
     EMERALD_PETALS("Petals")
 }
 
+data class HeroVoicePreviewSpec(
+    val voiceId: String,
+    val prebuiltVoiceName: String,
+    val actorLabel: String,
+    val actingDirection: String,
+    val sampleLine: String,
+    val fallbackPitch: Float,
+    val fallbackRate: Float
+)
+
 data class CharacterAppearanceCustom(
     val primaryAccentIndex: Int = 0,
     val secondaryAccentIndex: Int = 1,
@@ -550,6 +560,132 @@ object HeroIdentityCatalog {
             ornamentStyle = ornament,
             auraPreset = aura,
             hdTexturesEnabled = hdEnabled
+        )
+    }
+
+    fun resolveHeroVoiceSpec(
+        race: HeroRace,
+        gender: HeroGender,
+        archetype: HeroVoiceArchetype
+    ): HeroVoicePreviewSpec {
+        data class BaseVoice(
+            val prebuiltVoiceName: String,
+            val timbreLabel: String,
+            val raceActingNotes: String,
+            val raceCue: String,
+            val basePitch: Float,
+            val baseRate: Float
+        )
+
+        val base = when (race) {
+            HeroRace.HUMAN -> when (gender) {
+                HeroGender.FEMALE -> BaseVoice(
+                    prebuiltVoiceName = "Kore",
+                    timbreLabel = "Crisp Vanguard",
+                    raceActingNotes = "a passionate, fiery young female Oakhaven vanguard brimming with fierce loyalty, fierce courage, and unyielding determination in her voice",
+                    raceCue = "By Oakhaven's blazing hearth, I stake my soul and carve our dawn!",
+                    basePitch = 1.12f,
+                    baseRate = 1.02f
+                )
+                HeroGender.MALE -> BaseVoice(
+                    prebuiltVoiceName = "Iapetus",
+                    timbreLabel = "Warm Pathfinder",
+                    raceActingNotes = "a rugged, deeply earnest male Oakhaven pathfinder whose voice carries war-worn grit, warm camaraderie, and absolute unwavering resolve",
+                    raceCue = "No dark rift shall ever shatter the sacred oath of Oakhaven!",
+                    basePitch = 0.86f,
+                    baseRate = 0.96f
+                )
+            }
+            HeroRace.SYLVAN_ELF -> when (gender) {
+                HeroGender.FEMALE -> BaseVoice(
+                    prebuiltVoiceName = "Leda",
+                    timbreLabel = "Starleaf Lyric",
+                    raceActingNotes = "an intense, luminous female Sylvan Elf ranger whose voice rings with electric grace, wild ancient passion, and deadly focus",
+                    raceCue = "Listen closely... the Starleaf canopy weeps fire before my arrow strikes!",
+                    basePitch = 1.20f,
+                    baseRate = 1.05f
+                )
+                HeroGender.MALE -> BaseVoice(
+                    prebuiltVoiceName = "Umbriel",
+                    timbreLabel = "Silverwind Ranger",
+                    raceActingNotes = "a sharp, wind-whipped male Sylvan Elf scout speaking with swift, breathless urgency and fierce tactical pride",
+                    raceCue = "Faster than the howling Starleaf gale! Unseen, untamed, untethered!",
+                    basePitch = 0.98f,
+                    baseRate = 1.04f
+                )
+            }
+            HeroRace.IRONHEART_DWARF -> when (gender) {
+                HeroGender.FEMALE -> BaseVoice(
+                    prebuiltVoiceName = "Sulafat",
+                    timbreLabel = "Deepforge Shieldmaiden",
+                    raceActingNotes = "a thunderous, fiercely proud female Ironheart Dwarf smith whose voice rumbles with volcanic warmth, hearty laughter, and unbreakable rock-solid grit",
+                    raceCue = "Forged in the living heart of Deepforge stone! Try and budge this shield!",
+                    basePitch = 0.92f,
+                    baseRate = 0.92f
+                )
+                HeroGender.MALE -> BaseVoice(
+                    prebuiltVoiceName = "Algenib",
+                    timbreLabel = "Anvil Thunder",
+                    raceActingNotes = "a boisterous, gravelly male Ironheart Dwarf veteran bursting with joyous battle thunder, booming laughter, and unstoppable frontline bravado",
+                    raceCue = "Ha! Deepforge iron sings louder than any cowering monster!",
+                    basePitch = 0.70f,
+                    baseRate = 0.88f
+                )
+            }
+            HeroRace.DRAKKIN -> when (gender) {
+                HeroGender.FEMALE -> BaseVoice(
+                    prebuiltVoiceName = "Erinome",
+                    timbreLabel = "Emberscale Duelist",
+                    raceActingNotes = "a smoldering, dangerous female Drakkin duelist whose voice vibrates with crackling dragonfire fury, arrogant pride, and lethal excitement",
+                    raceCue = "Dragonfire courses through every vein! Taste the burning edge of my blade!",
+                    basePitch = 1.04f,
+                    baseRate = 1.03f
+                )
+                HeroGender.MALE -> BaseVoice(
+                    prebuiltVoiceName = "Fenrir",
+                    timbreLabel = "Cinderwyrm Roar",
+                    raceActingNotes = "a ferocious, deep-throated male Drakkin warrior whose voice drips with volcanic malice, primal dominance, and roaring battle lust",
+                    raceCue = "Emberscale fury burns hotter than any forge! Bow before the flame!",
+                    basePitch = 0.74f,
+                    baseRate = 0.94f
+                )
+            }
+            HeroRace.STARBOUND_ASTRALI -> when (gender) {
+                HeroGender.FEMALE -> BaseVoice(
+                    prebuiltVoiceName = "Aoede",
+                    timbreLabel = "Celestial Chime",
+                    raceActingNotes = "a mesmerizing, hypnotic female Starbound Astrali mystic whose voice echoes with cosmic wonder, divine majesty, and piercing starlight intensity",
+                    raceCue = "Across the fractured nebula veil, ancient stellar judgment calls out!",
+                    basePitch = 1.16f,
+                    baseRate = 0.95f
+                )
+                HeroGender.MALE -> BaseVoice(
+                    prebuiltVoiceName = "Charon",
+                    timbreLabel = "Astral Oracle",
+                    raceActingNotes = "a commanding, echoing male Starbound Astrali oracle whose voice booms with ancient gravitas, starry authority, and terrifying temporal power",
+                    raceCue = "The constellations themselves bow and turn at my whispered command, traveler.",
+                    basePitch = 0.78f,
+                    baseRate = 0.90f
+                )
+            }
+        }
+
+        val (styleDirection, pitchOffset, rateOffset) = when (archetype) {
+            HeroVoiceArchetype.RESOLUTE -> Triple("Deliver with immense emotional weight, unyielding heroic conviction, and defiant chest resonance.", 0.0f, 0.0f)
+            HeroVoiceArchetype.ARCANE -> Triple("Deliver with crackling mystical intensity, breathless wonder, and powerful arcane authority.", 0.03f, -0.03f)
+            HeroVoiceArchetype.FIERCE -> Triple("Deliver with explosive, adrenaline-soaked battle fury, raw edge, and furious combat aggression.", -0.03f, 0.06f)
+            HeroVoiceArchetype.SERENE -> Triple("Deliver with breathtakingly deep emotional calm, profound inner peace, and commanding spiritual grace.", 0.02f, -0.05f)
+            HeroVoiceArchetype.WANDERER -> Triple("Deliver with rugged charm, adventurous swagger, cheeky warmth, and road-worn storytelling life.", 0.02f, 0.02f)
+        }
+
+        return HeroVoicePreviewSpec(
+            voiceId = "hero_${race.id}_${gender.id}_${archetype.name.lowercase()}",
+            prebuiltVoiceName = base.prebuiltVoiceName,
+            actorLabel = "${gender.displayName} ${race.displayName} • ${base.timbreLabel} (${base.prebuiltVoiceName})",
+            actingDirection = "Voice Acting Performance Directives: Speak as ${base.raceActingNotes}. $styleDirection Ensure high emotional realism, dynamic phrasing, and theatrical soul.",
+            sampleLine = "${base.raceCue} ${archetype.battleCry}",
+            fallbackPitch = (base.basePitch + pitchOffset).coerceIn(0.62f, 1.45f),
+            fallbackRate = (base.baseRate + rateOffset).coerceIn(0.82f, 1.18f)
         )
     }
 }
