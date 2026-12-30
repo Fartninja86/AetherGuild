@@ -394,6 +394,75 @@ class RpgViewModel(
         }
     }
 
+    /**
+     * One-shot automatic repair for legacy or corrupted saved hero documents whose token list
+     * or numeric counters exceed Firestore rule bounds (which otherwise triggers repeated errors).
+     */
+    fun repairHeroSaveIfNeeded(hero: HeroProfile) {
+        val rawMap = mapOf<String, Any>(
+            "heroName" to hero.heroName,
+            "heroClass" to hero.heroClass,
+            "level" to hero.level,
+            "xp" to hero.xp,
+            "ap" to hero.ap,
+            "sphereLevels" to hero.sphereLevels,
+            "gold" to hero.gold,
+            "powerSpheres" to hero.powerSpheres,
+            "manaSpheres" to hero.manaSpheres,
+            "abilitySpheres" to hero.abilitySpheres,
+            "keySpheres" to hero.keySpheres,
+            "activeNodeId" to hero.activeNodeId,
+            "unlockedNodeIds" to hero.unlockedNodeIds,
+            "townTier" to hero.townTier,
+            "townDayPhase" to hero.townDayPhase,
+            "dungeonsCleared" to hero.dungeonsCleared,
+            "arenaRating" to hero.arenaRating,
+            "arenaWins" to hero.arenaWins,
+            "activeCreatureId" to hero.activeCreatureId,
+            "blacksmithXp" to hero.blacksmithXp,
+            "alchemyXp" to hero.alchemyXp,
+            "runeXp" to hero.runeXp,
+            "tamingXp" to hero.tamingXp,
+            "potionsCount" to hero.potionsCount,
+            "weaponTier" to hero.weaponTier,
+            "charmTier" to hero.charmTier
+        )
+        val sanitized = HeroProfileTokenGuard.sanitizeHeroUpdates(rawMap, hero.heroClassEnum().startNodeId)
+        val changed = sanitized.filter { (key, value) -> rawMap[key] != value }
+        if (changed.isEmpty()) return
+        viewModelScope.launch {
+            repository.updateHeroFields(changed)
+                .onSuccess {
+                    _transient.update {
+                        it.copy(bannerMessage = "Save data repaired automatically to prevent sync errors.")
+                    }
+                }
+                .onFailure { err ->
+                    Log.w(TAG, "Auto-repair save skipped", err)
+                }
+        }
+    }
+
+    fun resetHeroSave(onComplete: (() -> Unit)? = null) {
+        viewModelScope.launch {
+            _transient.update { it.copy(aiBusy = true, aiStatusMessage = "Clearing saved chronicle...", errorMessage = null) }
+            repository.deleteHeroSave()
+                .onSuccess {
+                    mountStore?.resetForNewGame()
+                    storyStore?.resetForNewGame()
+                    townDefenseStore?.resetForNewGame()
+                    _transient.update { it.copy(bannerMessage = "Save cleared. Create a fresh hero!") }
+                    onComplete?.invoke()
+                }
+                .onFailure { err ->
+                    _transient.update {
+                        it.copy(errorMessage = err.localizedMessage ?: "Failed to clear save data.")
+                    }
+                }
+            _transient.update { it.copy(aiBusy = false, aiStatusMessage = null) }
+        }
+    }
+
     // --- Sphere Grid ---
     fun convertApToSphereLevel(hero: HeroProfile) {
         if (hero.ap < 30L) {
@@ -492,7 +561,7 @@ class RpgViewModel(
         }
 
         val unlockedAfterNode = appendAcademyStepIfActive(
-            (hero.unlockedNodeIds + node.id).distinct(),
+            HeroProfileTokenGuard.mergeTokens(hero.unlockedNodeIds, listOf(node.id)),
             hero,
             AcademyTutorialStep.SPHERE_GRID_LESSON
         )
@@ -545,7 +614,7 @@ class RpgViewModel(
         }
 
         val updates = mutableMapOf<String, Any>(
-            "unlockedNodeIds" to (hero.unlockedNodeIds + upgrade.id).distinct()
+            "unlockedNodeIds" to HeroProfileTokenGuard.mergeTokens(hero.unlockedNodeIds, listOf(upgrade.id))
         )
         if (upgrade.powerSphereCost > 0) {
             updates["powerSpheres"] = hero.powerSpheres - upgrade.powerSphereCost

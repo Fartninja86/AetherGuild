@@ -13,11 +13,11 @@ android {
   compileSdk { version = release(37) { minorApiLevel = 0 } }
 
   defaultConfig {
-    applicationId = "com.aistudio.aetherguild.vrkmtp"
+    applicationId = "com.aistudio.riftbornexile.vrkmtp"
     minSdk = 24
     targetSdk = 37
-    versionCode = 15
-    versionName = "15.0"
+    versionCode = 16
+    versionName = "16.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

@@ -51,7 +51,9 @@ class RpgRepository(
                 .snapshots()
                 .map { snapshot ->
                     if (snapshot.exists()) {
-                        snapshot.toObject(HeroProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        runCatching {
+                            snapshot.toObject(HeroProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        }.getOrNull()
                     } else null
                 }
                 .catch { error ->
@@ -237,9 +239,7 @@ class RpgRepository(
             val uid = requireUserId()
             val userDoc = db.collection("users").document(uid)
             docPath = userDoc.path
-            val payload = fields.toMutableMap().apply {
-                remove("userId")
-                remove("createdAt")
+            val payload = HeroProfileTokenGuard.sanitizeHeroUpdates(fields).toMutableMap().apply {
                 put("updatedAt", FieldValue.serverTimestamp())
             }
             userDoc.update(payload).await()
@@ -397,6 +397,30 @@ class RpgRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun deleteHeroSave(): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+        return try {
+            val uid = requireUserId()
+            val userDoc = db.collection("users").document(uid)
+            docPath = userDoc.path
+            for (sub in listOf("villagers", "creatures", "journal")) {
+                val snap = runCatching { userDoc.collection(sub).get().await() }.getOrNull()
+                snap?.documents?.chunked(400)?.forEach { chunk ->
+                    val batch = db.batch()
+                    chunk.forEach { batch.delete(it.reference) }
+                    batch.commit().await()
+                }
+            }
+            userDoc.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
             Result.failure(e)
         }
     }

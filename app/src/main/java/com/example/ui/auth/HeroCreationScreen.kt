@@ -34,6 +34,8 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Face
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -123,6 +125,7 @@ fun HeroCreationScreen(
         mutableStateOf(HeroIdentityCatalog.customFromSeed(uniqueSeed, selectedRace, selectedGender, selectedClass, heroName))
     }
     var startingStageRoll by remember { mutableStateOf(StageRatingCatalog.rollStartingStage()) }
+    var showLiveFigure by remember { mutableStateOf(true) }
 
     val previewDna = remember(uniqueSeed, selectedRace, selectedGender, selectedClass, heroName, customLook) {
         HeroIdentityCatalog.resolveDnaFromParts(
@@ -217,13 +220,18 @@ fun HeroCreationScreen(
 
             val showcaseStage: @Composable (Modifier) -> Unit = { mod ->
                 val effectiveHd = customLook.hdTexturesEnabled && !lowGraphicsMode
+                val stageHeight = if (isLandscapeWide) 186.dp else 204.dp
                 Surface(
                     color = Color(0xCC0D1124),
                     shape = RoundedCornerShape(20.dp),
                     border = BorderStroke(1.5.dp, previewDna.primaryAccent.copy(alpha = 0.85f)),
                     modifier = mod
                 ) {
-                    Box(modifier = Modifier.fillMaxWidth()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(stageHeight)
+                    ) {
                         HdStudioShowcaseBackdrop(
                             mood = customLook.lightingMood,
                             hdEnabled = customLook.hdTexturesEnabled,
@@ -236,78 +244,147 @@ fun HeroCreationScreen(
                             lowGraphicsMode = lowGraphicsMode,
                             modifier = Modifier.matchParentSize()
                         )
-                        Row(
+                        Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
+                                .matchParentSize()
+                                .background(stageAuraBrush)
+                        )
+
+                        if (showLiveFigure) {
+                            HeroLivePreviewCanvas(
+                                dna = previewDna,
+                                lowGraphicsMode = lowGraphicsMode,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(top = 4.dp, bottom = 32.dp)
+                                    .testTag("hero_live_preview_canvas")
+                            )
+                        } else {
                             Box(
-                                modifier = Modifier.size(if (isLandscapeWide) 104.dp else 116.dp),
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(bottom = 32.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .background(stageAuraBrush, CircleShape)
-                                )
                                 HeroPortraitAvatarFromDna(
                                     dna = previewDna,
-                                    size = if (isLandscapeWide) 90.dp else 100.dp,
+                                    size = if (isLandscapeWide) 126.dp else 132.dp,
                                     lowGraphicsMode = lowGraphicsMode,
                                     showBadges = true
                                 )
                             }
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        }
+
+                        // Top-start identity badge
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(start = 12.dp, top = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Surface(
+                                    color = if (effectiveHd) GuildGold.copy(alpha = 0.24f) else AetherCyan.copy(alpha = 0.20f),
+                                    shape = RoundedCornerShape(6.dp),
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (effectiveHd) GuildGold.copy(alpha = 0.85f) else AetherCyan.copy(alpha = 0.7f)
+                                    )
                                 ) {
                                     Text(
+                                        text = if (effectiveHd) "HD" else "LITE",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = if (effectiveHd) GuildGold else AetherCyan,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                                Surface(
+                                    color = Color(0xAA0A0E1E),
+                                    shape = RoundedCornerShape(6.dp),
+                                    border = BorderStroke(1.dp, previewDna.secondaryAccent.copy(alpha = 0.65f))
+                                ) {
+                                    Text(
+                                        text = "${selectedGender.displayName} ${selectedRace.displayName.substringAfterLast(" ")}",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = Color.White,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        // Top-end Live / Art toggle pill (48dp touch target)
+                        Surface(
+                            color = Color(0xCC0A0E1E),
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, previewDna.primaryAccent.copy(alpha = 0.75f)),
+                            onClick = { showLiveFigure = !showLiveFigure },
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(end = 8.dp, top = 4.dp)
+                                .height(48.dp)
+                                .testTag("preview_mode_toggle")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (showLiveFigure) Icons.Rounded.Person else Icons.Rounded.Image,
+                                    contentDescription = if (showLiveFigure) "Showing live hero figure. Tap for art card." else "Showing art card. Tap for live hero figure.",
+                                    tint = GuildGold,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = if (showLiveFigure) "Live" else "Art",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = GuildGold,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+
+                        // Bottom translucent hero info bar
+                        Surface(
+                            color = Color(0xC8090C1A),
+                            shape = RoundedCornerShape(bottomStart = 19.dp, bottomEnd = 19.dp),
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
                                         text = heroName.ifBlank { "Exile" },
-                                        style = MaterialTheme.typography.titleLarge,
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                         color = GuildGold,
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false)
+                                        overflow = TextOverflow.Ellipsis
                                     )
-                                    Surface(
-                                        color = if (effectiveHd) GuildGold.copy(alpha = 0.22f) else AetherCyan.copy(alpha = 0.18f),
-                                        shape = RoundedCornerShape(6.dp),
-                                        border = BorderStroke(
-                                            1.dp,
-                                            if (effectiveHd) GuildGold.copy(alpha = 0.8f) else AetherCyan.copy(alpha = 0.65f)
-                                        )
-                                    ) {
-                                        Text(
-                                            text = if (effectiveHd) "HD" else "LITE",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = if (effectiveHd) GuildGold else AetherCyan,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                        )
-                                    }
+                                    Text(
+                                        text = "${selectedClass.displayName} • ${customLook.bodyBuild.label} • ${customLook.armorFinish.label}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFFD5DCF0),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                                 Text(
-                                    text = "${selectedGender.displayName} ${selectedRace.displayName} • ${customLook.bodyBuild.label}",
-                                    style = MaterialTheme.typography.bodySmall,
+                                    text = customLook.hairStyle.label,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
                                     color = AetherCyan,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "${selectedClass.displayName} • ${customLook.armorFinish.label}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFFD5DCF0),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "${customLook.lightingMood.label} • ${previewDna.signatureFinisherTitle}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = AmethystArcane,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    modifier = Modifier.padding(start = 8.dp)
                                 )
                             }
                         }

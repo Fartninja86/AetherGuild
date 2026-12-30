@@ -19,8 +19,10 @@ import com.example.model.HeroGender
 import com.example.model.HeroIdentityCatalog
 import com.example.model.HeroOrnamentStyle
 import com.example.model.HeroProfile
+import com.example.model.HeroProfileTokenGuard
 import com.example.model.HeroRace
 import com.example.model.HeroVoiceArchetype
+import com.example.model.TownDayPhase
 import com.example.model.MountAndTravelState
 import com.example.model.MountAndWorldMapCatalog
 import com.example.model.NomadStoryProgress
@@ -202,5 +204,55 @@ class WeeklyPlaytestSuiteTest {
             val mapped = EventMusicGenre.forZone(zone)
             assertNotNull(mapped)
         }
+    }
+
+    @Test
+    fun tokenGuard_sanitizesInvalidFieldsAndCapsTokens() {
+        val oversizedTokens = listOf("race_human", "gender_male", "academy_graduated") +
+            (1..750).map { "node_$it" }
+
+        val dirtyPayload = mapOf<String, Any>(
+            "userId" to "should_be_dropped",
+            "createdAt" to 12345L,
+            "unknownLegacyField" to "boom",
+            "heroName" to "   ",
+            "heroClass" to "NOT_A_REAL_CLASS",
+            "townDayPhase" to "INVALID_PHASE",
+            "activeNodeId" to "   ",
+            "level" to -5L,
+            "xp" to 9_999_999_999L,
+            "gold" to -100L,
+            "potionsCount" to 5000L,
+            "weaponTier" to 999L,
+            "charmTier" to 0L,
+            "townTier" to 9L,
+            "keySpheres" to 50_000L,
+            "unlockedNodeIds" to oversizedTokens
+        )
+
+        val clean = HeroProfileTokenGuard.sanitizeHeroUpdates(dirtyPayload, fallbackStartNodeId = "ab_start")
+
+        assertFalse(clean.containsKey("userId"))
+        assertFalse(clean.containsKey("createdAt"))
+        assertFalse(clean.containsKey("unknownLegacyField"))
+        assertFalse(clean.containsKey("heroName"))
+        assertEquals(HeroClass.AETHERBLADE.name, clean["heroClass"])
+        assertEquals(TownDayPhase.MORNING.name, clean["townDayPhase"])
+        assertEquals("ab_start", clean["activeNodeId"])
+        assertEquals(1L, clean["level"])
+        assertEquals(1_000_000_000L, clean["xp"])
+        assertEquals(0L, clean["gold"])
+        assertEquals(999L, clean["potionsCount"])
+        assertEquals(70L, clean["weaponTier"])
+        assertEquals(1L, clean["charmTier"])
+        assertEquals(4L, clean["townTier"])
+        assertEquals(9_999L, clean["keySpheres"])
+
+        @Suppress("UNCHECKED_CAST")
+        val trimmed = clean["unlockedNodeIds"] as List<String>
+        assertTrue("Token list must be capped at SAFE_MAX_TOKENS", trimmed.size <= HeroProfileTokenGuard.SAFE_MAX_TOKENS)
+        assertTrue("Protected race token must be preserved", trimmed.contains("race_human"))
+        assertTrue("Protected gender token must be preserved", trimmed.contains("gender_male"))
+        assertTrue("Protected academy token must be preserved", trimmed.contains("academy_graduated"))
     }
 }

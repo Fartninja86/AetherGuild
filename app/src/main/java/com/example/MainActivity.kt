@@ -460,8 +460,23 @@ private fun AetherguildRoot(
                     ) {
                         Text("Unable to load chronicle", style = MaterialTheme.typography.titleLarge, color = EmberCoral)
                         Text(state.message, style = MaterialTheme.typography.bodyMedium)
-                        Button(onClick = { signOut(credentialManager, scope) }) {
-                            Text("Sign Out")
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Button(
+                                onClick = {
+                                    viewModel.resetHeroSave {
+                                        showOpeningMovie = false
+                                        showTitleScreen = false
+                                        inNewGameCreator = true
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = EmberCoral, contentColor = ObsidianBg),
+                                modifier = Modifier.testTag("error_reset_save_button")
+                            ) {
+                                Text("Reset Save")
+                            }
+                            Button(onClick = { signOut(credentialManager, scope) }) {
+                                Text("Sign Out")
+                            }
                         }
                     }
                 }
@@ -637,6 +652,9 @@ private fun AetherguildRoot(
                 }
                 LaunchedEffect(hero.heroName) {
                     viewModel.syncSagaHeroName(hero.heroName)
+                }
+                LaunchedEffect(hero.userId) {
+                    viewModel.repairHeroSaveIfNeeded(hero)
                 }
 
                 val equippedPerk = remember(endgameState.equippedPerkId) {

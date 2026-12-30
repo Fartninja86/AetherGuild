@@ -153,7 +153,7 @@ internal fun AppearanceStudioTab(
         }
 
         // Visual Ancestry Portrait Carousel
-        StudioSectionLabel("Ancestry Portrait")
+        StudioSectionLabel("Ancestry (Live Hero updates above)")
         Row(
             modifier = Modifier
                 .fillMaxWidth()

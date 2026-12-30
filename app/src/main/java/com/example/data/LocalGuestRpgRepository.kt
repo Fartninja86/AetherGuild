@@ -104,33 +104,34 @@ class LocalGuestRpgRepository(context: Context) : RpgDataSource {
     @Suppress("UNCHECKED_CAST")
     override suspend fun updateHeroFields(fields: Map<String, Any>): Result<Unit> {
         val current = _hero.value ?: return Result.failure(IllegalStateException("No guest hero created yet."))
+        val safe = HeroProfileTokenGuard.sanitizeHeroUpdates(fields, current.heroClassEnum().startNodeId)
         val updated = current.copy(
-            heroName = (fields["heroName"] as? String) ?: current.heroName,
-            heroClass = (fields["heroClass"] as? String) ?: current.heroClass,
-            level = (fields["level"] as? Number)?.toLong() ?: current.level,
-            xp = (fields["xp"] as? Number)?.toLong() ?: current.xp,
-            ap = (fields["ap"] as? Number)?.toLong() ?: current.ap,
-            sphereLevels = (fields["sphereLevels"] as? Number)?.toLong() ?: current.sphereLevels,
-            gold = (fields["gold"] as? Number)?.toLong() ?: current.gold,
-            powerSpheres = (fields["powerSpheres"] as? Number)?.toLong() ?: current.powerSpheres,
-            manaSpheres = (fields["manaSpheres"] as? Number)?.toLong() ?: current.manaSpheres,
-            abilitySpheres = (fields["abilitySpheres"] as? Number)?.toLong() ?: current.abilitySpheres,
-            keySpheres = (fields["keySpheres"] as? Number)?.toLong() ?: current.keySpheres,
-            activeNodeId = (fields["activeNodeId"] as? String) ?: current.activeNodeId,
-            unlockedNodeIds = (fields["unlockedNodeIds"] as? List<String>) ?: current.unlockedNodeIds,
-            townTier = (fields["townTier"] as? Number)?.toLong() ?: current.townTier,
-            townDayPhase = (fields["townDayPhase"] as? String) ?: current.townDayPhase,
-            dungeonsCleared = (fields["dungeonsCleared"] as? Number)?.toLong() ?: current.dungeonsCleared,
-            arenaRating = (fields["arenaRating"] as? Number)?.toLong() ?: current.arenaRating,
-            arenaWins = (fields["arenaWins"] as? Number)?.toLong() ?: current.arenaWins,
-            activeCreatureId = (fields["activeCreatureId"] as? String) ?: current.activeCreatureId,
-            blacksmithXp = (fields["blacksmithXp"] as? Number)?.toLong() ?: current.blacksmithXp,
-            alchemyXp = (fields["alchemyXp"] as? Number)?.toLong() ?: current.alchemyXp,
-            runeXp = (fields["runeXp"] as? Number)?.toLong() ?: current.runeXp,
-            tamingXp = (fields["tamingXp"] as? Number)?.toLong() ?: current.tamingXp,
-            potionsCount = (fields["potionsCount"] as? Number)?.toLong() ?: current.potionsCount,
-            weaponTier = (fields["weaponTier"] as? Number)?.toLong() ?: current.weaponTier,
-            charmTier = (fields["charmTier"] as? Number)?.toLong() ?: current.charmTier,
+            heroName = (safe["heroName"] as? String) ?: current.heroName,
+            heroClass = (safe["heroClass"] as? String) ?: current.heroClass,
+            level = (safe["level"] as? Number)?.toLong() ?: current.level,
+            xp = (safe["xp"] as? Number)?.toLong() ?: current.xp,
+            ap = (safe["ap"] as? Number)?.toLong() ?: current.ap,
+            sphereLevels = (safe["sphereLevels"] as? Number)?.toLong() ?: current.sphereLevels,
+            gold = (safe["gold"] as? Number)?.toLong() ?: current.gold,
+            powerSpheres = (safe["powerSpheres"] as? Number)?.toLong() ?: current.powerSpheres,
+            manaSpheres = (safe["manaSpheres"] as? Number)?.toLong() ?: current.manaSpheres,
+            abilitySpheres = (safe["abilitySpheres"] as? Number)?.toLong() ?: current.abilitySpheres,
+            keySpheres = (safe["keySpheres"] as? Number)?.toLong() ?: current.keySpheres,
+            activeNodeId = (safe["activeNodeId"] as? String) ?: current.activeNodeId,
+            unlockedNodeIds = (safe["unlockedNodeIds"] as? List<String>) ?: current.unlockedNodeIds,
+            townTier = (safe["townTier"] as? Number)?.toLong() ?: current.townTier,
+            townDayPhase = (safe["townDayPhase"] as? String) ?: current.townDayPhase,
+            dungeonsCleared = (safe["dungeonsCleared"] as? Number)?.toLong() ?: current.dungeonsCleared,
+            arenaRating = (safe["arenaRating"] as? Number)?.toLong() ?: current.arenaRating,
+            arenaWins = (safe["arenaWins"] as? Number)?.toLong() ?: current.arenaWins,
+            activeCreatureId = (safe["activeCreatureId"] as? String) ?: current.activeCreatureId,
+            blacksmithXp = (safe["blacksmithXp"] as? Number)?.toLong() ?: current.blacksmithXp,
+            alchemyXp = (safe["alchemyXp"] as? Number)?.toLong() ?: current.alchemyXp,
+            runeXp = (safe["runeXp"] as? Number)?.toLong() ?: current.runeXp,
+            tamingXp = (safe["tamingXp"] as? Number)?.toLong() ?: current.tamingXp,
+            potionsCount = (safe["potionsCount"] as? Number)?.toLong() ?: current.potionsCount,
+            weaponTier = (safe["weaponTier"] as? Number)?.toLong() ?: current.weaponTier,
+            charmTier = (safe["charmTier"] as? Number)?.toLong() ?: current.charmTier,
             updatedAt = Timestamp.now()
         )
         saveHero(updated)
@@ -419,6 +420,15 @@ class LocalGuestRpgRepository(context: Context) : RpgDataSource {
         } catch (_: Exception) {
             emptyList()
         }
+    }
+
+    override suspend fun deleteHeroSave(): Result<Unit> {
+        prefs.edit().clear().apply()
+        _hero.value = null
+        _villagers.value = emptyList()
+        _creatures.value = emptyList()
+        _journal.value = emptyList()
+        return Result.success(Unit)
     }
 
     companion object {
