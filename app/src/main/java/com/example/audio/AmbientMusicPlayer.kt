@@ -104,20 +104,28 @@ class AmbientMusicPlayer(context: Context) {
     private val _state = MutableStateFlow(loadInitialState())
     val state: StateFlow<AmbientAudioState> = _state.asStateFlow()
 
-    private fun loadInitialState(): AmbientAudioState {
+    private fun loadInitialState(): AmbientAudioState = runCatching {
         val masterMuted = prefs.getBoolean(KEY_MASTER_MUTED, false)
         val lyricsVisible = prefs.getBoolean(KEY_LYRICS_VISIBLE, true)
         val mutedZones = AmbientMusicZone.entries.filter { zone ->
             prefs.getBoolean(zonePrefKey(zone), false)
         }.toSet()
-        return AmbientAudioState(
+        AmbientAudioState(
             masterMuted = masterMuted,
             mutedZones = mutedZones,
             currentZone = AmbientMusicZone.TOWN,
             activeGenre = EventMusicGenre.ACOUSTIC_FOLK,
             lyricsVisible = lyricsVisible
         )
-    }
+    }.getOrDefault(
+        AmbientAudioState(
+            masterMuted = false,
+            mutedZones = emptySet(),
+            currentZone = AmbientMusicZone.TOWN,
+            activeGenre = EventMusicGenre.ACOUSTIC_FOLK,
+            lyricsVisible = true
+        )
+    )
 
     fun setZone(zone: AmbientMusicZone?) {
         val st = _state.value

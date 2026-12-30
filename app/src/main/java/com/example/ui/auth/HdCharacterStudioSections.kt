@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -58,6 +59,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.data.HdTextureRuntimeCache
+import com.example.data.LocalUseDownloadedHdTextures
 import com.example.model.ArmorTextureFinish
 import com.example.model.BodyBuildOption
 import com.example.model.CharacterAppearanceCustom
@@ -90,6 +93,8 @@ internal fun HdStudioShowcaseBackdrop(
 ) {
     val useHd = hdEnabled && !lowGraphicsMode && mood.backdropResId != null
     val isPreview = LocalInspectionMode.current
+    val useDownloadedHd = LocalUseDownloadedHdTextures.current
+    val context = LocalContext.current
     Box(modifier = modifier) {
         if (useHd && mood.backdropResId != null) {
             if (isPreview) {
@@ -100,8 +105,11 @@ internal fun HdStudioShowcaseBackdrop(
                     modifier = Modifier.fillMaxSize().alpha(0.55f)
                 )
             } else {
+                val hdFile = if (useDownloadedHd) {
+                    HdTextureRuntimeCache.resolveCachedFile(context, mood.backdropResId)
+                } else null
                 AsyncImage(
-                    model = mood.backdropResId,
+                    model = hdFile ?: mood.backdropResId,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize().alpha(0.55f)
@@ -151,6 +159,8 @@ internal fun HdArmorTextureOverlay(
 ) {
     if (!hdEnabled || lowGraphicsMode || !armorFinish.usesHdOverlay) return
     val isPreview = LocalInspectionMode.current
+    val useDownloadedHd = LocalUseDownloadedHdTextures.current
+    val context = LocalContext.current
     val tint = Color(armorFinish.tintHex)
     val filter = ColorFilter.tint(tint, BlendMode.Modulate)
     if (isPreview) {
@@ -162,8 +172,11 @@ internal fun HdArmorTextureOverlay(
             modifier = modifier.alpha(armorFinish.sheenAlpha * 0.45f)
         )
     } else {
+        val hdFile = if (useDownloadedHd) {
+            HdTextureRuntimeCache.resolveCachedFile(context, R.drawable.img_armor_hd_texture_1798541079706)
+        } else null
         AsyncImage(
-            model = R.drawable.img_armor_hd_texture_1798541079706,
+            model = hdFile ?: R.drawable.img_armor_hd_texture_1798541079706,
             contentDescription = null,
             contentScale = ContentScale.Crop,
             colorFilter = filter,

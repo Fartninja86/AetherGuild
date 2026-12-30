@@ -283,10 +283,11 @@ object ProceduralSagaEngine {
         val rng = Random(seed)
 
         val theme = SagaTheme.entries[rng.nextInt(SagaTheme.entries.size)]
-        val title = "${titlePrefixes.random(rng)} ${titleSubjects[theme]!!.random(rng)}"
+        val subjectPool = titleSubjects[theme].orEmpty().ifEmpty { listOf("Chronicle") }
+        val title = "${titlePrefixes.random(rng)} ${subjectPool.random(rng)}"
         val chosenTowns = townPool.shuffled(rng).take(3)
         val pickedNames = villainNames.shuffled(rng).take(4)
-        val epithets = villainEpithets[theme]!!.shuffled(rng)
+        val epithets = villainEpithets[theme].orEmpty().ifEmpty { listOf("of the Shattered Gate") }.shuffled(rng)
         val weaknesses = villainWeaknesses.shuffled(rng)
 
         val villains = villainTemplates.mapIndexed { idx, (id, voiceName, colorHex) ->
@@ -323,7 +324,7 @@ object ProceduralSagaEngine {
         }
 
         val rescues = rescueTargets.shuffled(rng)
-        val hazards = survivalHazards[theme]!!.shuffled(rng)
+        val hazards = survivalHazards[theme].orEmpty().ifEmpty { listOf("Rift Gale") }.shuffled(rng)
         val twists = twistReasons.shuffled(rng)
 
         val chapters = mutableListOf<SagaChapter>()
@@ -483,7 +484,9 @@ class ProceduralSagaStore(
     private val _progress = MutableStateFlow(loadProgress())
     val progress: StateFlow<SagaRunProgress> = _progress.asStateFlow()
 
-    private val initialHeroName = prefs.getString(KEY_HERO_NAME, null)?.takeIf { it.isNotBlank() } ?: heroNameProvider()
+    private val initialHeroName = runCatching {
+        prefs.getString(KEY_HERO_NAME, null)
+    }.getOrNull()?.takeIf { it.isNotBlank() } ?: heroNameProvider()
 
     private val _saga = MutableStateFlow(
         ProceduralSagaEngine.generate(userId, initialHeroName, _progress.value.runGeneration)
@@ -491,7 +494,7 @@ class ProceduralSagaStore(
     val saga: StateFlow<GeneratedSaga> = _saga.asStateFlow()
 
     private fun loadProgress(): SagaRunProgress {
-        val raw = prefs.getString(KEY_PROGRESS, null) ?: return SagaRunProgress()
+        val raw = runCatching { prefs.getString(KEY_PROGRESS, null) }.getOrNull() ?: return SagaRunProgress()
         return runCatching {
             val obj = JSONObject(raw)
             val gen = obj.optInt("gen", 1).coerceAtLeast(1)
@@ -545,17 +548,18 @@ class ProceduralSagaStore(
     fun syncHeroName(heroName: String) {
         val trimmed = heroName.trim()
         if (trimmed.isBlank()) return
-        val savedName = prefs.getString(KEY_HERO_NAME, null)
+        val savedName = runCatching { prefs.getString(KEY_HERO_NAME, null) }.getOrNull()
         val isDifferentCharacter = !savedName.isNullOrBlank() && savedName != trimmed
         if (isDifferentCharacter) {
             val freshSaga = ProceduralSagaEngine.generate(userId, trimmed, 1)
             _saga.value = freshSaga
+            val firstFreshId = freshSaga.towns.firstOrNull()?.id
             saveProgress(
                 SagaRunProgress(
                     runGeneration = 1,
                     cultivationQi = 0,
                     currentTownIndex = 0,
-                    unlockedTownIds = setOf(freshSaga.towns.first().id),
+                    unlockedTownIds = if (firstFreshId != null) setOf(firstFreshId) else emptySet(),
                     townProsperity = freshSaga.towns.associate { it.id to 15 }
                 ),
                 heroName = trimmed
@@ -566,8 +570,8 @@ class ProceduralSagaStore(
         if (expected.seed != _saga.value.seed) {
             _saga.value = expected
         }
-        val firstTownId = _saga.value.towns.first().id
-        if (_progress.value.unlockedTownIds.isEmpty() || savedName == null) {
+        val firstTownId = _saga.value.towns.firstOrNull()?.id
+        if (firstTownId != null && (_progress.value.unlockedTownIds.isEmpty() || savedName == null)) {
             val nextUnlocked = _progress.value.unlockedTownIds + firstTownId
             saveProgress(_progress.value.copy(unlockedTownIds = nextUnlocked), heroName = trimmed)
         }
@@ -591,7 +595,7 @@ class ProceduralSagaStore(
         if (cur.completedChapterIds.contains(chapter.id)) return cur
         val saga = _saga.value
         val nextUnlocked = cur.unlockedTownIds.toMutableSet()
-        nextUnlocked += saga.towns.first().id
+        saga.towns.firstOrNull()?.id?.let { nextUnlocked += it }
         chapter.unlocksTownId?.let { nextUnlocked += it }
         val nextProsperity = cur.townProsperity.toMutableMap()
         nextProsperity[chapter.townId] = ((nextProsperity[chapter.townId] ?: 15) + chapter.prosperityGain).coerceIn(0, 100)
@@ -622,7 +626,7 @@ class ProceduralSagaStore(
             runGeneration = nextGen,
             cultivationQi = _progress.value.cultivationQi,
             currentTownIndex = 0,
-            unlockedTownIds = setOf(nextSaga.towns.first().id),
+            unlockedTownIds = setOfNotNull(nextSaga.towns.firstOrNull()?.id),
             completedChapterIds = emptySet(),
             choicesMade = emptyMap(),
             townProsperity = nextSaga.towns.associate { it.id to 15 }
@@ -639,7 +643,7 @@ class ProceduralSagaStore(
             runGeneration = nextGen,
             cultivationQi = 0,
             currentTownIndex = 0,
-            unlockedTownIds = setOf(freshSaga.towns.first().id),
+            unlockedTownIds = setOfNotNull(freshSaga.towns.firstOrNull()?.id),
             completedChapterIds = emptySet(),
             choicesMade = emptyMap(),
             townProsperity = freshSaga.towns.associate { it.id to 15 }

@@ -68,6 +68,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.ui.components.DepthCameraPreset
+import com.example.ui.components.DepthParallaxStage
 import com.example.audio.SoundEffectKind
 import com.example.data.EndgameProgressionState
 import com.example.model.BattleLootCatalog
@@ -413,11 +415,16 @@ fun MysteryDungeonScreen(
                         .height(if (isLandscape) 108.dp else 155.dp)
                         .clip(RoundedCornerShape(20.dp))
             ) {
-                Image(
-                    painter = painterResource(id = R.drawable.img_dungeon_sanctum_1797824845367),
+                DepthParallaxStage(
+                    imageResId = R.drawable.img_dungeon_sanctum_1797824845367,
                     contentDescription = "Shifting Mystery Dungeon",
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop
+                    animationsEnabled = animationsEnabled,
+                    lowGraphicsMode = lowGraphicsMode,
+                    accentColor = AmethystArcane,
+                    secondaryAccent = AetherCyan,
+                    cameraPreset = DepthCameraPreset.DOLLY_PUSH,
+                    showHorizonGrid = false,
+                    modifier = Modifier.fillMaxSize()
                 )
                 Box(
                     modifier = Modifier
@@ -741,8 +748,17 @@ fun MysteryDungeonScreen(
                 }
             }
         } else {
-            val currentRoom = dungeon.rooms[dungeon.currentRoomId]!!
-            if (isLandscape) {
+            val currentRoom = dungeon.rooms[dungeon.currentRoomId] ?: dungeon.rooms.values.firstOrNull()
+            if (currentRoom == null) {
+                item {
+                    Text(
+                        text = "Dungeon chamber data could not be loaded.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = EmberCoral,
+                        modifier = Modifier.padding(16.dp)
+                    )
+                }
+            } else if (isLandscape) {
                 item {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1197,7 +1213,7 @@ private fun DungeonFloorplanMap(
                         horizontalArrangement = Arrangement.spacedBy(gapDp)
                     ) {
                         for (c in 0 until gridSize) {
-                            val room = dungeon.rooms["r_${r}_${c}"]!!
+                            val room = dungeon.rooms["r_${r}_${c}"] ?: continue
                             val isCurrent = room.id == currentRoom.id
                             val isReachable = currentRoom.connectedTo.contains(room.id)
                             DungeonChamberTile(

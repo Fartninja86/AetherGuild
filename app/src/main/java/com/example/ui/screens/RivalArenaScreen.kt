@@ -53,6 +53,8 @@ import com.example.model.FfActionCombatEngine
 import com.example.model.GameWorldCatalog
 import com.example.model.HeroProfile
 import com.example.model.LivingTownEcosystemCatalog
+import com.example.ui.components.DepthCameraPreset
+import com.example.ui.components.DepthParallaxStage
 import com.example.ui.components.DismissibleHintBanner
 import com.example.ui.components.GameHintIds
 import com.example.ui.theme.AetherCyan
@@ -88,11 +90,15 @@ fun RivalArenaScreen(
                     .height(160.dp)
                     .clip(RoundedCornerShape(20.dp))
             ) {
-                Image(
-                    painter = painterResource(id = R.drawable.img_arena_colosseum_1797824846098),
+                DepthParallaxStage(
+                    imageResId = R.drawable.img_arena_colosseum_1797824846098,
                     contentDescription = "Rival Arena Colosseum",
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop
+                    animationsEnabled = animationsEnabled,
+                    lowGraphicsMode = !animationsEnabled,
+                    accentColor = GuildGold,
+                    secondaryAccent = EmberCoral,
+                    cameraPreset = DepthCameraPreset.HERO_SWEEP,
+                    modifier = Modifier.fillMaxSize()
                 )
                 Box(
                     modifier = Modifier

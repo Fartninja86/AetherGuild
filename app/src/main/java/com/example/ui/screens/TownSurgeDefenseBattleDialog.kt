@@ -96,7 +96,7 @@ fun TownSurgeDefenseBattleDialog(
     onDismiss: () -> Unit
 ) {
     val wallTier = defenseState.wallTierEnum()
-    val maxWallHp = wallTier.maxHp
+    val maxWallHp = wallTier.maxHp.coerceAtLeast(30)
     var wallHp by remember(surgeTier.tier) { mutableIntStateOf(defenseState.wallCurrentHp.coerceIn(30, maxWallHp)) }
     var currentWave by remember(surgeTier.tier) { mutableIntStateOf(1) }
     var targetedLane by remember { mutableIntStateOf(1) } // 0, 1, 2
@@ -454,15 +454,17 @@ fun TownSurgeDefenseBattleDialog(
                                             center = Offset(w * 0.06f, ty)
                                         )
                                         // Occasional tower tracer line when animations enabled
-                                        if (animationsEnabled && tower.isBuilt && tickCount % 5 == 0 && activeMobs.isNotEmpty()) {
-                                            val firstMob = activeMobs.first()
-                                            val my = laneCenters.getOrElse(firstMob.lane) { h * 0.5f }
-                                            drawLine(
-                                                color = tColor.copy(alpha = 0.65f),
-                                                start = Offset(w * 0.06f, ty),
-                                                end = Offset(w * firstMob.xFrac.coerceIn(0.18f, 0.95f), my),
-                                                strokeWidth = 2.5f
-                                            )
+                                        if (animationsEnabled && tower.isBuilt && tickCount % 5 == 0) {
+                                            val firstMob = activeMobs.firstOrNull()
+                                            if (firstMob != null) {
+                                                val my = laneCenters.getOrElse(firstMob.lane) { h * 0.5f }
+                                                drawLine(
+                                                    color = tColor.copy(alpha = 0.65f),
+                                                    start = Offset(w * 0.06f, ty),
+                                                    end = Offset(w * firstMob.xFrac.coerceIn(0.18f, 0.95f), my),
+                                                    strokeWidth = 2.5f
+                                                )
+                                            }
                                         }
                                     }
 

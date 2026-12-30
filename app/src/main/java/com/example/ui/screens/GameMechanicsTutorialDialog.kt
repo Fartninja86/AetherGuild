@@ -2,10 +2,13 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -39,10 +42,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.ui.components.DepthCameraPreset
+import com.example.ui.components.DepthParallaxStage
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.ui.theme.AetherCyan
@@ -215,6 +223,8 @@ object MechanicsTutorialCatalog {
 
 @Composable
 fun GameMechanicsTutorialDialog(
+    animationsEnabled: Boolean = true,
+    lowGraphicsMode: Boolean = false,
     onDismiss: () -> Unit
 ) {
     BackHandler(onBack = onDismiss)
@@ -298,6 +308,62 @@ fun GameMechanicsTutorialDialog(
                                 }
                             }
                         }
+                    }
+                }
+
+                val chapterArt = remember(active.id) {
+                    when {
+                        active.id.contains("arena") || active.id.contains("combat") -> R.drawable.img_arena_colosseum_1797824846098
+                        active.id.contains("dungeon") || active.id.contains("boss") -> R.drawable.img_dungeon_sanctum_1797824845367
+                        active.id.contains("creature") || active.id.contains("sanctuary") -> R.drawable.img_sanctuary_grove_1797824845029
+                        active.id.contains("sphere") || active.id.contains("grid") -> R.drawable.img_sphere_grid_nexus_1797831323906
+                        active.id.contains("rift") || active.id.contains("story") -> R.drawable.img_scene_cosmic_rift_1798522414188
+                        active.id.contains("family") || active.id.contains("guild") -> R.drawable.img_scene_found_family_1798522415170
+                        else -> R.drawable.img_town_evolving_1797824842905
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(132.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                ) {
+                    DepthParallaxStage(
+                        imageResId = chapterArt,
+                        contentDescription = active.title,
+                        animationsEnabled = animationsEnabled,
+                        lowGraphicsMode = lowGraphicsMode,
+                        accentColor = accent,
+                        secondaryAccent = AetherCyan,
+                        cameraPreset = if (selectedIdx % 2 == 0) DepthCameraPreset.ORBIT_DRIFT else DepthCameraPreset.HERO_SWEEP,
+                        showHorizonGrid = active.id.contains("sphere") || active.id.contains("town"),
+                        showVolumetricRays = true,
+                        showDepthParticles = true,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Brush.verticalGradient(listOf(Color.Transparent, ObsidianBg.copy(alpha = 0.88f))))
+                    )
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                    ) {
+                        Text(
+                            text = active.category.uppercase(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = accent,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = active.title,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
                     }
                 }
 

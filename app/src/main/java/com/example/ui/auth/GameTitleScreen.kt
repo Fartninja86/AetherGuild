@@ -38,12 +38,15 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -82,13 +85,28 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Hd
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.text.style.TextOverflow
+import kotlinx.coroutines.launch
 import com.example.R
 import com.example.data.AnimationResolutionPreference
+import com.example.data.ExternalStorageCacheManager
 import com.example.data.GraphicsModePreference
 import com.example.data.GraphicsPerformanceState
+import com.example.data.HdTextureFirestoreRepository
+import com.example.data.HdTextureRuntimeCache
 import com.example.data.ScreenOrientationPreference
+import com.example.data.SystemAuditReport
+import com.example.data.rememberHdPainter
 import com.example.model.HeroProfile
+import com.example.ui.components.DepthCameraPreset
+import com.example.ui.components.DepthParallaxStage
 import com.example.ui.components.HeroPortraitAvatar
+import com.example.ui.components.Tilt3DPortraitFrame
 import com.example.ui.theme.AetherCyan
 import com.example.ui.theme.AmethystArcane
 import com.example.ui.theme.EmberCoral
@@ -116,6 +134,7 @@ fun GameTitleScreen(
     musicMuted: Boolean,
     sfxMuted: Boolean,
     voiceMuted: Boolean,
+    lyricsVisible: Boolean = true,
     onContinueGame: () -> Unit,
     onNewGame: () -> Unit,
     onSelectGraphicsMode: (GraphicsModePreference) -> Unit,
@@ -124,26 +143,23 @@ fun GameTitleScreen(
     onToggleMusicMuted: () -> Unit,
     onToggleSfxMuted: () -> Unit,
     onToggleVoiceMuted: () -> Unit,
+    onToggleLyricsVisible: () -> Unit = {},
+    onToggleAutoSkipOpening: () -> Unit = {},
+    onToggleShowOpeningSubtitles: () -> Unit = {},
+    onLaunchHdTextureSetup: (() -> Unit)? = null,
+    onHdTexturesDownloaded: (() -> Unit)? = null,
+    voiceError: String? = null,
+    latestAuditReport: SystemAuditReport? = null,
+    onAuditReportUpdated: ((SystemAuditReport) -> Unit)? = null,
     onWatchOpeningMovie: () -> Unit,
     onOpenHandbook: () -> Unit,
     onGoogleSignIn: () -> Unit,
-    onSignOut: () -> Unit
+    onSignOut: () -> Unit,
+    onDeleteSavePermanently: () -> Unit = {}
 ) {
     var showOptionsDialog by remember { mutableStateOf(false) }
     var showSettingsDialog by remember { mutableStateOf(false) }
     var confirmOverwriteSave by remember { mutableStateOf(false) }
-
-    val drift by if (perfState.animationsEnabled) {
-        val infinite = rememberInfiniteTransition(label = "title_vista_loop")
-        infinite.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(durationMillis = 16000, easing = LinearEasing)),
-            label = "title_drift"
-        )
-    } else {
-        remember { mutableFloatStateOf(0.25f) }
-    }
 
     val scrimBrush = remember {
         Brush.verticalGradient(
@@ -172,27 +188,22 @@ fun GameTitleScreen(
                 .padding(padding)
                 .testTag("game_title_screen")
         ) {
-            // Full-bleed painted twilight key art
-            Image(
-                painter = painterResource(id = R.drawable.img_title_hero_vista_1798523166764),
+            // Full-bleed 2.5D/3D parallax twilight key art vista
+            DepthParallaxStage(
+                imageResId = R.drawable.img_title_hero_vista_1798523166764,
                 contentDescription = "Riftborn Exile key art vista",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        if (perfState.animationsEnabled) {
-                            val s = 1.03f + sin(drift * Math.PI).toFloat() * 0.05f
-                            scaleX = s
-                            scaleY = s
-                            translationY = (drift - 0.5f) * 18f
-                        }
-                    }
+                animationsEnabled = perfState.animationsEnabled,
+                lowGraphicsMode = perfState.lowGraphicsMode,
+                accentColor = GuildGold,
+                secondaryAccent = AetherCyan,
+                cameraPreset = DepthCameraPreset.ORBIT_DRIFT,
+                tiltDegrees = 7.5f,
+                showHorizonGrid = false,
+                showVolumetricRays = true,
+                showDepthParticles = true,
+                cycleDurationMs = 16000,
+                modifier = Modifier.fillMaxSize()
             )
-
-            // Gentle floating starlight & lantern motes (skipped in Lite Mode)
-            if (perfState.animationsEnabled && !perfState.lowGraphicsMode) {
-                TitleStarlightCanvas(progress = drift, modifier = Modifier.fillMaxSize())
-            }
 
             // Atmospheric dark vignette for crisp logo & menu readability
             Box(
@@ -277,19 +288,23 @@ fun GameTitleScreen(
                                     .fillMaxSize()
                                     .background(logoGlowBrush, CircleShape)
                             )
-                            Image(
-                                painter = painterResource(id = R.drawable.img_riftborn_logo_1798523166982),
-                                contentDescription = "Riftborn Exile emblem logo",
-                                contentScale = ContentScale.Crop,
+                            Tilt3DPortraitFrame(
+                                animationsEnabled = perfState.animationsEnabled,
+                                lowGraphicsMode = perfState.lowGraphicsMode,
+                                sheenColor = GuildGold,
+                                maxTiltDegrees = 9f,
+                                cycleDurationMs = 10000,
                                 modifier = Modifier
                                     .size(imgSize)
                                     .clip(CircleShape)
-                                    .graphicsLayer {
-                                        if (perfState.animationsEnabled) {
-                                            translationY = sin(drift * Math.PI * 2.0).toFloat() * 4f
-                                        }
-                                    }
-                            )
+                            ) {
+                                Image(
+                                    painter = rememberHdPainter(imageResId = R.drawable.img_riftborn_logo_1798523166982),
+                                    contentDescription = "Riftborn Exile emblem logo",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
                         }
 
                         Text(
@@ -587,12 +602,22 @@ fun GameTitleScreen(
             musicMuted = musicMuted,
             sfxMuted = sfxMuted,
             voiceMuted = voiceMuted,
+            lyricsVisible = lyricsVisible,
             onSelectGraphicsMode = onSelectGraphicsMode,
             onSelectOrientationMode = onSelectOrientationMode,
             onSelectAnimationResolution = onSelectAnimationResolution,
             onToggleMusicMuted = onToggleMusicMuted,
             onToggleSfxMuted = onToggleSfxMuted,
             onToggleVoiceMuted = onToggleVoiceMuted,
+            onToggleLyricsVisible = onToggleLyricsVisible,
+            onToggleAutoSkipOpening = onToggleAutoSkipOpening,
+            onToggleShowOpeningSubtitles = onToggleShowOpeningSubtitles,
+            onLaunchHdTextureSetup = onLaunchHdTextureSetup?.let { cb ->
+                {
+                    showOptionsDialog = false
+                    cb()
+                }
+            },
             onWatchOpeningMovie = {
                 showOptionsDialog = false
                 onWatchOpeningMovie()
@@ -607,6 +632,11 @@ fun GameTitleScreen(
             isGuest = isGuest,
             accountDisplayName = accountDisplayName,
             perfState = perfState,
+            musicMuted = musicMuted,
+            voiceError = voiceError,
+            latestAuditReport = latestAuditReport,
+            onAuditReportUpdated = onAuditReportUpdated,
+            onHdTexturesDownloaded = onHdTexturesDownloaded,
             onGoogleSignIn = {
                 showSettingsDialog = false
                 onGoogleSignIn()
@@ -618,6 +648,10 @@ fun GameTitleScreen(
             onOpenHandbook = {
                 showSettingsDialog = false
                 onOpenHandbook()
+            },
+            onDeleteSavePermanently = {
+                showSettingsDialog = false
+                onDeleteSavePermanently()
             },
             onDismiss = { showSettingsDialog = false }
         )
@@ -657,12 +691,17 @@ private fun GameOptionsDialog(
     musicMuted: Boolean,
     sfxMuted: Boolean,
     voiceMuted: Boolean,
+    lyricsVisible: Boolean,
     onSelectGraphicsMode: (GraphicsModePreference) -> Unit,
     onSelectOrientationMode: (ScreenOrientationPreference) -> Unit,
     onSelectAnimationResolution: (AnimationResolutionPreference) -> Unit,
     onToggleMusicMuted: () -> Unit,
     onToggleSfxMuted: () -> Unit,
     onToggleVoiceMuted: () -> Unit,
+    onToggleLyricsVisible: () -> Unit,
+    onToggleAutoSkipOpening: () -> Unit,
+    onToggleShowOpeningSubtitles: () -> Unit,
+    onLaunchHdTextureSetup: (() -> Unit)? = null,
     onWatchOpeningMovie: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -817,6 +856,44 @@ private fun GameOptionsDialog(
                     tag = "options_toggle_voice"
                 )
 
+                Text("Story, Movie & Lyrics", style = MaterialTheme.typography.titleSmall, color = AetherCyan)
+                AudioToggleRow(
+                    icon = Icons.Rounded.Movie,
+                    label = "Skip Opening Movie on Launch",
+                    enabled = perfState.autoSkipOpeningMovie,
+                    onToggle = onToggleAutoSkipOpening,
+                    tag = "options_toggle_auto_skip_opening"
+                )
+                AudioToggleRow(
+                    icon = Icons.Rounded.Subtitles,
+                    label = "Opening Movie Subtitles",
+                    enabled = perfState.showOpeningSubtitles,
+                    onToggle = onToggleShowOpeningSubtitles,
+                    tag = "options_toggle_opening_subtitles"
+                )
+                AudioToggleRow(
+                    icon = Icons.Rounded.GraphicEq,
+                    label = "Live Song Lyrics Ticker",
+                    enabled = lyricsVisible,
+                    onToggle = onToggleLyricsVisible,
+                    tag = "options_toggle_lyrics_visible"
+                )
+
+                if (onLaunchHdTextureSetup != null) {
+                    OutlinedButton(
+                        onClick = onLaunchHdTextureSetup,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("options_hd_texture_setup_button")
+                    ) {
+                        Text(
+                            text = if (perfState.hdTexturesInstalled) "Replay HD Texture Mini-Game (720p)" else "Install HD Texture Pack (500 MB Pool)",
+                            color = AetherCyan
+                        )
+                    }
+                }
+
                 OutlinedButton(
                     onClick = onWatchOpeningMovie,
                     modifier = Modifier
@@ -839,11 +916,19 @@ private fun GameSettingsDialog(
     isGuest: Boolean,
     accountDisplayName: String,
     perfState: GraphicsPerformanceState,
+    musicMuted: Boolean = false,
+    voiceError: String? = null,
+    latestAuditReport: SystemAuditReport? = null,
+    onAuditReportUpdated: ((SystemAuditReport) -> Unit)? = null,
+    onHdTexturesDownloaded: (() -> Unit)? = null,
     onGoogleSignIn: () -> Unit,
     onSignOut: () -> Unit,
     onOpenHandbook: () -> Unit,
+    onDeleteSavePermanently: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
+    var confirmDeleteSave by remember { mutableStateOf(false) }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -947,6 +1032,26 @@ private fun GameSettingsDialog(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        if (savedHero != null) {
+                            Spacer(Modifier.height(4.dp))
+                            OutlinedButton(
+                                onClick = { confirmDeleteSave = true },
+                                border = BorderStroke(1.2.dp, EmberCoral.copy(alpha = 0.85f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("settings_delete_save_permanently")
+                            ) {
+                                Icon(Icons.Rounded.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp), tint = EmberCoral)
+                                Spacer(Modifier.width(8.dp))
+                                Text("Permanently Delete Save Data", color = EmberCoral)
+                            }
+                            Text(
+                                text = "Meets Google Play data deletion controls: permanently erases your cloud save, companions, villagers, journal, and on-device save cache.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
 
@@ -972,6 +1077,207 @@ private fun GameSettingsDialog(
                     }
                 }
 
+                SettingsSystemAuditSection(
+                    savedHero = savedHero,
+                    isGuest = isGuest,
+                    perfState = perfState,
+                    voiceError = voiceError,
+                    musicMuted = musicMuted,
+                    externalReport = latestAuditReport,
+                    onAuditReportUpdated = onAuditReportUpdated,
+                    onHdTexturesRepaired = onHdTexturesDownloaded
+                )
+
+                // SD Card, External Storage Cache & Firestore HD Textures (up to 500 MB)
+                val ctx = androidx.compose.ui.platform.LocalContext.current
+                val settingsScope = rememberCoroutineScope()
+                val storageManager = remember(ctx) { ExternalStorageCacheManager(ctx) }
+                var storageTick by remember { mutableStateOf(0) }
+                var cacheMessage by remember { mutableStateOf<String?>(null) }
+                var hdSyncBusy by remember { mutableStateOf(false) }
+                var hdSyncProgress by remember { mutableFloatStateOf(0f) }
+                var hdSyncStatus by remember { mutableStateOf<String?>(null) }
+                val storageSnap = remember(storageTick, perfState.lowGraphicsMode, perfState.hardware.isLowRamFlag) {
+                    storageManager.inspectStorage(
+                        lowGraphicsMode = perfState.lowGraphicsMode,
+                        isLowRamDevice = perfState.hardware.isLowRamFlag
+                    )
+                }
+                val hdPackSnap = remember(storageTick, perfState.hardware.isLowRamFlag) {
+                    HdTextureRuntimeCache.inspectCachedPack(ctx, perfState.hardware.isLowRamFlag)
+                }
+                Surface(
+                    color = ObsidianBg,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, if (storageSnap.isUsingSdCard) EmeraldSage.copy(alpha = 0.7f) else ObsidianOutline),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_storage_card")
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Icon(Icons.Rounded.Storage, contentDescription = null, tint = AetherCyan, modifier = Modifier.size(18.dp))
+                            Text("Storage, SD Card & Firestore HD Pack", style = MaterialTheme.typography.titleSmall, color = AetherCyan)
+                        }
+                        Text(
+                            text = "Active: ${storageSnap.activeLocationLabel} • ${storageSnap.memoryTierLabel}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (storageSnap.isUsingSdCard) EmeraldSage else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        val activeVol = storageSnap.volumes.firstOrNull { it.path == storageSnap.activePath }
+                        if (activeVol != null) {
+                            Text(
+                                text = "Free: ${activeVol.freeMb} MB • Cached: ${"%.1f".format(storageSnap.activeCacheUsedMb)} MB • ${if (storageSnap.hasRemovableSdCard) "SD card detected" else "No removable SD card detected"}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Text(
+                            text = "Firestore HD Pack: ${hdPackSnap.syncedFileCount}/${hdPackSnap.totalCatalogCount} textures synced (${"%.1f".format(hdPackSnap.totalBytesOnDisk / (1024.0 * 1024.0))} MB)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (hdPackSnap.syncedFileCount >= hdPackSnap.totalCatalogCount) EmeraldSage else GuildGold
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Prefer SD card when available",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.White,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Switch(
+                                checked = storageSnap.preferExternalSd,
+                                onCheckedChange = { enabled ->
+                                    storageManager.setPreferSdCardEnabled(enabled)
+                                    storageTick += 1
+                                },
+                                modifier = Modifier.testTag("settings_prefer_sd_toggle")
+                            )
+                        }
+                        if (!isGuest) {
+                            OutlinedButton(
+                                enabled = !hdSyncBusy,
+                                onClick = {
+                                    hdSyncBusy = true
+                                    hdSyncProgress = 0.03f
+                                    hdSyncStatus = "Pushing HD textures to Firestore..."
+                                    settingsScope.launch {
+                                        val repo = HdTextureFirestoreRepository(ctx)
+                                        val res = repo.pushBundledHdTexturesToFirestore { p, msg ->
+                                            hdSyncProgress = p
+                                            hdSyncStatus = msg
+                                        }
+                                        res.onSuccess { summary ->
+                                            val mb = "%.1f".format(summary.totalBytesUploaded / (1024.0 * 1024.0))
+                                            hdSyncStatus = "Firestore synced: pushed ${summary.uploadedCount} (${mb} MB), verified ${summary.skippedExistingCount}."
+                                        }.onFailure { err ->
+                                            hdSyncStatus = "Push failed: ${err.localizedMessage ?: "Check network & sign-in"}"
+                                        }
+                                        hdSyncBusy = false
+                                        storageTick += 1
+                                    }
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("settings_push_hd_textures_button")
+                            ) {
+                                Icon(Icons.Rounded.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp), tint = GuildGold)
+                                Spacer(Modifier.width(8.dp))
+                                Text("Push HD Textures to Firestore", color = GuildGold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+
+                            if (!perfState.hardware.isLiteHardware) {
+                                OutlinedButton(
+                                    enabled = !hdSyncBusy,
+                                    onClick = {
+                                        hdSyncBusy = true
+                                        hdSyncProgress = 0.03f
+                                        hdSyncStatus = "Downloading HD pack from Firestore..."
+                                        settingsScope.launch {
+                                            val repo = HdTextureFirestoreRepository(ctx)
+                                            val res = repo.downloadHdTexturesFromFirestore(
+                                                storageManager = storageManager,
+                                                isLowRamDevice = perfState.hardware.isLowRamFlag,
+                                                autoPushMissing = true,
+                                                forceRedownload = false
+                                            ) { p, msg ->
+                                                hdSyncProgress = p
+                                                hdSyncStatus = msg
+                                            }
+                                            res.onSuccess { summary ->
+                                                val mb = "%.1f".format(summary.totalBytesOnDisk / (1024.0 * 1024.0))
+                                                hdSyncStatus = "Downloaded ${summary.totalTextureCount} HD textures ($mb MB) to ${summary.activeStorageLabel}."
+                                                onHdTexturesDownloaded?.invoke()
+                                            }.onFailure { err ->
+                                                hdSyncStatus = "Download failed: ${err.localizedMessage ?: "Check network & sign-in"}"
+                                            }
+                                            hdSyncBusy = false
+                                            storageTick += 1
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .testTag("settings_download_hd_textures_button")
+                                ) {
+                                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp), tint = EmeraldSage)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Download HD Pack from Firestore", color = EmeraldSage, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        } else {
+                            Text(
+                                text = "Sign in with Google above to push or download HD textures via Firestore.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = AetherCyan
+                            )
+                        }
+
+                        if (hdSyncBusy) {
+                            LinearProgressIndicator(
+                                progress = { hdSyncProgress.coerceIn(0f, 1f) },
+                                color = GuildGold,
+                                trackColor = ObsidianSurface,
+                                modifier = Modifier.fillMaxWidth().height(6.dp)
+                            )
+                        }
+                        if (hdSyncStatus != null) {
+                            Text(
+                                text = hdSyncStatus.orEmpty(),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (hdSyncStatus!!.contains("failed", ignoreCase = true)) EmberCoral else EmeraldSage
+                            )
+                        }
+
+                        OutlinedButton(
+                            enabled = !hdSyncBusy,
+                            onClick = {
+                                val bytes = storageManager.clearGameCaches()
+                                HdTextureRuntimeCache.invalidate()
+                                cacheMessage = "Cleared ${"%.1f".format(bytes / (1024.0 * 1024.0))} MB of cache."
+                                storageTick += 1
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("settings_clear_cache_button")
+                        ) {
+                            Text("Clear Audio & Asset Cache", color = AetherCyan)
+                        }
+                        if (cacheMessage != null) {
+                            Text(
+                                text = cacheMessage.orEmpty(),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = EmeraldSage
+                            )
+                        }
+                    }
+                }
+
                 OutlinedButton(
                     onClick = onOpenHandbook,
                     modifier = Modifier
@@ -985,6 +1291,42 @@ private fun GameSettingsDialog(
                 }
             }
         }
+    }
+
+    if (confirmDeleteSave) {
+        AlertDialog(
+            onDismissRequest = { confirmDeleteSave = false },
+            containerColor = ObsidianSurface,
+            title = { Text("Permanently Delete Save Data?", color = EmberCoral) },
+            text = {
+                Text(
+                    "This cannot be undone. It will permanently delete your hero, companions, villager memories, adventure journal, and local device save data from ${if (isGuest) "this device" else "both Google Cloud (Firestore) and this device"}.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        confirmDeleteSave = false
+                        onDeleteSavePermanently()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = EmberCoral, contentColor = ObsidianBg),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("confirm_permanent_delete_save")
+                ) {
+                    Text("Delete Permanently")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { confirmDeleteSave = false },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 }
 

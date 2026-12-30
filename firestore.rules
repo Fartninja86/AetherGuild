@@ -121,6 +121,51 @@ service cloud.firestore {
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
+    function isValidAuditLog(data) {
+      return data.userId is string && isValidId(data.userId) &&
+             data.deviceLabel is string && data.deviceLabel.size() >= 1 && data.deviceLabel.size() <= 80 &&
+             data.graphicsApi is string && data.graphicsApi.size() >= 1 && data.graphicsApi.size() <= 60 &&
+             data.hdPackSyncedCount is int && data.hdPackSyncedCount >= 0 && data.hdPackSyncedCount <= 128 &&
+             data.cacheUsedMb is number && data.cacheUsedMb >= 0 && data.cacheUsedMb <= 4096 &&
+             data.repairedCount is int && data.repairedCount >= 0 && data.repairedCount <= 256 &&
+             data.warningCount is int && data.warningCount >= 0 && data.warningCount <= 256 &&
+             data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 400 &&
+             data.aiDiagnosis is string && data.aiDiagnosis.size() <= 1200 &&
+             data.issuesSummary is string && data.issuesSummary.size() <= 2000 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidTextureCategory(val) {
+      return val in ['TITLE', 'STUDIO', 'SCENE', 'PORTRAIT', 'WORLD', 'ARMOR'];
+    }
+
+    function isValidHdTextureManifest(data) {
+      return data.textureId is string && isValidId(data.textureId) &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             data.category is string && isValidTextureCategory(data.category) &&
+             data.mimeType is string && data.mimeType in ['image/jpeg', 'image/png'] &&
+             data.totalBytes is int && data.totalBytes >= 1 && data.totalBytes <= 16777216 &&
+             data.chunkCount is int && data.chunkCount >= 1 && data.chunkCount <= 128 &&
+             data.chunkSizeBytes is int && data.chunkSizeBytes >= 1024 && data.chunkSizeBytes <= 262144 &&
+             data.sha256 is string && data.sha256.size() == 64 &&
+             data.version is int && data.version >= 1 && data.version <= 1000 &&
+             data.uploadedByUid is string && isValidId(data.uploadedByUid) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidHdTextureChunk(data) {
+      return data.textureId is string && isValidId(data.textureId) &&
+             data.index is int && data.index >= 0 && data.index <= 127 &&
+             data.byteCount is int && data.byteCount >= 1 && data.byteCount <= 262144 &&
+             data.base64Data is string && data.base64Data.size() >= 1 && data.base64Data.size() <= 360000 &&
+             data.sha256 is string && data.sha256.size() == 64 &&
+             data.uploadedByUid is string && isValidId(data.uploadedByUid) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
     match /users/{userId} {
       allow get: if isOwner(userId) && isValidId(userId);
       allow list: if false;
@@ -253,6 +298,112 @@ service cloud.firestore {
                          ]);
 
         allow delete: if isOwner(userId) && isValidId(entryId);
+      }
+
+      match /audit_logs/{logId} {
+        allow get: if isOwner(userId) && isValidId(logId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(logId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll([
+                           'userId', 'deviceLabel', 'graphicsApi', 'hdPackSyncedCount',
+                           'cacheUsedMb', 'repairedCount', 'warningCount', 'summary',
+                           'aiDiagnosis', 'issuesSummary', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'deviceLabel', 'graphicsApi', 'hdPackSyncedCount',
+                           'cacheUsedMb', 'repairedCount', 'warningCount', 'summary',
+                           'aiDiagnosis', 'issuesSummary', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidAuditLog(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(logId) &&
+                         isValidAuditLog(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'aiDiagnosis', 'repairedCount', 'warningCount', 'summary', 'issuesSummary', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(logId);
+      }
+    }
+
+    match /hd_textures/{textureId} {
+      allow get: if isSignedIn() && isValidId(textureId);
+      allow list: if isSignedIn();
+
+      allow create: if isSignedIn() &&
+                       isValidId(textureId) &&
+                       incoming().uploadedByUid == request.auth.uid &&
+                       incoming().textureId == textureId &&
+                       incoming().keys().hasAll([
+                         'textureId', 'displayName', 'category', 'mimeType',
+                         'totalBytes', 'chunkCount', 'chunkSizeBytes', 'sha256',
+                         'version', 'uploadedByUid', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'textureId', 'displayName', 'category', 'mimeType',
+                         'totalBytes', 'chunkCount', 'chunkSizeBytes', 'sha256',
+                         'version', 'uploadedByUid', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidHdTextureManifest(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(textureId) &&
+                       existing().uploadedByUid == request.auth.uid &&
+                       incoming().uploadedByUid == existing().uploadedByUid &&
+                       incoming().textureId == existing().textureId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidHdTextureManifest(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'displayName', 'category', 'mimeType', 'totalBytes',
+                         'chunkCount', 'chunkSizeBytes', 'sha256', 'version', 'updatedAt'
+                       ]);
+
+      allow delete: if isSignedIn() &&
+                       isValidId(textureId) &&
+                       existing().uploadedByUid == request.auth.uid;
+
+      match /chunks/{chunkId} {
+        allow get: if isSignedIn() && isValidId(textureId) && isValidId(chunkId);
+        allow list: if isSignedIn() && isValidId(textureId);
+
+        allow create: if isSignedIn() &&
+                         isValidId(textureId) &&
+                         isValidId(chunkId) &&
+                         incoming().uploadedByUid == request.auth.uid &&
+                         incoming().textureId == textureId &&
+                         incoming().keys().hasAll([
+                           'textureId', 'index', 'byteCount', 'base64Data',
+                           'sha256', 'uploadedByUid', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'textureId', 'index', 'byteCount', 'base64Data',
+                           'sha256', 'uploadedByUid', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidHdTextureChunk(incoming());
+
+        allow update: if isSignedIn() &&
+                         isValidId(textureId) &&
+                         isValidId(chunkId) &&
+                         existing().uploadedByUid == request.auth.uid &&
+                         incoming().uploadedByUid == existing().uploadedByUid &&
+                         incoming().textureId == existing().textureId &&
+                         incoming().index == existing().index &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidHdTextureChunk(incoming()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'byteCount', 'base64Data', 'sha256', 'updatedAt'
+                         ]);
+
+        allow delete: if isSignedIn() &&
+                         isValidId(textureId) &&
+                         isValidId(chunkId) &&
+                         existing().uploadedByUid == request.auth.uid;
       }
     }
   }

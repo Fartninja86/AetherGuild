@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -89,7 +90,9 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Hd
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Storage
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -102,13 +105,19 @@ import com.example.audio.NeuralVoiceSpec
 import com.example.audio.SoundEffectKind
 import com.example.audio.SoundEffectsPlayer
 import com.example.audio.TeacherVoicePlayer
+import androidx.compose.runtime.CompositionLocalProvider
 import com.example.data.AetherAiEngine
+import com.example.data.AnimationResolutionPreference
 import com.example.data.DevicePerformanceManager
 import com.example.data.EndgamePrefsStore
+import com.example.data.ExternalStorageCacheManager
 import com.example.data.GraphicsModePreference
 import com.example.data.LocalGuestRpgRepository
+import com.example.data.LocalUseDownloadedHdTextures
 import com.example.data.RpgRepository
 import com.example.data.ScreenOrientationPreference
+import com.example.data.SystemAuditReport
+import com.example.data.SystemHealthAuditManager
 import com.example.data.configureAppCheck
 import com.example.model.AcademyCatalog
 import com.example.model.AcademyTutorialStep
@@ -148,6 +157,7 @@ import com.example.ui.screens.CharacterHubTab
 import com.example.ui.screens.CinematicCutscenePlayer
 import com.example.ui.screens.CreatureSanctuaryScreen
 import com.example.ui.screens.GameMechanicsTutorialDialog
+import com.example.ui.screens.HdTextureLoaderMiniGame
 import com.example.ui.screens.MysteryDungeonScreen
 import com.example.ui.screens.RivalArenaScreen
 import com.example.ui.screens.SphereGridScreen
@@ -312,7 +322,7 @@ private fun AetherguildRoot(
             ScreenOrientationPreference.PORTRAIT -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         }
         if (activity.requestedOrientation != target) {
-            activity.requestedOrientation = target
+            runCatching { activity.requestedOrientation = target }
         }
     }
     val musicPlayer = remember(context) { AmbientMusicPlayer(context) }
@@ -368,7 +378,22 @@ private fun AetherguildRoot(
         }
     }
 
+    val auditManager = remember(context) { SystemHealthAuditManager(context) }
+    val auditStorageManager = remember(context) { ExternalStorageCacheManager(context) }
+    var latestAuditReport by remember { mutableStateOf(auditManager.loadLocalAuditHistory().firstOrNull()) }
+
     val heroState by viewModel.heroState.collectAsStateWithLifecycle()
+    LaunchedEffect(currentUserId, heroState is UiState.Success) {
+        val loadedHero = (heroState as? UiState.Success)?.data
+        latestAuditReport = auditManager.runDeterministicAuditAndRepair(
+            perfManager = perfManager,
+            storageManager = auditStorageManager,
+            savedHero = loadedHero,
+            isGuest = isGuest,
+            voiceError = voiceError,
+            musicMuted = audioState.masterMuted
+        )
+    }
     val villagers by viewModel.villagersState.collectAsStateWithLifecycle()
     val creatures by viewModel.creaturesState.collectAsStateWithLifecycle()
     val journal by viewModel.journalState.collectAsStateWithLifecycle()
@@ -414,9 +439,14 @@ private fun AetherguildRoot(
         }
     }
 
-    var showTitleScreen by rememberSaveable { mutableStateOf(false) }
+    val canSupportHdTextures = !perfState.hardware.isLiteHardware && perfState.preference != GraphicsModePreference.LITE
+    var hdSetupChoicePending by rememberSaveable {
+        mutableStateOf(canSupportHdTextures && !perfState.hdTexturesInstalled)
+    }
+    var showHdTextureMiniGame by rememberSaveable { mutableStateOf(false) }
+    var showTitleScreen by rememberSaveable { mutableStateOf(perfManager.state.value.autoSkipOpeningMovie) }
     var inNewGameCreator by rememberSaveable { mutableStateOf(false) }
-    var showOpeningMovie by rememberSaveable { mutableStateOf(true) }
+    var showOpeningMovie by rememberSaveable { mutableStateOf(!perfManager.state.value.autoSkipOpeningMovie) }
     var showHandbookFromTitle by remember { mutableStateOf(false) }
     val appearanceRev by CharacterAppearanceBus.revision.collectAsStateWithLifecycle()
 
@@ -425,7 +455,26 @@ private fun AetherguildRoot(
         guildVoice.toggleMute()
     }
 
-    when (val state = heroState) {
+    val permanentlyDeleteSaveData: () -> Unit = {
+        val clearLocal: () -> Unit = {
+            CharacterAppearanceStore(context, currentUserId).clear()
+            val prefId = currentUserId.take(24)
+            runCatching { context.applicationContext.getSharedPreferences("found_family_$prefId", android.content.Context.MODE_PRIVATE).edit().clear().apply() }
+            runCatching { context.applicationContext.getSharedPreferences("world_ecosystem_$prefId", android.content.Context.MODE_PRIVATE).edit().clear().apply() }
+            runCatching { context.applicationContext.getSharedPreferences("ff_trilogy_$prefId", android.content.Context.MODE_PRIVATE).edit().clear().apply() }
+            if (isGuest) {
+                runCatching { context.applicationContext.getSharedPreferences("aetherguild_guest_save", android.content.Context.MODE_PRIVATE).edit().clear().apply() }
+            }
+            showOpeningMovie = false
+            showTitleScreen = false
+            inNewGameCreator = true
+        }
+        viewModel.resetHeroSave(onComplete = clearLocal)
+    }
+
+    val useDownloadedHdTextures = perfState.hdTexturesInstalled && !perfState.lowGraphicsMode
+    CompositionLocalProvider(LocalUseDownloadedHdTextures provides useDownloadedHdTextures) {
+        when (val state = heroState) {
         UiState.Loading -> {
             Scaffold(containerColor = ObsidianBg) { padding ->
                 Box(
@@ -462,27 +511,49 @@ private fun AetherguildRoot(
                         val isPermissionError = state.message.contains("permission", ignoreCase = true)
                         Text(
                             text = if (isPermissionError) {
-                                "Your saved chronicle hit a cloud permission mismatch. Tap Reset Save to start a fresh hero, or Sign Out and sign back in with Google."
+                                "Your saved chronicle hit a cloud permission or token mismatch. Tap Retry Load to refresh your Google session, Sign Out and back in, or Reset Save if needed."
                             } else {
                                 state.message
                             },
                             style = MaterialTheme.typography.bodyMedium
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Button(
                                 onClick = {
-                                    viewModel.resetHeroSave {
-                                        showOpeningMovie = false
-                                        showTitleScreen = false
-                                        inNewGameCreator = true
+                                    viewModel.retryLoadSave {
+                                        if (!isGuest) {
+                                            runCatching {
+                                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                                    val task = com.google.firebase.auth.FirebaseAuth.getInstance()
+                                                        .currentUser?.getIdToken(true)
+                                                    if (task != null) {
+                                                        com.google.android.gms.tasks.Tasks.await(task)
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 },
+                                colors = ButtonDefaults.buttonColors(containerColor = GuildGold, contentColor = ObsidianBg),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("error_retry_load_button")
+                            ) {
+                                Text("Retry Load")
+                            }
+                            Button(
+                                onClick = { permanentlyDeleteSaveData() },
                                 colors = ButtonDefaults.buttonColors(containerColor = EmberCoral, contentColor = ObsidianBg),
-                                modifier = Modifier.testTag("error_reset_save_button")
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("error_reset_save_button")
                             ) {
                                 Text("Reset Save")
                             }
-                            Button(onClick = { signOut(credentialManager, scope) }) {
+                            Button(
+                                onClick = { signOut(credentialManager, scope) },
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) {
                                 Text("Sign Out")
                             }
                         }
@@ -493,12 +564,113 @@ private fun AetherguildRoot(
 
         is UiState.Success -> {
             val hero = state.data
-            if (showOpeningMovie) {
+            if (showHdTextureMiniGame) {
+                HdTextureLoaderMiniGame(
+                    animationsEnabled = perfState.animationsEnabled,
+                    isLowRamDevice = perfState.hardware.isLowRamFlag,
+                    isGuest = isGuest,
+                    autoStartSync = true,
+                    onGoogleSignIn = triggerGoogleSignIn,
+                    onCompletedHdSetup = {
+                        perfManager.setPreference(GraphicsModePreference.HIGH)
+                        perfManager.setAnimationResolutionPreference(AnimationResolutionPreference.P720)
+                        perfManager.setHdTexturesInstalled(true)
+                        showHdTextureMiniGame = false
+                        hdSetupChoicePending = false
+                        sfxPlayer.play(SoundEffectKind.CINEMATIC_CHIME, audioState.masterMuted)
+                        if (perfState.autoSkipOpeningMovie) {
+                            showOpeningMovie = false
+                            showTitleScreen = true
+                        } else {
+                            showOpeningMovie = true
+                            showTitleScreen = false
+                        }
+                    },
+                    onSkipHdSetup = {
+                        showHdTextureMiniGame = false
+                        hdSetupChoicePending = false
+                    }
+                )
+            } else if (hdSetupChoicePending && canSupportHdTextures && !perfState.hdTexturesInstalled) {
+                val storagePreview = remember(context) {
+                    ExternalStorageCacheManager(context).inspectStorage(
+                        lowGraphicsMode = false,
+                        isLowRamDevice = perfState.hardware.isLowRamFlag
+                    )
+                }
+                Scaffold(
+                    containerColor = ObsidianBg,
+                    contentWindowInsets = WindowInsets.safeDrawing
+                ) { padding ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(padding)
+                            .padding(24.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        AlertDialog(
+                            onDismissRequest = { hdSetupChoicePending = false },
+                            containerColor = ObsidianSurface,
+                            icon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.Hd,
+                                    contentDescription = null,
+                                    tint = GuildGold,
+                                    modifier = Modifier.size(34.dp)
+                                )
+                            },
+                            title = {
+                                Text("HD Hardware Detected", color = GuildGold)
+                            },
+                            text = {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        text = "${perfState.hardware.modelLabel} supports ${perfState.hardware.graphicsApi.label} and 720p HD textures.",
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
+                                    Text(
+                                        text = "Play a quick 2.5D/3D Sky-Hop mini-game as a random guild character while downloading the HD texture pack from Firestore (${storagePreview.activeLocationLabel}, up to ${storagePreview.maxCacheBudgetMb} MB), then auto-switch to HD and start!",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = AetherCyan
+                                    )
+                                }
+                            },
+                            confirmButton = {
+                                Button(
+                                    onClick = {
+                                        hdSetupChoicePending = false
+                                        showHdTextureMiniGame = true
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = GuildGold, contentColor = ObsidianBg),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("startup_hd_accept_button")
+                                ) {
+                                    Text("Play & Download HD")
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(
+                                    onClick = { hdSetupChoicePending = false },
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("startup_hd_skip_button")
+                                ) {
+                                    Text("Continue Without HD")
+                                }
+                            }
+                        )
+                    }
+                }
+            } else if (showOpeningMovie) {
                 CinematicCutscenePlayer(
                     cutscene = CinematicCutsceneCatalog.forOpeningPrologue(hero?.heroName ?: detectedDisplayName.ifBlank { "Exile" }),
                     animationsEnabled = perfState.animationsEnabled,
                     lowGraphicsMode = perfState.lowGraphicsMode,
                     animationResolution = perfState.animationResolution,
+                    minimalOpeningMode = true,
+                    showSubtitles = perfState.showOpeningSubtitles,
                     onPlaySfx = { kind -> sfxPlayer.play(kind, audioState.masterMuted) },
                     onShiftMusicZone = { zone -> musicPlayer.setZone(zone) },
                     onSpeakVoiceCue = { tag, voice, direction, line ->
@@ -517,11 +689,20 @@ private fun AetherguildRoot(
                     }
                 )
             } else if (showHandbookFromTitle) {
-                GameMechanicsTutorialDialog(onDismiss = { showHandbookFromTitle = false })
+                GameMechanicsTutorialDialog(
+                    animationsEnabled = perfState.animationsEnabled,
+                    lowGraphicsMode = perfState.lowGraphicsMode,
+                    onDismiss = { showHandbookFromTitle = false }
+                )
             } else if (showTitleScreen) {
                 GameTitleScreen(
                     savedHero = hero,
-                    currentSagaLabel = hero?.let { "${activeSaga.title} • ${activeSaga.townById(activeSaga.towns.getOrElse(sagaProgress.currentTownIndex) { activeSaga.towns.first() }.id).name}" },
+                    currentSagaLabel = hero?.let {
+                        val safeTown = activeSaga.towns.getOrNull(sagaProgress.currentTownIndex)
+                            ?: activeSaga.towns.firstOrNull()
+                        val townName = safeTown?.let { t -> activeSaga.townById(t.id).name } ?: "Oakhaven"
+                        "${activeSaga.title} • $townName"
+                    },
                     isGuest = isGuest,
                     accountDisplayName = detectedDisplayName,
                     checkingCloudAuth = checkingCloudAuth,
@@ -529,6 +710,7 @@ private fun AetherguildRoot(
                     musicMuted = audioState.masterMuted,
                     sfxMuted = sfxMuted,
                     voiceMuted = isTeacherVoiceMuted && isGuildVoiceMuted,
+                    lyricsVisible = audioState.lyricsVisible,
                     onContinueGame = {
                         showTitleScreen = false
                         inNewGameCreator = false
@@ -545,10 +727,25 @@ private fun AetherguildRoot(
                     onToggleMusicMuted = { musicPlayer.toggleMasterMute() },
                     onToggleSfxMuted = { sfxPlayer.toggleSfxMute() },
                     onToggleVoiceMuted = toggleAllVoices,
+                    onToggleLyricsVisible = { musicPlayer.setLyricsVisible(!audioState.lyricsVisible) },
+                    onToggleAutoSkipOpening = { perfManager.setAutoSkipOpeningMovie(!perfState.autoSkipOpeningMovie) },
+                    onToggleShowOpeningSubtitles = { perfManager.setShowOpeningSubtitles(!perfState.showOpeningSubtitles) },
+                    onLaunchHdTextureSetup = if (!perfState.hardware.isLiteHardware) {
+                        { showHdTextureMiniGame = true }
+                    } else null,
+                    onHdTexturesDownloaded = {
+                        perfManager.setPreference(GraphicsModePreference.HIGH)
+                        perfManager.setAnimationResolutionPreference(AnimationResolutionPreference.P720)
+                        perfManager.setHdTexturesInstalled(true)
+                    },
+                    voiceError = voiceError,
+                    latestAuditReport = latestAuditReport,
+                    onAuditReportUpdated = { latestAuditReport = it },
                     onWatchOpeningMovie = { showOpeningMovie = true },
                     onOpenHandbook = { showHandbookFromTitle = true },
                     onGoogleSignIn = triggerGoogleSignIn,
-                    onSignOut = { signOut(credentialManager, scope) }
+                    onSignOut = { signOut(credentialManager, scope) },
+                    onDeleteSavePermanently = permanentlyDeleteSaveData
                 )
             } else if (hero == null || inNewGameCreator) {
                 HeroCreationScreen(
@@ -1534,7 +1731,8 @@ private fun AetherguildRoot(
                                 onTrainWithTrainer = { prof -> viewModel.trainWithTrainer(hero, prof) },
                                 onCraftRecipe = { recipe -> viewModel.craftRecipe(hero, recipe, activeCreature) },
                                 onStartQualityQuest = { qQuest -> viewModel.startEquipmentQualityQuest(qQuest) },
-                                onStartBeginnerCombatTest = { viewModel.startBeginnerCombatTest(hero) }
+                                onStartBeginnerCombatTest = { viewModel.startBeginnerCombatTest(hero) },
+                                onDeleteSavePermanently = permanentlyDeleteSaveData
                             )
                         }
 
@@ -1632,5 +1830,6 @@ private fun AetherguildRoot(
                 }
             }
         }
+    }
     }
 }

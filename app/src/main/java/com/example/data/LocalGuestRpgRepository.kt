@@ -259,43 +259,45 @@ class LocalGuestRpgRepository(context: Context) : RpgDataSource {
     }
 
     private fun loadHero(): HeroProfile? {
-        val raw = prefs.getString(KEY_HERO, null) ?: return null
+        val raw = runCatching { prefs.getString(KEY_HERO, null) }.getOrNull() ?: return null
         return try {
             val obj = JSONObject(raw)
             val unlockedArr = obj.optJSONArray("unlockedNodeIds")
             val unlocked = if (unlockedArr != null) {
-                (0 until unlockedArr.length()).map { unlockedArr.getString(it) }
+                (0 until unlockedArr.length()).mapNotNull { idx ->
+                    unlockedArr.optString(idx, "").trim().takeIf { it.isNotEmpty() }
+                }
             } else listOf("ab_start")
-            HeroProfile(
-                id = GUEST_UID,
-                userId = GUEST_UID,
-                heroName = obj.optString("heroName", "Aldric"),
-                heroClass = obj.optString("heroClass", HeroClass.AETHERBLADE.name),
-                level = obj.optLong("level", 1L),
-                xp = obj.optLong("xp", 0L),
-                ap = obj.optLong("ap", 15L),
-                sphereLevels = obj.optLong("sphereLevels", 2L),
-                gold = obj.optLong("gold", 140L),
-                powerSpheres = obj.optLong("powerSpheres", 3L),
-                manaSpheres = obj.optLong("manaSpheres", 2L),
-                abilitySpheres = obj.optLong("abilitySpheres", 1L),
-                keySpheres = obj.optLong("keySpheres", 1L),
-                activeNodeId = obj.optString("activeNodeId", "ab_start"),
-                unlockedNodeIds = unlocked,
-                townTier = obj.optLong("townTier", 1L),
-                townDayPhase = obj.optString("townDayPhase", TownDayPhase.MORNING.name),
-                dungeonsCleared = obj.optLong("dungeonsCleared", 0L),
-                arenaRating = obj.optLong("arenaRating", 1000L),
-                arenaWins = obj.optLong("arenaWins", 0L),
-                activeCreatureId = obj.optString("activeCreatureId", ""),
-                blacksmithXp = obj.optLong("blacksmithXp", 0L),
-                alchemyXp = obj.optLong("alchemyXp", 0L),
-                runeXp = obj.optLong("runeXp", 0L),
-                tamingXp = obj.optLong("tamingXp", 0L),
-                potionsCount = obj.optLong("potionsCount", 3L),
-                weaponTier = obj.optLong("weaponTier", 1L),
-                charmTier = obj.optLong("charmTier", 1L)
+            val dataMap = mapOf<String, Any?>(
+                "userId" to GUEST_UID,
+                "heroName" to obj.optString("heroName", "Aldric"),
+                "heroClass" to obj.optString("heroClass", HeroClass.AETHERBLADE.name),
+                "level" to obj.optLong("level", 1L),
+                "xp" to obj.optLong("xp", 0L),
+                "ap" to obj.optLong("ap", 15L),
+                "sphereLevels" to obj.optLong("sphereLevels", 2L),
+                "gold" to obj.optLong("gold", 140L),
+                "powerSpheres" to obj.optLong("powerSpheres", 3L),
+                "manaSpheres" to obj.optLong("manaSpheres", 2L),
+                "abilitySpheres" to obj.optLong("abilitySpheres", 1L),
+                "keySpheres" to obj.optLong("keySpheres", 1L),
+                "activeNodeId" to obj.optString("activeNodeId", "ab_start"),
+                "unlockedNodeIds" to unlocked,
+                "townTier" to obj.optLong("townTier", 1L),
+                "townDayPhase" to obj.optString("townDayPhase", TownDayPhase.MORNING.name),
+                "dungeonsCleared" to obj.optLong("dungeonsCleared", 0L),
+                "arenaRating" to obj.optLong("arenaRating", 1000L),
+                "arenaWins" to obj.optLong("arenaWins", 0L),
+                "activeCreatureId" to obj.optString("activeCreatureId", ""),
+                "blacksmithXp" to obj.optLong("blacksmithXp", 0L),
+                "alchemyXp" to obj.optLong("alchemyXp", 0L),
+                "runeXp" to obj.optLong("runeXp", 0L),
+                "tamingXp" to obj.optLong("tamingXp", 0L),
+                "potionsCount" to obj.optLong("potionsCount", 3L),
+                "weaponTier" to obj.optLong("weaponTier", 1L),
+                "charmTier" to obj.optLong("charmTier", 1L)
             )
+            HeroProfileTokenGuard.parseHeroFromMap(GUEST_UID, dataMap)
         } catch (_: Exception) {
             null
         }
@@ -318,15 +320,18 @@ class LocalGuestRpgRepository(context: Context) : RpgDataSource {
     }
 
     private fun loadVillagers(): List<VillagerMemory> {
-        val raw = prefs.getString(KEY_VILLAGERS, null) ?: return emptyList()
+        val raw = runCatching { prefs.getString(KEY_VILLAGERS, null) }.getOrNull() ?: return emptyList()
         return try {
             val arr = JSONArray(raw)
-            (0 until arr.length()).map { i ->
-                val obj = arr.getJSONObject(i)
+            (0 until arr.length()).mapNotNull { i ->
+                val obj = arr.optJSONObject(i) ?: return@mapNotNull null
+                val id = obj.optString("id", "").takeIf { it.isNotEmpty() } ?: return@mapNotNull null
                 val notesArr = obj.optJSONArray("memoryNotes")
-                val notes = if (notesArr != null) (0 until notesArr.length()).map { notesArr.getString(it) } else emptyList()
+                val notes = if (notesArr != null) {
+                    (0 until notesArr.length()).mapNotNull { idx -> notesArr.optString(idx, "").takeIf { it.isNotEmpty() } }
+                } else emptyList()
                 VillagerMemory(
-                    id = obj.getString("id"),
+                    id = id,
                     userId = GUEST_UID,
                     villagerName = obj.optString("villagerName"),
                     role = obj.optString("role"),
@@ -364,13 +369,14 @@ class LocalGuestRpgRepository(context: Context) : RpgDataSource {
     }
 
     private fun loadCreatures(): List<AetherCreature> {
-        val raw = prefs.getString(KEY_CREATURES, null) ?: return emptyList()
+        val raw = runCatching { prefs.getString(KEY_CREATURES, null) }.getOrNull() ?: return emptyList()
         return try {
             val arr = JSONArray(raw)
-            (0 until arr.length()).map { i ->
-                val obj = arr.getJSONObject(i)
+            (0 until arr.length()).mapNotNull { i ->
+                val obj = arr.optJSONObject(i) ?: return@mapNotNull null
+                val id = obj.optString("id", "").takeIf { it.isNotEmpty() } ?: return@mapNotNull null
                 AetherCreature(
-                    id = obj.getString("id"),
+                    id = id,
                     userId = GUEST_UID,
                     speciesId = obj.optString("speciesId"),
                     customName = obj.optString("customName"),
@@ -405,13 +411,14 @@ class LocalGuestRpgRepository(context: Context) : RpgDataSource {
     }
 
     private fun loadJournal(): List<AdventureLogEntry> {
-        val raw = prefs.getString(KEY_JOURNAL, null) ?: return emptyList()
+        val raw = runCatching { prefs.getString(KEY_JOURNAL, null) }.getOrNull() ?: return emptyList()
         return try {
             val arr = JSONArray(raw)
-            (0 until arr.length()).map { i ->
-                val obj = arr.getJSONObject(i)
+            (0 until arr.length()).mapNotNull { i ->
+                val obj = arr.optJSONObject(i) ?: return@mapNotNull null
+                val id = obj.optString("id", "").takeIf { it.isNotEmpty() } ?: return@mapNotNull null
                 AdventureLogEntry(
-                    id = obj.getString("id"),
+                    id = id,
                     userId = GUEST_UID,
                     category = obj.optString("category"),
                     title = obj.optString("title"),

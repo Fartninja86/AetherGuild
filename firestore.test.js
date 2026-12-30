@@ -319,3 +319,175 @@ test("All 17 HeroClass values (including SPELLGUNNER) and up to 600 unlockedNode
   );
 });
 
+test("Legacy hero migration: owner can delete outdated doc with extra keys and recreate clean 29-key doc", async () => {
+  const now = new Date(Date.now() - 5000);
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await db.collection("users").doc(ALICE_UID).set({
+      ...validHeroPayload(ALICE_UID, now),
+      level: 12,
+      gold: 880,
+      legacyGhostField: "outdated_v1",
+    });
+  });
+
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const docRef = aliceDb.collection("users").doc(ALICE_UID);
+
+  // Direct attempt to mutate or strip legacy extra key inside update() fails strict rules
+  await assertFails(docRef.update({ legacyGhostField: "changed", updatedAt: now }));
+
+  // Owner non-destructive migration (delete + create clean 29-key payload preserving progress) succeeds
+  await assertSucceeds(docRef.delete());
+  await assertSucceeds(docRef.set({
+    ...validHeroPayload(ALICE_UID, now),
+    level: 12,
+    gold: 900,
+  }));
+});
+
+test("HD textures: unauthenticated read/write denied; signed-in push, shared download, and tamper protection enforced", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const now = new Date(Date.now() - 2000);
+  const sha = "a".repeat(64);
+  const textureId = "img_title_hero_vista_1798523166764";
+
+  const manifestPayload = {
+    textureId,
+    displayName: "Title Hero Vista HD",
+    category: "TITLE",
+    mimeType: "image/jpeg",
+    totalBytes: 245760,
+    chunkCount: 2,
+    chunkSizeBytes: 184320,
+    sha256: sha,
+    version: 1,
+    uploadedByUid: ALICE_UID,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  const chunk0Payload = {
+    textureId,
+    index: 0,
+    byteCount: 184320,
+    base64Data: "AQIDBAUGBwg=",
+    sha256: sha,
+    uploadedByUid: ALICE_UID,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  // Unauthenticated access denied on manifest list, get, create, and chunk reads/writes
+  await assertFails(unauthDb.collection("hd_textures").get());
+  await assertFails(unauthDb.collection("hd_textures").doc(textureId).get());
+  await assertFails(unauthDb.collection("hd_textures").doc(textureId).set(manifestPayload));
+  await assertFails(unauthDb.collection("hd_textures").doc(textureId).collection("chunks").get());
+  await assertFails(unauthDb.collection("hd_textures").doc(textureId).collection("chunks").doc("chunk_000").set(chunk0Payload));
+
+  // Alice can push manifest + chunks cleanly
+  await assertSucceeds(aliceDb.collection("hd_textures").doc(textureId).set(manifestPayload));
+  await assertSucceeds(aliceDb.collection("hd_textures").doc(textureId).collection("chunks").doc("chunk_000").set(chunk0Payload));
+
+  // Bob (any signed-in user on capable hardware) can list & read manifest + ordered chunks to download
+  await assertSucceeds(bobDb.collection("hd_textures").get());
+  await assertSucceeds(bobDb.collection("hd_textures").doc(textureId).get());
+  await assertSucceeds(
+    bobDb.collection("hd_textures").doc(textureId).collection("chunks").orderBy("index").get()
+  );
+
+  // Bob cannot overwrite, corrupt, or delete Alice's uploaded texture manifest or chunks
+  await assertFails(
+    bobDb.collection("hd_textures").doc(textureId).update({
+      version: 99,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(
+    bobDb.collection("hd_textures").doc(textureId).collection("chunks").doc("chunk_000").update({
+      base64Data: "CORRUPT",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(bobDb.collection("hd_textures").doc(textureId).delete());
+
+  // Schema bounds: oversized chunkSizeBytes, mismatched textureId, or future timestamp fail
+  await assertFails(
+    aliceDb.collection("hd_textures").doc("bad_tex").set({
+      ...manifestPayload,
+      textureId: "bad_tex",
+      chunkSizeBytes: 512000,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("hd_textures").doc(textureId).collection("chunks").doc("chunk_001").set({
+      ...chunk0Payload,
+      index: 1,
+      textureId: "other_id",
+    })
+  );
+  await assertFails(
+    aliceDb.collection("hd_textures").doc(textureId).update({
+      version: 2,
+      updatedAt: new Date(Date.now() + 60000),
+    })
+  );
+});
+
+test("Audit logs: owner can write, list, and update AI diagnosis while unauthenticated & cross-user access are denied", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const created = new Date(Date.now() - 3000);
+
+  const validAudit = {
+    userId: ALICE_UID,
+    deviceLabel: "Pixel 9 Pro",
+    graphicsApi: "Vulkan (Primary)",
+    hdPackSyncedCount: 18,
+    cacheUsedMb: 14.6,
+    repairedCount: 1,
+    warningCount: 0,
+    summary: "All subsystems healthy; trimmed 1 orphaned temp file.",
+    aiDiagnosis: "Storage and Vulkan pipeline operating nominally.",
+    issuesSummary: "[REPAIRED] HD_TEXTURES: Removed stale .tmp artifact",
+    createdAt: created,
+    updatedAt: created,
+  };
+
+  await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("audit_logs").get());
+  await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("audit_logs").doc("audit_1").set(validAudit));
+
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("audit_logs").doc("audit_1").set(validAudit));
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("audit_logs").orderBy("createdAt", "desc").get());
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("audit_logs").doc("audit_1").update({
+      aiDiagnosis: "Updated Gemini triage: Verified SD cache + Vulkan.",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Cross-user isolation
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("audit_logs").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("audit_logs").doc("audit_1").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("audit_logs").doc("audit_2").set(validAudit));
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("audit_logs").doc("audit_1").delete());
+
+  // Schema bounds check
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("audit_logs").doc("audit_bad").set({
+      ...validAudit,
+      repairedCount: -1,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("audit_logs").doc("audit_1").update({
+      createdAt: new Date(Date.now() - 200),
+      updatedAt: new Date(Date.now() - 200),
+    })
+  );
+});
+
+

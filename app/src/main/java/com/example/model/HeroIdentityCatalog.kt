@@ -600,9 +600,9 @@ class CharacterAppearanceStore(context: Context, private val userId: String) {
         CharacterAppearanceBus.notifyChanged()
     }
 
-    fun load(): CharacterAppearanceCustom? {
-        if (!prefs.getBoolean(KEY_HAS_CUSTOM, false)) return null
-        return CharacterAppearanceCustom(
+    fun load(): CharacterAppearanceCustom? = runCatching {
+        if (!prefs.getBoolean(KEY_HAS_CUSTOM, false)) return@runCatching null
+        CharacterAppearanceCustom(
             primaryAccentIndex = prefs.getInt(KEY_PRIMARY, 0).coerceIn(0, HeroIdentityCatalog.accentPalette.lastIndex),
             secondaryAccentIndex = prefs.getInt(KEY_SECONDARY, 1).coerceIn(0, HeroIdentityCatalog.secondaryPalette.lastIndex),
             frameStyle = PortraitFrameStyle.entries.firstOrNull { it.name == prefs.getString(KEY_FRAME, null) }
@@ -611,9 +611,9 @@ class CharacterAppearanceStore(context: Context, private val userId: String) {
                 ?: DistinguishingMark.NONE,
             cloakStyle = HeroCloakStyle.entries.firstOrNull { it.name == prefs.getString(KEY_CLOAK, null) }
                 ?: HeroCloakStyle.NOMAD_CLOAK,
-            hueShiftDegrees = prefs.getFloat(KEY_HUE, 0f).coerceIn(-36f, 36f),
-            brightnessShift = prefs.getFloat(KEY_BRIGHTNESS, 0f).coerceIn(-20f, 20f),
-            contrastFactor = prefs.getFloat(KEY_CONTRAST, 1.02f).coerceIn(0.86f, 1.24f),
+            hueShiftDegrees = prefs.getFloat(KEY_HUE, 0f).takeIf { it.isFinite() }?.coerceIn(-36f, 36f) ?: 0f,
+            brightnessShift = prefs.getFloat(KEY_BRIGHTNESS, 0f).takeIf { it.isFinite() }?.coerceIn(-20f, 20f) ?: 0f,
+            contrastFactor = prefs.getFloat(KEY_CONTRAST, 1.02f).takeIf { it.isFinite() }?.coerceIn(0.86f, 1.24f) ?: 1.02f,
             constellationCount = prefs.getInt(KEY_STARS, 5).coerceIn(0, 7),
             hairStyle = HairStyleOption.entries.firstOrNull { it.name == prefs.getString(KEY_HAIR_STYLE, null) }
                 ?: HairStyleOption.SWEPT_VANGUARD,
@@ -621,7 +621,7 @@ class CharacterAppearanceStore(context: Context, private val userId: String) {
             eyeGlowIndex = prefs.getInt(KEY_EYE_GLOW, 1).coerceIn(0, HeroIdentityCatalog.eyeGlowPalette.lastIndex),
             bodyBuild = BodyBuildOption.entries.firstOrNull { it.name == prefs.getString(KEY_BODY_BUILD, null) }
                 ?: BodyBuildOption.BALANCED,
-            statureScale = prefs.getFloat(KEY_STATURE, 1.0f).coerceIn(0.88f, 1.14f),
+            statureScale = prefs.getFloat(KEY_STATURE, 1.0f).takeIf { it.isFinite() }?.coerceIn(0.88f, 1.14f) ?: 1.0f,
             voiceArchetype = HeroVoiceArchetype.entries.firstOrNull { it.name == prefs.getString(KEY_VOICE, null) }
                 ?: HeroVoiceArchetype.RESOLUTE,
             armorFinish = ArmorTextureFinish.entries.firstOrNull { it.name == prefs.getString(KEY_ARMOR_FINISH, null) }
@@ -634,6 +634,9 @@ class CharacterAppearanceStore(context: Context, private val userId: String) {
                 ?: HeroAuraPreset.AETHER_RING,
             hdTexturesEnabled = prefs.getBoolean(KEY_HD_TEX, true)
         )
+    }.getOrElse {
+        runCatching { prefs.edit().clear().apply() }
+        null
     }
 
     fun clear() {

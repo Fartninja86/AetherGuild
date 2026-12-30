@@ -54,6 +54,8 @@ import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import com.example.R
+import com.example.ui.components.DepthCameraPreset
+import com.example.ui.components.DepthParallaxStage
 import com.example.ui.theme.AetherCyan
 import com.example.ui.theme.GuildGold
 import com.example.ui.theme.ObsidianBg
@@ -241,11 +243,14 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
                         .height(210.dp)
                         .clip(RoundedCornerShape(24.dp))
                 ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.img_town_evolving_1797824842905),
+                    DepthParallaxStage(
+                        imageResId = R.drawable.img_town_evolving_1797824842905,
                         contentDescription = "Riftborn Exile town lantern banner",
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop
+                        animationsEnabled = true,
+                        accentColor = GuildGold,
+                        secondaryAccent = AetherCyan,
+                        cameraPreset = DepthCameraPreset.ORBIT_DRIFT,
+                        modifier = Modifier.fillMaxSize()
                     )
                     Box(
                         modifier = Modifier

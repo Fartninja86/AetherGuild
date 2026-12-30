@@ -90,6 +90,13 @@ data class AiBastionCommandBriefing(
     val rescueQuest: NpcRescueQuest
 )
 
+data class AiSystemAuditAnalysis(
+    val headline: String,
+    val recommendedAction: String,
+    val suggestLiteMode: Boolean,
+    val suggestHdRepair: Boolean
+)
+
 class AetherAiEngine {
 
     private fun isTransientAiFailure(e: Exception): Boolean {
@@ -277,6 +284,17 @@ class AetherAiEngine {
     )
     private val primaryBalladModel by lazy { jsonModel("gemini-4-hydrogen", ThinkingLevel.LOW, bardBalladSchema) }
     private val fallbackBalladModel by lazy { jsonModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL, bardBalladSchema) }
+
+    private val systemAuditSchema = Schema.obj(
+        properties = mapOf(
+            "headline" to Schema.string(description = "1-sentence intelligent diagnosis of hardware, graphics, storage, HD textures, and save health"),
+            "recommendedAction" to Schema.string(description = "1-2 concise actionable recommendations or self-healing workarounds"),
+            "suggestLiteMode" to Schema.boolean(description = "True if device specs or warnings indicate Android Lite / low-graphics protection is advisable"),
+            "suggestHdRepair" to Schema.boolean(description = "True if HD texture sync counts or cache errors suggest repairing HD textures via Firestore")
+        )
+    )
+    private val primarySystemAuditModel by lazy { jsonModel("gemini-4-hydrogen", ThinkingLevel.LOW, systemAuditSchema) }
+    private val fallbackSystemAuditModel by lazy { jsonModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL, systemAuditSchema) }
 
     private suspend fun streamJson(
         primary: GenerativeModel,
@@ -719,6 +737,31 @@ class AetherAiEngine {
         throw e
     } catch (e: Exception) {
         Log.w(TAG, "composeEventBallad failed; keeping built-in lyrics", e)
+        Result.failure(e)
+    }
+
+    suspend fun analyzeSystemDiagnostics(
+        diagnosticSummary: String
+    ): Result<AiSystemAuditAnalysis> = try {
+        val prompt = """
+            Analyze these Android RPG runtime diagnostics for hardware, Vulkan/OpenGL ES 3.0 fallback, Lite mode, 500 MB SD/external cache, Firestore HD texture pack integrity, save data, and voice/audio subsystems.
+            Identify the root cause of any warnings or failures and advise practical self-healing workarounds in plain English.
+            Diagnostics Snapshot:
+            $diagnosticSummary
+        """.trimIndent()
+        val json = streamJson(primarySystemAuditModel, fallbackSystemAuditModel, prompt)
+        Result.success(
+            AiSystemAuditAnalysis(
+                headline = json.optString("headline", "System diagnostics analyzed cleanly.").take(320),
+                recommendedAction = json.optString("recommendedAction", "Keep current self-healing protections active.").take(600),
+                suggestLiteMode = json.optBoolean("suggestLiteMode", false),
+                suggestHdRepair = json.optBoolean("suggestHdRepair", false)
+            )
+        )
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "analyzeSystemDiagnostics failed; local deterministic summary remains active", e)
         Result.failure(e)
     }
 }

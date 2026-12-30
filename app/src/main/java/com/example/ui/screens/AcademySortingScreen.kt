@@ -54,11 +54,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.model.AcademyCatalog
 import com.example.model.AcademyHouse
 import com.example.model.AcademyTeacher
 import com.example.model.HeroProfile
 import com.example.model.StageRatingCatalog
+import com.example.ui.components.DepthCameraPreset
+import com.example.ui.components.DepthParallaxStage
 import com.example.ui.components.StageRatingBadge
 import com.example.ui.theme.AetherCyan
 import com.example.ui.theme.EmeraldSage
@@ -95,13 +98,53 @@ fun AcademySortingScreen(
         containerColor = ObsidianBg,
         contentWindowInsets = WindowInsets.safeDrawing
     ) { innerPadding ->
+        val backdropRes = when {
+            showResult -> R.drawable.img_scene_found_family_1798522415170
+            currentIndex % 3 == 0 -> R.drawable.img_sphere_grid_nexus_1797831323906
+            currentIndex % 3 == 1 -> R.drawable.img_scene_cosmic_rift_1798522414188
+            else -> R.drawable.img_sanctuary_grove_1797824845029
+        }
+        val backdropAccent = if (showResult) Color(chosenAcademy.accentHex) else GuildGold
+        val backdropPreset = when {
+            showResult -> DepthCameraPreset.CRANE_REVEAL
+            currentIndex % 2 == 0 -> DepthCameraPreset.ORBIT_DRIFT
+            else -> DepthCameraPreset.DOLLY_PUSH
+        }
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .background(Brush.verticalGradient(listOf(ObsidianBg, ObsidianSurface))),
+                .background(ObsidianBg),
             contentAlignment = Alignment.TopCenter
         ) {
+            DepthParallaxStage(
+                imageResId = backdropRes,
+                contentDescription = null,
+                animationsEnabled = animationsEnabled,
+                lowGraphicsMode = !animationsEnabled,
+                accentColor = backdropAccent,
+                secondaryAccent = AetherCyan,
+                cameraPreset = backdropPreset,
+                baseAlpha = 0.55f,
+                showHorizonGrid = !showResult,
+                showVolumetricRays = true,
+                showDepthParticles = true,
+                modifier = Modifier.fillMaxSize()
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                ObsidianBg.copy(alpha = 0.52f),
+                                ObsidianBg.copy(alpha = 0.72f),
+                                ObsidianBg.copy(alpha = 0.90f)
+                            )
+                        )
+                    )
+            )
             Column(
                 modifier = Modifier
                     .widthIn(max = 620.dp)

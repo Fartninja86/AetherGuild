@@ -61,6 +61,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.ui.components.DepthCameraPreset
+import com.example.ui.components.DepthParallaxStage
 import com.example.data.ActiveBeastErrand
 import com.example.data.EndgameProgressionState
 import com.example.model.AcademyCatalog
@@ -144,11 +146,15 @@ fun CreatureSanctuaryScreen(
                     .height(160.dp)
                     .clip(RoundedCornerShape(20.dp))
             ) {
-                Image(
-                    painter = painterResource(id = R.drawable.img_sanctuary_grove_1797824845029),
+                DepthParallaxStage(
+                    imageResId = R.drawable.img_sanctuary_grove_1797824845029,
                     contentDescription = "Living Creature Sanctuary Grove",
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop
+                    animationsEnabled = animationsEnabled,
+                    lowGraphicsMode = !animationsEnabled,
+                    accentColor = EmeraldSage,
+                    secondaryAccent = GuildGold,
+                    cameraPreset = DepthCameraPreset.ORBIT_DRIFT,
+                    modifier = Modifier.fillMaxSize()
                 )
                 Box(
                     modifier = Modifier

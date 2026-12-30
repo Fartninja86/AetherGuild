@@ -43,6 +43,7 @@ import com.example.ui.auth.HeroCreationScreen
 import com.example.ui.theme.AetherguildTheme
 import org.junit.Rule
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -468,5 +469,93 @@ class WeeklyPlaytestSuiteTest {
             assertTrue(rules.fallbackMasterInsight(prof, 3, "+1 Sphere").isNotBlank())
         }
     }
-}
 
+    @Test
+    fun legacyHeroSave_parseAndCleanMigrationPreserveStatsWithoutCrash() {
+        val dirtyLegacyMap = mapOf<String, Any?>(
+            "userId" to "uid_legacy_01",
+            "heroName" to "  Kaelen  ",
+            "heroClass" to "REMOVED_OLD_CLASS",
+            "level" to "14",
+            "xp" to 12500.5,
+            "ap" to "45",
+            "sphereLevels" to 9.0,
+            "gold" to "2340",
+            "powerSpheres" to 8,
+            "manaSpheres" to "5",
+            "abilitySpheres" to 3,
+            "keySpheres" to 2,
+            "activeNodeId" to "  ab_str_2  ",
+            "unlockedNodeIds" to listOf("ab_start", 123, null, "", "race_human", "gender_male"),
+            "townTier" to 3,
+            "townDayPhase" to "INVALID_PHASE",
+            "dungeonsCleared" to 6,
+            "arenaRating" to 1180,
+            "arenaWins" to 4,
+            "activeCreatureId" to "pet_99",
+            "blacksmithXp" to 250,
+            "alchemyXp" to "120",
+            "runeXp" to 80,
+            "tamingXp" to 60,
+            "potionsCount" to 12,
+            "weaponTier" to 19,
+            "charmTier" to 14,
+            "legacyGhostField" to "should_be_stripped",
+            "oldSchemaVersion" to 2
+        )
+
+        val parsed = com.example.model.HeroProfileTokenGuard.parseHeroFromMap("uid_legacy_01", dirtyLegacyMap)
+        assertEquals("Kaelen", parsed.heroName)
+        assertEquals(14L, parsed.level)
+        assertEquals(12500L, parsed.xp)
+        assertEquals(2340L, parsed.gold)
+        assertEquals(45L, parsed.ap)
+        assertEquals("pet_99", parsed.activeCreatureId)
+        assertEquals("ab_str_2", parsed.activeNodeId)
+        assertTrue(parsed.unlockedNodeIds.contains("race_human"))
+        assertTrue(parsed.unlockedNodeIds.contains("gender_male"))
+        assertEquals(com.example.model.HeroClass.AETHERBLADE.name, parsed.heroClass)
+        assertEquals(com.example.model.TownDayPhase.MORNING.name, parsed.townDayPhase)
+
+        val cleanCreate = com.example.model.HeroProfileTokenGuard.buildCleanHeroCreateData(
+            uid = "uid_legacy_01",
+            existingDoc = dirtyLegacyMap,
+            pendingUpdates = mapOf("gold" to 2400L)
+        )
+        assertEquals(27, cleanCreate.size)
+        assertEquals(2400L, cleanCreate["gold"])
+        assertEquals(14L, cleanCreate["level"])
+        assertEquals("pet_99", cleanCreate["activeCreatureId"])
+        assertFalse(cleanCreate.containsKey("legacyGhostField"))
+        assertFalse(cleanCreate.containsKey("oldSchemaVersion"))
+        assertEquals(
+            com.example.model.HeroProfileTokenGuard.ALLOWED_HERO_DOC_KEYS - setOf("createdAt", "updatedAt"),
+            cleanCreate.keys
+        )
+    }
+
+    @Test
+    fun corruptedPrefs_appearanceAndEndgameStoresRecoverSafely() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val testUid = "corrupt_prefs_user"
+
+        // Inject wrong-typed entries that previously threw ClassCastException on load
+        context.getSharedPreferences("hero_appearance_$testUid", android.content.Context.MODE_PRIVATE)
+            .edit()
+            .putString("has_custom", "not_a_boolean")
+            .putString("hue_shift", "bad_float")
+            .commit()
+        val appearance = com.example.model.CharacterAppearanceStore(context, testUid).load()
+        assertNull(appearance)
+
+        val safeId = testUid.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+        context.getSharedPreferences("aetherguild_endgame_$safeId", android.content.Context.MODE_PRIVATE)
+            .edit()
+            .putString("spire_best_floor", "not_an_int")
+            .putInt("hints_enabled", 99)
+            .commit()
+        val endgameStore = com.example.data.EndgamePrefsStore(context, testUid)
+        assertEquals(0, endgameStore.state.value.spireBestFloor)
+        assertTrue(endgameStore.state.value.hintsEnabled)
+    }
+}

@@ -629,7 +629,10 @@ fun ActionRpgWorldStage(
             }
             "npc_herbalist_lyra" -> {
                 onPlaySfx(SoundEffectKind.PUZZLE_TAP)
-                onOpenVillager(GameWorldCatalog.villagers.firstOrNull { it.id == "herbalist_lyra" } ?: GameWorldCatalog.villagers.first())
+                val lyra = GameWorldCatalog.villagers.firstOrNull { it.id == "herbalist_lyra" }
+                    ?: GameWorldCatalog.villagers.firstOrNull()
+                    ?: return
+                onOpenVillager(lyra)
             }
             "npc_haven_inn" -> {
                 onPlaySfx(SoundEffectKind.PUZZLE_TAP)
@@ -737,14 +740,16 @@ fun ActionRpgWorldStage(
 
     // Primary Action Trigger (A button / Space / Enter)
     fun performPrimaryAction() {
+        val activeNpc = targetedNpc
+        val activeNode = targetedNode
         if (targetedEnemy != null) {
             performOpenWorldStrike()
-        } else if (targetedNpc != null) {
-            interactWithNpc(targetedNpc!!)
-        } else if (targetedNode != null) {
+        } else if (activeNpc != null) {
+            interactWithNpc(activeNpc)
+        } else if (activeNode != null) {
             if (activeGatheringNodeId == null) {
                 onPlaySfx(SoundEffectKind.PUZZLE_TAP)
-                activeGatheringNodeId = targetedNode!!.id
+                activeGatheringNodeId = activeNode.id
             }
         } else {
             // Weapon Strike in Open Ground
@@ -1369,9 +1374,9 @@ fun ActionRpgWorldStage(
                     )
 
                     // 6. Target Waypoint Tap Ring
-                    if (targetWaypoint != null) {
-                        val twX = toScreenX(targetWaypoint!!.x)
-                        val twY = toScreenY(targetWaypoint!!.y)
+                    targetWaypoint?.let { wp ->
+                        val twX = toScreenX(wp.x)
+                        val twY = toScreenY(wp.y)
                         drawCircle(
                             color = EmeraldSage.copy(alpha = 0.35f + ambientPulse * 0.2f),
                             radius = 18.dp.toPx(),
@@ -1992,13 +1997,14 @@ fun ActionRpgWorldStage(
                 }
 
                 // WoW Style Target Unit Frame (Top-Center)
-                if (targetedNpc != null && !isNarrowPhone) {
+                val frameNpc = targetedNpc
+                if (frameNpc != null && !isNarrowPhone) {
                     Surface(
                         color = ObsidianBg.copy(alpha = 0.94f),
                         shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.2.dp, targetedNpc!!.accentColor),
+                        border = BorderStroke(1.2.dp, frameNpc.accentColor),
                         shadowElevation = 5.dp,
-                        modifier = Modifier.clickable { interactWithNpc(targetedNpc!!) }
+                        modifier = Modifier.clickable { interactWithNpc(frameNpc) }
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -2010,40 +2016,40 @@ fun ActionRpgWorldStage(
                                 modifier = Modifier
                                     .size(28.dp)
                                     .clip(CircleShape)
-                                    .background(targetedNpc!!.accentColor.copy(alpha = 0.25f))
+                                    .background(frameNpc.accentColor.copy(alpha = 0.25f))
                             ) {
                                 Icon(
-                                    imageVector = targetedNpc!!.icon,
-                                    contentDescription = targetedNpc!!.name,
-                                    tint = targetedNpc!!.accentColor,
+                                    imageVector = frameNpc.icon,
+                                    contentDescription = frameNpc.name,
+                                    tint = frameNpc.accentColor,
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
                             Column {
                                 Text(
-                                    text = targetedNpc!!.name,
+                                    text = frameNpc.name,
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                     color = GuildGold,
                                     maxLines = 1
                                 )
                                 Text(
-                                    text = targetedNpc!!.subtitle,
+                                    text = frameNpc.subtitle,
                                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
-                                    color = targetedNpc!!.accentColor,
+                                    color = frameNpc.accentColor,
                                     maxLines = 1
                                 )
                             }
                             Button(
-                                onClick = { interactWithNpc(targetedNpc!!) },
+                                onClick = { interactWithNpc(frameNpc) },
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = targetedNpc!!.accentColor,
+                                    containerColor = frameNpc.accentColor,
                                     contentColor = ObsidianBg
                                 ),
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                                 modifier = Modifier.height(28.dp)
                             ) {
                                 Text(
-                                    text = targetedNpc!!.actionLabel,
+                                    text = frameNpc.actionLabel,
                                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold)
                                 )
                             }
@@ -2111,6 +2117,7 @@ fun ActionRpgWorldStage(
                     ) {
                         Canvas(modifier = Modifier.fillMaxSize()) {
                             val r = size.minDimension / 2f
+                            if (r <= 1f || size.width <= 1f || size.height <= 1f) return@Canvas
                             drawCircle(color = ObsidianSurfaceHigh, radius = r)
                             drawCircle(color = GuildGold.copy(alpha = 0.4f), radius = r * 0.6f, style = Stroke(1.dp.toPx()))
 
@@ -2118,17 +2125,24 @@ fun ActionRpgWorldStage(
                             val cy = size.height / 2f
                             drawCircle(color = GuildGold, radius = 2.5.dp.toPx(), center = Offset(cx, cy))
 
+                            val pad = 3.dp.toPx().coerceAtMost(r * 0.5f)
+                            val minX = cx - r + pad
+                            val maxX = cx + r - pad
+                            val minY = cy - r + pad
+                            val maxY = cy + r - pad
+                            if (minX > maxX || minY > maxY) return@Canvas
+                            fun clampBlip(x: Float, y: Float): Offset = Offset(
+                                x.takeIf { it.isFinite() }?.coerceIn(minX, maxX) ?: cx,
+                                y.takeIf { it.isFinite() }?.coerceIn(minY, maxY) ?: cy
+                            )
+
                             worldNpcs.forEach { npc ->
                                 val blipX = cx + ((npc.x - playerX) / 1000f) * (r * 1.5f)
                                 val blipY = cy + ((npc.y - playerY) / 1000f) * (r * 1.5f)
-                                val blipOffset = Offset(
-                                    blipX.coerceIn(cx - r + 3, cx + r - 3),
-                                    blipY.coerceIn(cy - r + 3, cy + r - 3)
-                                )
                                 drawCircle(
                                     color = npc.accentColor,
                                     radius = 2.dp.toPx(),
-                                    center = blipOffset
+                                    center = clampBlip(blipX, blipY)
                                 )
                             }
                             openWorldEnemies.filter { it.isAlive }.forEach { foe ->
@@ -2137,10 +2151,7 @@ fun ActionRpgWorldStage(
                                 drawCircle(
                                     color = EmberCoral,
                                     radius = 2.2.dp.toPx(),
-                                    center = Offset(
-                                        bx.coerceIn(cx - r + 3, cx + r - 3),
-                                        by.coerceIn(cy - r + 3, cy + r - 3)
-                                    )
+                                    center = clampBlip(bx, by)
                                 )
                             }
                             activeWildInstance?.let { wild ->
@@ -2155,7 +2166,7 @@ fun ActionRpgWorldStage(
                                     drawCircle(
                                         color = nodeBlip,
                                         radius = if (crate.kind == WildNodeKind.WELLSPRING) 3.dp.toPx() else 2.2.dp.toPx(),
-                                        center = Offset(bx.coerceIn(cx - r + 3, cx + r - 3), by.coerceIn(cy - r + 3, cy + r - 3))
+                                        center = clampBlip(bx, by)
                                     )
                                 }
                                 wild.actors.filter { it.isAlive && !it.rescued }.forEach { actor ->
@@ -2169,7 +2180,7 @@ fun ActionRpgWorldStage(
                                     drawCircle(
                                         color = blipColor,
                                         radius = 2.4.dp.toPx(),
-                                        center = Offset(bx.coerceIn(cx - r + 3, cx + r - 3), by.coerceIn(cy - r + 3, cy + r - 3))
+                                        center = clampBlip(bx, by)
                                     )
                                 }
                             }
@@ -2369,21 +2380,23 @@ fun ActionRpgWorldStage(
                     }
 
                     // ── Primary Context Action Button [A] ───────────────────────────
+                    val barNpc = targetedNpc
+                    val barNode = targetedNode
                     val actionIcon = when {
-                        targetedNpc != null -> targetedNpc!!.icon
-                        targetedNode != null -> targetedNode!!.icon
+                        barNpc != null -> barNpc.icon
+                        barNode != null -> barNode.icon
                         surgeAlert -> Icons.Rounded.FlashOn
                         else -> Icons.Rounded.PlayArrow
                     }
                     val actionColor = when {
-                        targetedNpc != null -> targetedNpc!!.accentColor
-                        targetedNode != null -> targetedNode!!.accentColor
+                        barNpc != null -> barNpc.accentColor
+                        barNode != null -> barNode.accentColor
                         surgeAlert -> EmberCoral
                         else -> GuildGold
                     }
                     val actionLabel = when {
-                        targetedNpc != null -> targetedNpc!!.actionLabel
-                        targetedNode != null -> targetedNode!!.actionText
+                        barNpc != null -> barNpc.actionLabel
+                        barNode != null -> barNode.actionText
                         surgeAlert -> "INTERCEPT"
                         else -> "STRIKE"
                     }
@@ -2863,7 +2876,9 @@ fun DistrictActionPanel(
                     Button(
                         onClick = {
                             onPlaySfx(SoundEffectKind.PUZZLE_TAP)
-                            onOpenVillager(GameWorldCatalog.villagers.firstOrNull { it.id == "herbalist_lyra" } ?: GameWorldCatalog.villagers.first())
+                            val lyra = GameWorldCatalog.villagers.firstOrNull { it.id == "herbalist_lyra" }
+                                ?: GameWorldCatalog.villagers.firstOrNull()
+                            if (lyra != null) onOpenVillager(lyra)
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = GuildGold, contentColor = ObsidianBg),
                         modifier = Modifier

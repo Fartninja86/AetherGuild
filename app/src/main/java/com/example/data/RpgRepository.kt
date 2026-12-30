@@ -43,18 +43,23 @@ class RpgRepository(
     }
 
     override fun observeHeroProfile(userId: String): Flow<HeroProfile?> = flow {
-        val uid = requireUserId()
-        check(uid == userId) { "Signed-in user mismatch" }
+        val uid = auth.currentUser?.uid
+        if (uid == null || uid != userId) {
+            emit(null)
+            return@flow
+        }
         val path = "users/$uid"
         emitAll(
             db.collection("users").document(uid)
                 .snapshots()
                 .map { snapshot ->
-                    if (snapshot.exists()) {
-                        runCatching {
-                            snapshot.toObject(HeroProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                        }.getOrNull()
-                    } else null
+                    if (!snapshot.exists()) return@map null
+                    val parsed = runCatching {
+                        snapshot.toObject(HeroProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    }.getOrNull()
+                    parsed ?: snapshot.data?.let { raw ->
+                        HeroProfileTokenGuard.parseHeroFromMap(snapshot.id, raw)
+                    }
                 }
                 .catch { error ->
                     val firestoreError = generateSequence(error) { it.cause }
@@ -71,17 +76,23 @@ class RpgRepository(
     }
 
     override fun observeVillagers(userId: String): Flow<List<VillagerMemory>> = flow {
-        val uid = requireUserId()
-        check(uid == userId) { "Signed-in user mismatch" }
+        val uid = auth.currentUser?.uid
+        if (uid == null || uid != userId) {
+            emit(emptyList())
+            return@flow
+        }
         val path = "users/$uid/villagers"
         emitAll(
             db.collection("users").document(uid).collection("villagers")
                 .snapshots()
                 .map { snap ->
                     snap.documents.mapNotNull { doc ->
-                        runCatching {
+                        val parsed = runCatching {
                             doc.toObject(VillagerMemory::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                         }.getOrNull()
+                        parsed ?: doc.data?.let { raw ->
+                            HeroProfileTokenGuard.parseVillagerFromMap(doc.id, raw)
+                        }
                     }
                 }
                 .catch { error ->
@@ -99,17 +110,23 @@ class RpgRepository(
     }
 
     override fun observeCreatures(userId: String): Flow<List<AetherCreature>> = flow {
-        val uid = requireUserId()
-        check(uid == userId) { "Signed-in user mismatch" }
+        val uid = auth.currentUser?.uid
+        if (uid == null || uid != userId) {
+            emit(emptyList())
+            return@flow
+        }
         val path = "users/$uid/creatures"
         emitAll(
             db.collection("users").document(uid).collection("creatures")
                 .snapshots()
                 .map { snap ->
                     snap.documents.mapNotNull { doc ->
-                        runCatching {
+                        val parsed = runCatching {
                             doc.toObject(AetherCreature::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                         }.getOrNull()
+                        parsed ?: doc.data?.let { raw ->
+                            HeroProfileTokenGuard.parseCreatureFromMap(doc.id, raw)
+                        }
                     }
                 }
                 .catch { error ->
@@ -127,8 +144,11 @@ class RpgRepository(
     }
 
     override fun observeJournal(userId: String): Flow<List<AdventureLogEntry>> = flow {
-        val uid = requireUserId()
-        check(uid == userId) { "Signed-in user mismatch" }
+        val uid = auth.currentUser?.uid
+        if (uid == null || uid != userId) {
+            emit(emptyList())
+            return@flow
+        }
         val path = "users/$uid/journal"
         emitAll(
             db.collection("users").document(uid).collection("journal")
@@ -137,9 +157,12 @@ class RpgRepository(
                 .snapshots()
                 .map { snap ->
                     snap.documents.mapNotNull { doc ->
-                        runCatching {
+                        val parsed = runCatching {
                             doc.toObject(AdventureLogEntry::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                         }.getOrNull()
+                        parsed ?: doc.data?.let { raw ->
+                            HeroProfileTokenGuard.parseJournalFromMap(doc.id, raw)
+                        }
                     }
                 }
                 .catch { error ->
@@ -251,15 +274,24 @@ class RpgRepository(
                 val snap = userDoc.get().await()
                 val existing = snap.data ?: throw permErr
                 val extraKeys = existing.keys - HeroProfileTokenGuard.ALLOWED_HERO_DOC_KEYS
-                if (extraKeys.isNotEmpty()) {
-                    throw IllegalStateException(
-                        "Saved hero contains outdated fields (${extraKeys.take(3).joinToString()}). Tap Reset Save to continue."
-                    )
+                val missingKeys = HeroProfileTokenGuard.ALLOWED_HERO_DOC_KEYS - existing.keys
+                if (extraKeys.isNotEmpty() || missingKeys.isNotEmpty()) {
+                    // Non-destructively migrate legacy hero doc into the strict 29-key schema
+                    // while preserving all player progress, stats, tokens, and companion ID.
+                    val cleanCreate = HeroProfileTokenGuard.buildCleanHeroCreateData(uid, existing, fields)
+                        .toMutableMap()
+                        .apply {
+                            put("createdAt", FieldValue.serverTimestamp())
+                            put("updatedAt", FieldValue.serverTimestamp())
+                        }
+                    userDoc.delete().await()
+                    userDoc.set(cleanCreate).await()
+                } else {
+                    val repaired = HeroProfileTokenGuard.buildRepairedHeroMutableFields(existing, fields)
+                        .toMutableMap()
+                        .apply { put("updatedAt", FieldValue.serverTimestamp()) }
+                    userDoc.update(repaired).await()
                 }
-                val repaired = HeroProfileTokenGuard.buildRepairedHeroMutableFields(existing, fields)
-                    .toMutableMap()
-                    .apply { put("updatedAt", FieldValue.serverTimestamp()) }
-                userDoc.update(repaired).await()
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -420,7 +452,7 @@ class RpgRepository(
             val uid = requireUserId()
             val userDoc = db.collection("users").document(uid)
             docPath = userDoc.path
-            for (sub in listOf("villagers", "creatures", "journal")) {
+            for (sub in listOf("villagers", "creatures", "journal", "audit_logs")) {
                 val snap = runCatching { userDoc.collection(sub).get().await() }.getOrNull()
                 snap?.documents?.chunked(400)?.forEach { chunk ->
                     val batch = db.batch()

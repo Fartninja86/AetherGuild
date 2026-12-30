@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -51,6 +52,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -76,6 +78,8 @@ import com.example.audio.AmbientMusicZone
 import com.example.audio.SoundEffectKind
 import com.example.model.CinematicCutscene
 import com.example.model.CutsceneFxKind
+import com.example.ui.components.DepthCameraPreset
+import com.example.ui.components.DepthParallaxStage
 import com.example.ui.theme.AetherCyan
 import com.example.ui.theme.EmberCoral
 import com.example.ui.theme.GuildGold
@@ -98,6 +102,8 @@ fun CinematicCutscenePlayer(
     animationsEnabled: Boolean = true,
     lowGraphicsMode: Boolean = false,
     animationResolution: com.example.data.AnimationResolutionPreference = com.example.data.AnimationResolutionPreference.AUTO,
+    minimalOpeningMode: Boolean = false,
+    showSubtitles: Boolean = true,
     onPlaySfx: (SoundEffectKind) -> Unit = {},
     onShiftMusicZone: (AmbientMusicZone) -> Unit = {},
     onSpeakVoiceCue: (speakerTag: String, voiceName: String, actingDirection: String, line: String) -> Unit = { _, _, _, _ -> },
@@ -116,11 +122,15 @@ fun CinematicCutscenePlayer(
     var flashAlpha by remember(cutscene.id, slideIdx) { mutableFloatStateOf(0f) }
     var shakePx by remember(cutscene.id, slideIdx) { mutableFloatStateOf(0f) }
 
-    val slide = cutscene.slides.getOrElse(slideIdx) { cutscene.slides.first() }
+    val slide = cutscene.slides.getOrElse(slideIdx) { cutscene.slides.firstOrNull() }
+    if (slide == null) {
+        LaunchedEffect(Unit) { onDismiss() }
+        return
+    }
     val isLastSlide = slideIdx >= cutscene.slides.lastIndex
 
     // Smooth atmospheric loop (gated completely when animationsEnabled == false!)
-    val fxProgress by if (animationsEnabled) {
+    val fxProgressState = if (animationsEnabled) {
         val infiniteTransition = rememberInfiniteTransition(label = "cutscene_fx_loop")
         infiniteTransition.animateFloat(
             initialValue = 0f,
@@ -129,8 +139,9 @@ fun CinematicCutscenePlayer(
             label = "cutscene_fx_t"
         )
     } else {
-        remember { mutableFloatStateOf(0.35f) }
+        null
     }
+    val readFxProgress: () -> Float = { fxProgressState?.value ?: 0.35f }
 
     val vignetteBrush = remember {
         Brush.verticalGradient(
@@ -187,11 +198,14 @@ fun CinematicCutscenePlayer(
     }
 
     // Gentle auto-advance so players can relax and watch it like a real movie scene
-    LaunchedEffect(cutscene.id, slideIdx, autoPlay) {
+    LaunchedEffect(cutscene.id, slideIdx, autoPlay, minimalOpeningMode) {
         if (!autoPlay) return@LaunchedEffect
         delay(slide.autoAdvanceMs)
         if (slideIdx < cutscene.slides.lastIndex) {
             slideIdx += 1
+        } else if (minimalOpeningMode) {
+            onStopVoice()
+            onDismiss()
         }
     }
 
@@ -211,6 +225,20 @@ fun CinematicCutscenePlayer(
                     .fillMaxSize()
                     .background(Color.Black)
                     .padding(padding)
+                    .then(
+                        if (minimalOpeningMode) {
+                            Modifier.clickable {
+                                if (displayedChars < slide.caption.length) {
+                                    displayedChars = slide.caption.length
+                                } else if (!isLastSlide) {
+                                    slideIdx += 1
+                                } else {
+                                    onStopVoice()
+                                    onDismiss()
+                                }
+                            }
+                        } else Modifier
+                    )
                     .testTag("cinematic_cutscene_player")
             ) {
                 // Full-bleed painted scene with subtle Ken Burns pan & shake
@@ -220,28 +248,49 @@ fun CinematicCutscenePlayer(
                     label = "cutscene_shot_transition",
                     modifier = Modifier.fillMaxSize()
                 ) { activeSlide ->
-                    val kenBurnsScale = if (animationsEnabled) 1.04f + (fxProgress * 0.09f) else 1.0f
-                    val kenBurnsX = if (animationsEnabled) ((fxProgress - 0.5f) * 34f * activeSlide.panDirection) else 0f
+                    val cameraPreset = when (slideIdx % 4) {
+                        0 -> DepthCameraPreset.DOLLY_PUSH
+                        1 -> DepthCameraPreset.ORBIT_DRIFT
+                        2 -> DepthCameraPreset.CRANE_REVEAL
+                        else -> DepthCameraPreset.HERO_SWEEP
+                    }
+                    val shotAccent = when (activeSlide.fxKind) {
+                        CutsceneFxKind.RAIN -> Color(0xFF7BB8FF)
+                        CutsceneFxKind.EMBERS -> Color(0xFFFF8A50)
+                        CutsceneFxKind.LANTERNS -> GuildGold
+                        CutsceneFxKind.STARLIGHT_RIFT -> Color(0xFFA28CFF)
+                        CutsceneFxKind.GOLDEN_PETALS -> GuildGold
+                    }
 
-                    Box(modifier = Modifier.fillMaxSize()) {
-                        Image(
-                            painter = painterResource(id = activeSlide.backdropResId),
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                translationX = shakePx
+                            }
+                    ) {
+                        DepthParallaxStage(
+                            imageResId = activeSlide.backdropResId,
                             contentDescription = activeSlide.moodBadge,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .graphicsLayer {
-                                    scaleX = kenBurnsScale
-                                    scaleY = kenBurnsScale
-                                    translationX = kenBurnsX + shakePx
-                                }
+                            animationsEnabled = animationsEnabled,
+                            lowGraphicsMode = lowGraphicsMode,
+                            accentColor = shotAccent,
+                            secondaryAccent = AetherCyan,
+                            cameraPreset = cameraPreset,
+                            panDirection = activeSlide.panDirection,
+                            tiltDegrees = if (lowGraphicsMode) 4.0f else 8.0f,
+                            showHorizonGrid = activeSlide.fxKind == CutsceneFxKind.STARLIGHT_RIFT,
+                            showVolumetricRays = true,
+                            showDepthParticles = false,
+                            progressProvider = readFxProgress,
+                            modifier = Modifier.fillMaxSize()
                         )
 
-                        // Atmospheric Movie FX Layer (respects Android Lite, lowGraphicsMode & 480p/720p resolution!)
+                        // Atmospheric Movie FX Layer with 2.5D depth planes (respects Android Lite, lowGraphicsMode & 480p/720p!)
                         if (animationsEnabled) {
                             CutsceneAtmosphereCanvas(
                                 fxKind = activeSlide.fxKind,
-                                progress = fxProgress,
+                                progressProvider = readFxProgress,
                                 lowGraphicsMode = lowGraphicsMode,
                                 animationResolution = animationResolution,
                                 modifier = Modifier.fillMaxSize()
@@ -266,210 +315,246 @@ fun CinematicCutscenePlayer(
                     )
                 }
 
-                // Cinema Top Letterbox Control Strip
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .align(Alignment.TopCenter)
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Icon(Icons.Rounded.Movie, contentDescription = null, tint = cutscene.accent, modifier = Modifier.size(18.dp))
+                if (minimalOpeningMode) {
+                    // Clean opening movie mode: just the movie, subtle Skip button, and clean subtitles
+                    TextButton(
+                        onClick = {
+                            onStopVoice()
+                            onDismiss()
+                        },
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                            .heightIn(min = 48.dp)
+                            .testTag("cutscene_skip_button")
+                    ) {
+                        Text(
+                            text = "Skip",
+                            color = Color.White.copy(alpha = 0.85f),
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+
+                    if (showSubtitles) {
+                        Text(
+                            text = slide.caption.take(displayedChars),
+                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                            color = Color.White.copy(alpha = 0.94f),
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .widthIn(max = 680.dp)
+                                .padding(horizontal = 24.dp, vertical = 28.dp)
+                                .testTag("cutscene_caption_text")
+                        )
+                    }
+                } else {
+                    // Full Cinema Top Letterbox Control Strip (in-game story cutscenes)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .align(Alignment.TopCenter)
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Icon(Icons.Rounded.Movie, contentDescription = null, tint = cutscene.accent, modifier = Modifier.size(18.dp))
+                                Text(
+                                    text = cutscene.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = GuildGold,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                            }
                             Text(
-                                text = cutscene.title,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = GuildGold,
-                                fontWeight = FontWeight.Bold,
+                                text = "${cutscene.subtitle} • Shot ${slideIdx + 1}/${cutscene.slides.size}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = AetherCyan,
                                 maxLines = 1
                             )
                         }
-                        Text(
-                            text = "${cutscene.subtitle} • Shot ${slideIdx + 1}/${cutscene.slides.size}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = AetherCyan,
-                            maxLines = 1
-                        )
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(
-                            onClick = { autoPlay = !autoPlay },
-                            modifier = Modifier.testTag("cutscene_toggle_autoplay")
-                        ) {
-                            Icon(
-                                imageVector = if (autoPlay) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                contentDescription = if (autoPlay) "Pause auto-play" else "Resume auto-play",
-                                tint = if (autoPlay) GuildGold else Color.White
-                            )
-                        }
-                        IconButton(
-                            onClick = {
-                                voiceMuted = !voiceMuted
-                                if (voiceMuted) onStopVoice()
-                            },
-                            modifier = Modifier.testTag("cutscene_toggle_mute")
-                        ) {
-                            Icon(
-                                imageVector = if (voiceMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
-                                contentDescription = if (voiceMuted) "Unmute scene voice" else "Mute scene voice",
-                                tint = if (voiceMuted) EmberCoral else AetherCyan
-                            )
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                onStopVoice()
-                                onDismiss()
-                            },
-                            border = BorderStroke(1.dp, ObsidianOutline),
-                            modifier = Modifier
-                                .height(48.dp)
-                                .testTag("cutscene_skip_button")
-                        ) {
-                            Icon(Icons.Rounded.SkipNext, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(3.dp))
-                            Text("Skip", color = Color.White)
-                        }
-                    }
-                }
-
-                // Cinema Bottom Subtitle Theater Panel
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .widthIn(max = 680.dp)
-                        .align(Alignment.BottomCenter)
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    LinearProgressIndicator(
-                        progress = { (slideIdx + 1).toFloat() / cutscene.slides.size.coerceAtLeast(1) },
-                        color = cutscene.accent,
-                        trackColor = Color.White.copy(alpha = 0.2f),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(4.dp)
-                    )
-
-                    Surface(
-                        color = Color(0xCC0D1021),
-                        shape = RoundedCornerShape(16.dp),
-                        border = BorderStroke(1.2.dp, cutscene.accent.copy(alpha = 0.65f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                if (displayedChars < slide.caption.length) {
-                                    displayedChars = slide.caption.length
-                                }
-                            }
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = { autoPlay = !autoPlay },
+                                modifier = Modifier.testTag("cutscene_toggle_autoplay")
                             ) {
-                                Text(
-                                    text = slide.speakerLabel,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = GuildGold,
-                                    fontWeight = FontWeight.Bold
+                                Icon(
+                                    imageVector = if (autoPlay) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    contentDescription = if (autoPlay) "Pause auto-play" else "Resume auto-play",
+                                    tint = if (autoPlay) GuildGold else Color.White
                                 )
-                                Surface(
-                                    color = cutscene.accent.copy(alpha = 0.22f),
-                                    shape = RoundedCornerShape(6.dp)
-                                ) {
-                                    Text(
-                                        text = slide.moodBadge,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = cutscene.accent,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                    )
-                                }
                             }
-                            Text(
-                                text = slide.caption.take(displayedChars),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = Color.White,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("cutscene_caption_text")
-                            )
-                            slide.voiceCue?.let { cue ->
-                                OutlinedButton(
-                                    onClick = {
-                                        voiceMuted = false
-                                        autoPlay = false // Let the player hear the full voice line without jumping
-                                        onSpeakVoiceCue(
-                                            cue.speakerTag,
-                                            cue.prebuiltVoiceName,
-                                            cue.actingDirection,
-                                            slide.caption.trim('"')
-                                        )
-                                    },
-                                    border = BorderStroke(1.dp, AetherCyan.copy(alpha = 0.7f)),
-                                    modifier = Modifier
-                                        .height(48.dp)
-                                        .testTag("cutscene_replay_voice")
-                                ) {
-                                    Icon(Icons.Rounded.RecordVoiceOver, contentDescription = null, tint = AetherCyan, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Replay Voice (${cue.prebuiltVoiceName})", color = AetherCyan, style = MaterialTheme.typography.labelSmall)
-                                }
+                            IconButton(
+                                onClick = {
+                                    voiceMuted = !voiceMuted
+                                    if (voiceMuted) onStopVoice()
+                                },
+                                modifier = Modifier.testTag("cutscene_toggle_mute")
+                            ) {
+                                Icon(
+                                    imageVector = if (voiceMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+                                    contentDescription = if (voiceMuted) "Unmute scene voice" else "Mute scene voice",
+                                    tint = if (voiceMuted) EmberCoral else AetherCyan
+                                )
                             }
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                if (displayedChars < slide.caption.length) {
-                                    displayedChars = slide.caption.length
-                                } else if (slideIdx > 0) {
-                                    slideIdx -= 1
-                                }
-                            },
-                            enabled = slideIdx > 0 || displayedChars < slide.caption.length,
-                            border = BorderStroke(1.dp, ObsidianOutline),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("cutscene_prev_button")
-                        ) {
-                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(5.dp))
-                            Text(if (displayedChars < slide.caption.length) "Reveal" else "Back")
-                        }
-                        Button(
-                            onClick = {
-                                if (isLastSlide) {
+                            OutlinedButton(
+                                onClick = {
                                     onStopVoice()
                                     onDismiss()
-                                } else {
-                                    slideIdx += 1
-                                }
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = GuildGold, contentColor = ObsidianBg),
+                                },
+                                border = BorderStroke(1.dp, ObsidianOutline),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("cutscene_skip_button")
+                            ) {
+                                Icon(Icons.Rounded.SkipNext, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(3.dp))
+                                Text("Skip", color = Color.White)
+                            }
+                        }
+                    }
+
+                    // Cinema Bottom Subtitle Theater Panel
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = 680.dp)
+                            .align(Alignment.BottomCenter)
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        LinearProgressIndicator(
+                            progress = { (slideIdx + 1).toFloat() / cutscene.slides.size.coerceAtLeast(1) },
+                            color = cutscene.accent,
+                            trackColor = Color.White.copy(alpha = 0.2f),
                             modifier = Modifier
-                                .weight(1.4f)
-                                .height(48.dp)
-                                .testTag("cutscene_next_button")
+                                .fillMaxWidth()
+                                .height(4.dp)
+                        )
+
+                        Surface(
+                            color = Color(0xCC0D1021),
+                            shape = RoundedCornerShape(16.dp),
+                            border = BorderStroke(1.2.dp, cutscene.accent.copy(alpha = 0.65f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    if (displayedChars < slide.caption.length) {
+                                        displayedChars = slide.caption.length
+                                    }
+                                }
                         ) {
-                            Text(if (isLastSlide) "Finish Scene" else "Next Shot", fontWeight = FontWeight.Bold)
-                            Spacer(Modifier.width(5.dp))
-                            Icon(
-                                imageVector = if (isLastSlide) Icons.Rounded.AutoAwesome else Icons.AutoMirrored.Rounded.ArrowForward,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
+                            Column(
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = slide.speakerLabel,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = GuildGold,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Surface(
+                                        color = cutscene.accent.copy(alpha = 0.22f),
+                                        shape = RoundedCornerShape(6.dp)
+                                    ) {
+                                        Text(
+                                            text = slide.moodBadge,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = cutscene.accent,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = slide.caption.take(displayedChars),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = Color.White,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("cutscene_caption_text")
+                                )
+                                slide.voiceCue?.let { cue ->
+                                    OutlinedButton(
+                                        onClick = {
+                                            voiceMuted = false
+                                            autoPlay = false
+                                            onSpeakVoiceCue(
+                                                cue.speakerTag,
+                                                cue.prebuiltVoiceName,
+                                                cue.actingDirection,
+                                                slide.caption.trim('"')
+                                            )
+                                        },
+                                        border = BorderStroke(1.dp, AetherCyan.copy(alpha = 0.7f)),
+                                        modifier = Modifier
+                                            .height(48.dp)
+                                            .testTag("cutscene_replay_voice")
+                                    ) {
+                                        Icon(Icons.Rounded.RecordVoiceOver, contentDescription = null, tint = AetherCyan, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("Replay Voice (${cue.prebuiltVoiceName})", color = AetherCyan, style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    if (displayedChars < slide.caption.length) {
+                                        displayedChars = slide.caption.length
+                                    } else if (slideIdx > 0) {
+                                        slideIdx -= 1
+                                    }
+                                },
+                                enabled = slideIdx > 0 || displayedChars < slide.caption.length,
+                                border = BorderStroke(1.dp, ObsidianOutline),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("cutscene_prev_button")
+                            ) {
+                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text(if (displayedChars < slide.caption.length) "Reveal" else "Back")
+                            }
+                            Button(
+                                onClick = {
+                                    if (isLastSlide) {
+                                        onStopVoice()
+                                        onDismiss()
+                                    } else {
+                                        slideIdx += 1
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = GuildGold, contentColor = ObsidianBg),
+                                modifier = Modifier
+                                    .weight(1.4f)
+                                    .height(48.dp)
+                                    .testTag("cutscene_next_button")
+                            ) {
+                                Text(if (isLastSlide) "Finish Scene" else "Next Shot", fontWeight = FontWeight.Bold)
+                                Spacer(Modifier.width(5.dp))
+                                Icon(
+                                    imageVector = if (isLastSlide) Icons.Rounded.AutoAwesome else Icons.AutoMirrored.Rounded.ArrowForward,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -481,7 +566,7 @@ fun CinematicCutscenePlayer(
 @Composable
 private fun CutsceneAtmosphereCanvas(
     fxKind: CutsceneFxKind,
-    progress: Float,
+    progressProvider: () -> Float,
     lowGraphicsMode: Boolean,
     animationResolution: com.example.data.AnimationResolutionPreference,
     modifier: Modifier = Modifier
@@ -503,69 +588,73 @@ private fun CutsceneAtmosphereCanvas(
     val riftGold = remember { Color(0xBBFFE082) }
     val petalGold = remember { Color(0xBBE3B341) }
     Canvas(modifier = modifier) {
+        val progress = progressProvider()
         val w = size.width
         val h = size.height
         for (i in 0 until count) {
             val seed = (i * 197 + 31) % 1000 / 1000f
             val seed2 = (i * 421 + 73) % 1000 / 1000f
+            // Depth factor z in [0.4 (far), 1.25 (near)] for true 2.5D parallax particle layering
+            val z = 0.4f + ((i * 0.31f) % 0.85f)
             when (fxKind) {
                 CutsceneFxKind.RAIN -> {
-                    val x = ((seed + progress * 0.45f) % 1f) * w
-                    val y = ((seed2 + progress * 3.6f) % 1f) * h
+                    val x = ((seed + progress * 0.45f * z) % 1f) * w
+                    val y = ((seed2 + progress * (2.6f + z * 1.6f)) % 1f) * h
                     drawLine(
-                        color = rainColor,
+                        color = rainColor.copy(alpha = (0.28f + z * 0.30f).coerceAtMost(0.75f)),
                         start = Offset(x, y),
-                        end = Offset(x - 10f, y + 36f),
-                        strokeWidth = 2f
+                        end = Offset(x - 8f * z, y + 28f * z),
+                        strokeWidth = 1.4f + z * 1.2f
                     )
                 }
                 CutsceneFxKind.EMBERS -> {
-                    val x = (seed + sin(progress * 6.28f + i) * 0.04f).coerceIn(0f, 1f) * w
-                    val y = ((1f - ((seed2 + progress * 1.4f) % 1f))) * h
+                    val x = (seed + sin(progress * 6.28f + i) * 0.04f * z).coerceIn(0f, 1f) * w
+                    val y = ((1f - ((seed2 + progress * (0.9f + z * 0.65f)) % 1f))) * h
+                    val r = (1.8f + (i % 4) * 1.1f) * z
                     drawCircle(
-                        color = if (i % 2 == 0) emberOrange else emberGold,
-                        radius = 2.5f + (i % 4) * 1.4f,
+                        color = (if (i % 2 == 0) emberOrange else emberGold).copy(alpha = (0.35f + z * 0.4f).coerceAtMost(0.9f)),
+                        radius = r,
                         center = Offset(x, y)
                     )
                 }
                 CutsceneFxKind.LANTERNS -> {
-                    val x = (seed + sin(progress * 4.5f + i * 0.9f) * 0.025f).coerceIn(0f, 1f) * w
-                    val y = ((1f - ((seed2 + progress * 0.55f) % 1f))) * h
+                    val x = (seed + sin(progress * 4.5f + i * 0.9f) * 0.025f * z).coerceIn(0f, 1f) * w
+                    val y = ((1f - ((seed2 + progress * (0.38f + z * 0.32f)) % 1f))) * h
                     drawCircle(
                         color = lanternGlow,
-                        radius = 12f + (i % 3) * 5f,
+                        radius = (9f + (i % 3) * 4f) * z,
                         center = Offset(x, y)
                     )
                     drawCircle(
                         color = lanternCore,
-                        radius = 4f + (i % 2) * 1.5f,
+                        radius = (2.8f + (i % 2) * 1.4f) * z,
                         center = Offset(x, y)
                     )
                 }
                 CutsceneFxKind.STARLIGHT_RIFT -> {
-                    val x = (seed + cos(progress * 5.2f + i) * 0.06f).coerceIn(0f, 1f) * w
-                    val y = ((seed2 + progress * (0.9f + (i % 3) * 0.35f)) % 1f) * h
+                    val x = (seed + cos(progress * 5.2f + i) * 0.06f * z).coerceIn(0f, 1f) * w
+                    val y = ((seed2 + progress * (0.65f + (i % 3) * 0.25f) * z) % 1f) * h
                     val starColor = when (i % 3) {
                         0 -> riftAmethyst
                         1 -> riftCyan
                         else -> riftGold
                     }
-                    drawCircle(color = starColor, radius = 2.5f + (i % 4) * 1.8f, center = Offset(x, y))
+                    drawCircle(color = starColor, radius = (2.0f + (i % 4) * 1.5f) * z, center = Offset(x, y))
                     if (i % 5 == 0) {
                         drawLine(
-                            color = starColor.copy(alpha = 0.5f),
+                            color = starColor.copy(alpha = 0.55f),
                             start = Offset(x, y),
-                            end = Offset(x + 22f, y - 22f),
-                            strokeWidth = 2f
+                            end = Offset(x + 20f * z, y - 20f * z),
+                            strokeWidth = 1.6f * z
                         )
                     }
                 }
                 CutsceneFxKind.GOLDEN_PETALS -> {
-                    val x = ((seed + sin(progress * 6.28f + i * 0.6f) * 0.05f + 1f) % 1f) * w
-                    val y = ((seed2 + progress * 0.85f) % 1f) * h
+                    val x = ((seed + sin(progress * 6.28f + i * 0.6f) * 0.05f * z + 1f) % 1f) * w
+                    val y = ((seed2 + progress * (0.55f + z * 0.45f)) % 1f) * h
                     drawCircle(
-                        color = petalGold,
-                        radius = 3.5f + (i % 3) * 1.5f,
+                        color = petalGold.copy(alpha = (0.35f + z * 0.4f).coerceAtMost(0.9f)),
+                        radius = (2.5f + (i % 3) * 1.2f) * z,
                         center = Offset(x, y)
                     )
                 }

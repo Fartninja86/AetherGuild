@@ -100,6 +100,73 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "category", "title", "narration", "createdAt", "updatedAt"]
+    },
+    "HdTextureManifest": {
+      "title": "HdTextureManifest",
+      "description": "Metadata manifest for a chunked 720p+ HD texture pack asset stored in Firestore for capable devices.",
+      "type": "object",
+      "properties": {
+        "textureId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "category": { "type": "string", "enum": ["TITLE", "STUDIO", "SCENE", "PORTRAIT", "WORLD", "ARMOR"] },
+        "mimeType": { "type": "string" },
+        "totalBytes": { "type": "integer" },
+        "chunkCount": { "type": "integer" },
+        "chunkSizeBytes": { "type": "integer" },
+        "sha256": { "type": "string" },
+        "version": { "type": "integer" },
+        "uploadedByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "textureId", "displayName", "category", "mimeType",
+        "totalBytes", "chunkCount", "chunkSizeBytes", "sha256",
+        "version", "uploadedByUid", "createdAt", "updatedAt"
+      ]
+    },
+    "HdTextureChunk": {
+      "title": "HdTextureChunk",
+      "description": "Base64-encoded binary slice (<= 180 KB raw bytes) of an HD texture asset under /hd_textures/{textureId}/chunks.",
+      "type": "object",
+      "properties": {
+        "textureId": { "type": "string" },
+        "index": { "type": "integer" },
+        "byteCount": { "type": "integer" },
+        "base64Data": { "type": "string" },
+        "sha256": { "type": "string" },
+        "uploadedByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "textureId", "index", "byteCount", "base64Data",
+        "sha256", "uploadedByUid", "createdAt", "updatedAt"
+      ]
+    },
+    "AuditLogEntry": {
+      "title": "AuditLogEntry",
+      "description": "Structured system health & self-healing audit report logged under the player's account for Firestore diagnostics.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "deviceLabel": { "type": "string" },
+        "graphicsApi": { "type": "string" },
+        "hdPackSyncedCount": { "type": "integer" },
+        "cacheUsedMb": { "type": "number" },
+        "repairedCount": { "type": "integer" },
+        "warningCount": { "type": "integer" },
+        "summary": { "type": "string" },
+        "aiDiagnosis": { "type": "string" },
+        "issuesSummary": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "deviceLabel", "graphicsApi", "hdPackSyncedCount", "cacheUsedMb",
+        "repairedCount", "warningCount", "summary", "aiDiagnosis", "issuesSummary",
+        "createdAt", "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -118,6 +185,18 @@
     "/users/{userId}/journal/{entryId}": {
       "schema": { "$ref": "#/entities/AdventureLogEntry" },
       "description": "Chronicle of AI Game Master narrations and milestones."
+    },
+    "/users/{userId}/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLogEntry" },
+      "description": "Owner-isolated system health audit error logs and self-healing repair summaries."
+    },
+    "/hd_textures/{textureId}": {
+      "schema": { "$ref": "#/entities/HdTextureManifest" },
+      "description": "Shared authenticated HD texture manifests for capable hardware downloads."
+    },
+    "/hd_textures/{textureId}/chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/HdTextureChunk" },
+      "description": "Ordered binary chunks of each HD texture for external/SD cache assembly."
     }
   }
 }

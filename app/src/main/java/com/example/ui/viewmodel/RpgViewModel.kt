@@ -103,11 +103,13 @@ import com.example.model.VillagerStoryChapter
 import com.example.ui.screens.MasterMiniGameResult
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -232,16 +234,32 @@ class RpgViewModel(
     val townDefenseState: StateFlow<TownDefenseState> =
         townDefenseStore?.state ?: MutableStateFlow(TownDefenseState()).asStateFlow()
 
-    val heroState: StateFlow<UiState<HeroProfile?>> = repository.observeHeroProfile(currentUserId)
-        .map<HeroProfile?, UiState<HeroProfile?>> { UiState.Success(it) }
-        .catch { error ->
-            val firestoreError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (firestoreError == null && error is CancellationException) throw error
-            val rootError = firestoreError ?: error
-            Log.w(TAG, "Error observing hero profile", rootError)
-            emit(UiState.Error(rootError.message ?: "Failed to load hero profile"))
+    private val retryTrigger = MutableStateFlow(0)
+    private val repairedSaveUids = mutableSetOf<String>()
+
+    fun retryLoadSave(onBeforeRetry: (suspend () -> Unit)? = null) {
+        viewModelScope.launch {
+            _transient.update { it.copy(errorMessage = null, bannerMessage = "Reloading saved chronicle...") }
+            runCatching { onBeforeRetry?.invoke() }
+            repairedSaveUids.remove(currentUserId)
+            retryTrigger.update { it + 1 }
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val heroState: StateFlow<UiState<HeroProfile?>> = retryTrigger
+        .flatMapLatest {
+            repository.observeHeroProfile(currentUserId)
+                .map<HeroProfile?, UiState<HeroProfile?>> { UiState.Success(it) }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val rootError = firestoreError ?: error
+                    Log.w(TAG, "Error observing hero profile", rootError)
+                    emit(UiState.Error(rootError.message ?: "Failed to load hero profile"))
+                }
         }
         .stateIn(
             scope = viewModelScope,
@@ -249,33 +267,45 @@ class RpgViewModel(
             initialValue = UiState.Loading
         )
 
-    val villagersState: StateFlow<List<VillagerMemory>> = repository.observeVillagers(currentUserId)
-        .catch { error ->
-            val firestoreError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (firestoreError == null && error is CancellationException) throw error
-            Log.w(TAG, "Error observing villagers", firestoreError ?: error)
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val villagersState: StateFlow<List<VillagerMemory>> = retryTrigger
+        .flatMapLatest {
+            repository.observeVillagers(currentUserId)
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    Log.w(TAG, "Error observing villagers", firestoreError ?: error)
+                }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
 
-    val creaturesState: StateFlow<List<AetherCreature>> = repository.observeCreatures(currentUserId)
-        .catch { error ->
-            val firestoreError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (firestoreError == null && error is CancellationException) throw error
-            Log.w(TAG, "Error observing creatures", firestoreError ?: error)
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val creaturesState: StateFlow<List<AetherCreature>> = retryTrigger
+        .flatMapLatest {
+            repository.observeCreatures(currentUserId)
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    Log.w(TAG, "Error observing creatures", firestoreError ?: error)
+                }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
 
-    val journalState: StateFlow<List<AdventureLogEntry>> = repository.observeJournal(currentUserId)
-        .catch { error ->
-            val firestoreError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (firestoreError == null && error is CancellationException) throw error
-            Log.w(TAG, "Error observing journal", firestoreError ?: error)
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val journalState: StateFlow<List<AdventureLogEntry>> = retryTrigger
+        .flatMapLatest {
+            repository.observeJournal(currentUserId)
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    Log.w(TAG, "Error observing journal", firestoreError ?: error)
+                }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
 
@@ -399,6 +429,7 @@ class RpgViewModel(
      * or numeric counters exceed Firestore rule bounds (which otherwise triggers repeated errors).
      */
     fun repairHeroSaveIfNeeded(hero: HeroProfile) {
+        if (!repairedSaveUids.add(hero.userId.ifBlank { currentUserId })) return
         val rawMap = mapOf<String, Any>(
             "heroName" to hero.heroName,
             "heroClass" to hero.heroClass,
@@ -445,18 +476,21 @@ class RpgViewModel(
 
     fun resetHeroSave(onComplete: (() -> Unit)? = null) {
         viewModelScope.launch {
-            _transient.update { it.copy(aiBusy = true, aiStatusMessage = "Clearing saved chronicle...", errorMessage = null) }
+            _transient.update { it.copy(aiBusy = true, aiStatusMessage = "Permanently deleting saved chronicle...", errorMessage = null) }
             repository.deleteHeroSave()
                 .onSuccess {
+                    repairedSaveUids.clear()
+                    endgameStore?.resetForNewGame()
                     mountStore?.resetForNewGame()
                     storyStore?.resetForNewGame()
                     townDefenseStore?.resetForNewGame()
-                    _transient.update { it.copy(bannerMessage = "Save cleared. Create a fresh hero!") }
+                    sagaStore?.resetForNewGame("Exile")
+                    _transient.update { it.copy(bannerMessage = "Save data permanently deleted. Start fresh anytime!") }
                     onComplete?.invoke()
                 }
                 .onFailure { err ->
                     _transient.update {
-                        it.copy(errorMessage = err.localizedMessage ?: "Failed to clear save data.")
+                        it.copy(errorMessage = err.localizedMessage ?: "Failed to permanently delete save data.")
                     }
                 }
             _transient.update { it.copy(aiBusy = false, aiStatusMessage = null) }
@@ -1590,7 +1624,7 @@ class RpgViewModel(
                 bannerMessage = "Entered ${run.themeName} (Floor $nextFloor) • Mod: ${run.floorModifier.title}!"
             )
         }
-        requestAiFlavorForRoom(run, run.rooms[run.currentRoomId]!!)
+        run.rooms[run.currentRoomId]?.let { requestAiFlavorForRoom(run, it) }
     }
 
     fun enterEndlessSpire(hero: HeroProfile, startFresh: Boolean = false) {
@@ -1610,7 +1644,7 @@ class RpgViewModel(
                 bannerMessage = "Endless Spire Floor $nextFloor • Mod: ${run.floorModifier.title} (No free heal between floors!)"
             )
         }
-        requestAiFlavorForRoom(run, run.rooms[run.currentRoomId]!!)
+        run.rooms[run.currentRoomId]?.let { requestAiFlavorForRoom(run, it) }
     }
 
     fun enterHiddenDungeon(hero: HeroProfile, template: HiddenDungeonTemplate) {
@@ -1629,7 +1663,7 @@ class RpgViewModel(
                 bannerMessage = "Entered Secret Sanctum: ${template.name}!"
             )
         }
-        requestAiFlavorForRoom(run, run.rooms[run.currentRoomId]!!)
+        run.rooms[run.currentRoomId]?.let { requestAiFlavorForRoom(run, it) }
     }
 
     fun enterQuestUnlockedDungeon(hero: HeroProfile, template: QuestDungeonTemplate) {
@@ -1648,7 +1682,7 @@ class RpgViewModel(
                 bannerMessage = "Entered Guild Expedition: ${template.name}!"
             )
         }
-        requestAiFlavorForRoom(run, run.rooms[run.currentRoomId]!!)
+        run.rooms[run.currentRoomId]?.let { requestAiFlavorForRoom(run, it) }
     }
 
     // --- Adventurer's Guild Quests & Town Events ---

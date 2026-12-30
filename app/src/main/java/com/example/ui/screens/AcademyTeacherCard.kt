@@ -46,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.model.AcademyPaceTier
 import com.example.model.AcademyTeacher
+import com.example.ui.components.Tilt3DPortraitFrame
 import com.example.ui.theme.AetherCyan
 import com.example.ui.theme.GuildGold
 import com.example.ui.theme.ObsidianBg
@@ -114,7 +115,12 @@ fun AcademyTeacherDialogCard(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.Top
             ) {
-                Box(
+                Tilt3DPortraitFrame(
+                    animationsEnabled = animationsEnabled,
+                    lowGraphicsMode = !animationsEnabled,
+                    sheenColor = ringColor,
+                    maxTiltDegrees = if (isSpeaking) 11f else 7f,
+                    cycleDurationMs = if (isSpeaking) 2600 else 6400,
                     modifier = Modifier
                         .size(portraitSize)
                         .clip(CircleShape)

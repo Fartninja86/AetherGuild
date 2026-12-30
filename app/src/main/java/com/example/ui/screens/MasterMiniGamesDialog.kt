@@ -226,6 +226,7 @@ fun MasterMiniGameDialog(
                         ProfessionType.BLACKSMITHING -> BlacksmithMiniGame(
                             heroLevel = heroLevel,
                             slowMotion = slowMotion,
+                            animationsEnabled = animationsEnabled,
                             onRetry = { attemptSeed++ },
                             onComplete = onComplete
                         )
@@ -244,6 +245,7 @@ fun MasterMiniGameDialog(
                         ProfessionType.BEAST_TAMING -> BeastTamingMiniGame(
                             heroLevel = heroLevel,
                             slowMotion = slowMotion,
+                            animationsEnabled = animationsEnabled,
                             onRetry = { attemptSeed++ },
                             onComplete = onComplete
                         )
@@ -460,6 +462,7 @@ private fun MiniGameSummaryCard(
 private fun BlacksmithMiniGame(
     heroLevel: Int,
     slowMotion: Boolean,
+    animationsEnabled: Boolean = true,
     onRetry: () -> Unit,
     onComplete: (MasterMiniGameResult) -> Unit
 ) {
@@ -486,16 +489,34 @@ private fun BlacksmithMiniGame(
         }
     }
 
-    val transition = rememberInfiniteTransition(label = "anvil_hammer")
-    val cursor by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = hammerSpeedMs, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "hammer_cursor"
-    )
+    val cursor: Float = if (animationsEnabled) {
+        val transition = rememberInfiniteTransition(label = "anvil_hammer")
+        val animated by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = hammerSpeedMs, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "hammer_cursor"
+        )
+        animated
+    } else {
+        var steppedCursor by remember { mutableFloatStateOf(0.5f) }
+        LaunchedEffect(finishedResult, hammerSpeedMs) {
+            var dir = 1f
+            val stepMs = 90L
+            val delta = (stepMs.toFloat() / hammerSpeedMs.coerceAtLeast(300)).coerceIn(0.02f, 0.14f)
+            while (finishedResult == null) {
+                delay(stepMs)
+                var next = steppedCursor + dir * delta
+                if (next >= 1f) { next = 1f; dir = -1f }
+                if (next <= 0f) { next = 0f; dir = 1f }
+                steppedCursor = next
+            }
+        }
+        steppedCursor
+    }
 
     val heatInZone = MasterMiniGameRules.isBlacksmithHeatInZone(heat)
     val cursorInSweetSpot = MasterMiniGameRules.isBlacksmithSweetSpot(cursor)
@@ -521,12 +542,13 @@ private fun BlacksmithMiniGame(
             }
         }
 
-        if (finishedResult != null) {
+        val blacksmithDone = finishedResult
+        if (blacksmithDone != null) {
             MiniGameSummaryCard(
-                result = finishedResult!!,
+                result = blacksmithDone,
                 missedHints = missedHints,
                 onRetry = onRetry,
-                onClaim = { onComplete(finishedResult!!) }
+                onClaim = { onComplete(blacksmithDone) }
             )
         } else {
             // Live Feedback Banner
@@ -775,12 +797,13 @@ private fun AlchemyMiniGame(
             }
         }
 
-        if (finishedResult != null) {
+        val alchemyDone = finishedResult
+        if (alchemyDone != null) {
             MiniGameSummaryCard(
-                result = finishedResult!!,
+                result = alchemyDone,
                 missedHints = missedHints,
                 onRetry = onRetry,
-                onClaim = { onComplete(finishedResult!!) }
+                onClaim = { onComplete(alchemyDone) }
             )
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1080,12 +1103,13 @@ private fun RuneMiniGame(
             }
         }
 
-        if (finishedResult != null) {
+        val runeDone = finishedResult
+        if (runeDone != null) {
             MiniGameSummaryCard(
-                result = finishedResult!!,
+                result = runeDone,
                 missedHints = missedHints,
                 onRetry = onRetry,
-                onClaim = { onComplete(finishedResult!!) }
+                onClaim = { onComplete(runeDone) }
             )
         } else {
             Surface(
@@ -1319,6 +1343,7 @@ private val beastCues = listOf(
 private fun BeastTamingMiniGame(
     heroLevel: Int,
     slowMotion: Boolean,
+    animationsEnabled: Boolean = true,
     onRetry: () -> Unit,
     onComplete: (MasterMiniGameResult) -> Unit
 ) {
@@ -1351,17 +1376,35 @@ private fun BeastTamingMiniGame(
     val requiredMoods = MasterMiniGameRules.beastRequiredMoods(targetCuesCount)
     val requiredPulses = MasterMiniGameRules.beastRequiredPulses(heroLevel)
 
-    val transition = rememberInfiniteTransition(label = "heartbeat_ring")
     val pulseSpeedMs = MasterMiniGameRules.beastPulseDurationMs(heroLevel, slowMotion)
-    val pulse by transition.animateFloat(
-        initialValue = 0.25f,
-        targetValue = 0.95f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = pulseSpeedMs, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulse_radius"
-    )
+    val pulse: Float = if (animationsEnabled) {
+        val transition = rememberInfiniteTransition(label = "heartbeat_ring")
+        val animated by transition.animateFloat(
+            initialValue = 0.25f,
+            targetValue = 0.95f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = pulseSpeedMs, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "pulse_radius"
+        )
+        animated
+    } else {
+        var steppedPulse by remember { mutableFloatStateOf(0.60f) }
+        LaunchedEffect(finishedResult, pulseSpeedMs) {
+            var dir = 1f
+            val stepMs = 95L
+            val delta = (0.70f * stepMs.toFloat() / pulseSpeedMs.coerceAtLeast(350)).coerceIn(0.02f, 0.12f)
+            while (finishedResult == null) {
+                delay(stepMs)
+                var next = steppedPulse + dir * delta
+                if (next >= 0.95f) { next = 0.95f; dir = -1f }
+                if (next <= 0.25f) { next = 0.25f; dir = 1f }
+                steppedPulse = next
+            }
+        }
+        steppedPulse
+    }
     val inHeartBand = MasterMiniGameRules.isInHeartbeatBand(pulse)
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1385,12 +1428,13 @@ private fun BeastTamingMiniGame(
             }
         }
 
-        if (finishedResult != null) {
+        val beastDone = finishedResult
+        if (beastDone != null) {
             MiniGameSummaryCard(
-                result = finishedResult!!,
+                result = beastDone,
                 missedHints = missedHints,
                 onRetry = onRetry,
-                onClaim = { onComplete(finishedResult!!) }
+                onClaim = { onComplete(beastDone) }
             )
         } else {
             val currentCue = allCues[cueIndex.coerceIn(0, allCues.lastIndex)]

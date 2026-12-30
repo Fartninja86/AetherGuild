@@ -96,6 +96,8 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.TextButton
 import com.example.R
+import com.example.ui.components.DepthCameraPreset
+import com.example.ui.components.DepthParallaxStage
 import com.example.audio.AmbientAudioState
 import com.example.audio.AmbientMusicZone
 import com.example.audio.EventMusicGenre
@@ -527,11 +529,15 @@ fun TownAndProfessionsScreen(
                     .height(172.dp)
                     .clip(RoundedCornerShape(20.dp))
             ) {
-                Image(
-                    painter = painterResource(id = R.drawable.img_town_evolving_1797824842905),
+                DepthParallaxStage(
+                    imageResId = R.drawable.img_town_evolving_1797824842905,
                     contentDescription = "Evolving Guild Town",
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop
+                    animationsEnabled = animationsEnabled,
+                    lowGraphicsMode = lowGraphicsMode,
+                    accentColor = GuildGold,
+                    secondaryAccent = AetherCyan,
+                    cameraPreset = DepthCameraPreset.CRANE_REVEAL,
+                    modifier = Modifier.fillMaxSize()
                 )
                 Box(
                     modifier = Modifier
@@ -1532,6 +1538,8 @@ fun TownAndProfessionsScreen(
 
     if (showMechanicsTutorial) {
         GameMechanicsTutorialDialog(
+            animationsEnabled = animationsEnabled,
+            lowGraphicsMode = lowGraphicsMode,
             onDismiss = { showMechanicsTutorial = false }
         )
     }

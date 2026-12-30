@@ -54,7 +54,7 @@ class EndgamePrefsStore(
     private val _state = MutableStateFlow(loadState())
     val state: StateFlow<EndgameProgressionState> = _state.asStateFlow()
 
-    private fun loadState(): EndgameProgressionState {
+    private fun loadState(): EndgameProgressionState = runCatching {
         val rawErrands = prefs.getStringSet(KEY_ERRANDS, emptySet()).orEmpty()
         val errands = rawErrands.mapNotNull { encoded ->
             val parts = encoded.split("|")
@@ -69,7 +69,7 @@ class EndgamePrefsStore(
             } else null
         }.associateBy { it.creatureId }
 
-        return EndgameProgressionState(
+        EndgameProgressionState(
             equippedPerkId = prefs.getString(KEY_EQUIPPED_PERK, null),
             equippedAuraId = prefs.getString(KEY_EQUIPPED_AURA, FinisherAuraStyle.HERO_DEFAULT.id)
                 ?: FinisherAuraStyle.HERO_DEFAULT.id,
@@ -77,12 +77,20 @@ class EndgamePrefsStore(
             claimedAchievementIds = prefs.getStringSet(KEY_CLAIMED_ACHIEVEMENTS, emptySet()).orEmpty().toSet(),
             claimedStoryChapterIds = prefs.getStringSet(KEY_CLAIMED_STORIES, emptySet()).orEmpty().toSet(),
             activeErrands = errands,
-            spireBestFloor = prefs.getInt(KEY_SPIRE_BEST, 0),
-            spireCurrentFloor = prefs.getInt(KEY_SPIRE_CURRENT_FLOOR, 0),
-            spireCarryHp = prefs.getInt(KEY_SPIRE_CARRY_HP, 0),
+            spireBestFloor = prefs.getInt(KEY_SPIRE_BEST, 0).coerceAtLeast(0),
+            spireCurrentFloor = prefs.getInt(KEY_SPIRE_CURRENT_FLOOR, 0).coerceAtLeast(0),
+            spireCarryHp = prefs.getInt(KEY_SPIRE_CARRY_HP, 0).coerceAtLeast(0),
             hintsEnabled = prefs.getBoolean(KEY_HINTS_ENABLED, true),
             dismissedHintIds = prefs.getStringSet(KEY_DISMISSED_HINTS, emptySet()).orEmpty().toSet()
         )
+    }.getOrElse {
+        runCatching { prefs.edit().clear().apply() }
+        EndgameProgressionState()
+    }
+
+    fun resetForNewGame() {
+        runCatching { prefs.edit().clear().apply() }
+        _state.value = EndgameProgressionState()
     }
 
     fun setEquippedPerk(perkId: String?) {

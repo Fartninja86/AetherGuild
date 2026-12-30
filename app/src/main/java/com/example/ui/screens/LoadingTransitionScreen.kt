@@ -16,8 +16,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.SkipNext
@@ -50,8 +52,12 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.model.LoadingTransitionContext
 import com.example.model.LoadingTipsCatalog
+import com.example.ui.components.DepthCameraPreset
+import com.example.ui.components.DepthParallaxStage
+import com.example.ui.components.Tilt3DPortraitFrame
 import com.example.ui.theme.AetherCyan
 import com.example.ui.theme.AmethystArcane
 import com.example.ui.theme.EmeraldSage
@@ -99,14 +105,44 @@ fun CharacterLoadingOverlay(
         onFinished()
     }
 
+    val backdropRes = if (context == LoadingTransitionContext.ACADEMY_TO_GUILD) {
+        R.drawable.img_town_evolving_1797824842905
+    } else {
+        R.drawable.img_scene_found_family_1798522415170
+    }
+
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .fillMaxSize()
-            .background(ObsidianBg.copy(alpha = 0.97f))
-            .padding(20.dp)
+            .background(ObsidianBg)
             .testTag("character_loading_overlay")
     ) {
+        DepthParallaxStage(
+            imageResId = backdropRes,
+            contentDescription = null,
+            animationsEnabled = animationsEnabled,
+            lowGraphicsMode = !animationsEnabled,
+            accentColor = accent,
+            secondaryAccent = AetherCyan,
+            cameraPreset = DepthCameraPreset.HERO_SWEEP,
+            baseAlpha = 0.55f,
+            showHorizonGrid = false,
+            showVolumetricRays = true,
+            showDepthParticles = true,
+            modifier = Modifier.fillMaxSize()
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(ObsidianBg.copy(alpha = 0.55f))
+        )
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(20.dp)
+        ) {
         Card(
             colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
             border = BorderStroke(if (slide.quip.auraEnabled) 2.dp else 1.5.dp, accent),
@@ -118,6 +154,7 @@ fun CharacterLoadingOverlay(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(22.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -156,15 +193,23 @@ fun CharacterLoadingOverlay(
                                 .border(2.dp, GuildGold, CircleShape)
                         )
                     }
-                    Image(
-                        painter = painterResource(id = slide.quip.portraitResId),
-                        contentDescription = slide.quip.speakerName,
-                        contentScale = ContentScale.Crop,
+                    Tilt3DPortraitFrame(
+                        animationsEnabled = animationsEnabled,
+                        lowGraphicsMode = !animationsEnabled,
+                        sheenColor = accent,
+                        maxTiltDegrees = 9f,
                         modifier = Modifier
                             .size(88.dp)
                             .clip(CircleShape)
                             .border(2.dp, accent, CircleShape)
-                    )
+                    ) {
+                        Image(
+                            painter = painterResource(id = slide.quip.portraitResId),
+                            contentDescription = slide.quip.speakerName,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
                 }
 
                 Column(
@@ -278,6 +323,7 @@ fun CharacterLoadingOverlay(
                     }
                 }
             }
+        }
         }
     }
 }

@@ -33,7 +33,7 @@ class GuildVoicePlayer(
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-    private val _isMuted = MutableStateFlow(prefs.getBoolean(KEY_MUTED, false))
+    private val _isMuted = MutableStateFlow(runCatching { prefs.getBoolean(KEY_MUTED, false) }.getOrDefault(false))
     val isMuted: StateFlow<Boolean> = _isMuted.asStateFlow()
 
     val activeSpeakerId: StateFlow<GuildCharacterId?> = engine.activeSpeakerTag

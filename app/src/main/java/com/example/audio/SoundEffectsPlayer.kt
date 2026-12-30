@@ -139,7 +139,7 @@ class SoundEffectsPlayer(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    private val _sfxMuted = MutableStateFlow(prefs.getBoolean(KEY_SFX_MUTED, false))
+    private val _sfxMuted = MutableStateFlow(runCatching { prefs.getBoolean(KEY_SFX_MUTED, false) }.getOrDefault(false))
     val sfxMuted: StateFlow<Boolean> = _sfxMuted.asStateFlow()
 
     @Volatile

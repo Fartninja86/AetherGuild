@@ -65,10 +65,13 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Switch
+import androidx.compose.material3.TextButton
 import com.example.audio.AmbientAudioState
 import com.example.audio.AmbientMusicZone
 import com.example.data.EndgameProgressionState
@@ -145,10 +148,12 @@ fun CharacterHubDialog(
     onTrainWithTrainer: (ProfessionType) -> Unit,
     onCraftRecipe: (CraftRecipe) -> Unit,
     onStartQualityQuest: (EquipmentBreakthroughQuest) -> Unit = {},
-    onStartBeginnerCombatTest: () -> Unit = {}
+    onStartBeginnerCombatTest: () -> Unit = {},
+    onDeleteSavePermanently: () -> Unit = {}
 ) {
     BackHandler(onBack = onDismiss)
     var selectedTab by remember(initialTab) { mutableStateOf(initialTab) }
+    var confirmDeleteSave by remember { mutableStateOf(false) }
     val equippedPerk = remember(endgameState.equippedPerkId) { GearPerkId.fromId(endgameState.equippedPerkId) }
     val guildRank = remember(hero, endgameState.claimedAchievementIds, endgameState.claimedStoryChapterIds) {
         EndgameCatalog.computeGuildRank(
@@ -177,6 +182,42 @@ fun CharacterHubDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        if (confirmDeleteSave) {
+            AlertDialog(
+                onDismissRequest = { confirmDeleteSave = false },
+                containerColor = ObsidianSurface,
+                title = { Text("Permanently Delete Save Data?", color = EmberCoral) },
+                text = {
+                    Text(
+                        "This permanently deletes ${hero.heroName} and all linked cloud and on-device save data (companions, villagers, journal, and local caches). This action cannot be undone.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            confirmDeleteSave = false
+                            onDismiss()
+                            onDeleteSavePermanently()
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = EmberCoral, contentColor = ObsidianBg),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("hub_confirm_permanent_delete_save")
+                    ) {
+                        Text("Delete Permanently")
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = { confirmDeleteSave = false },
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Text("Cancel")
+                    }
+                }
+            )
+        }
         Scaffold(
             containerColor = ObsidianBg,
             contentWindowInsets = WindowInsets.safeDrawing
@@ -588,6 +629,48 @@ fun CharacterHubDialog(
                                             onCheckedChange = onToggleHintsEnabled,
                                             modifier = Modifier.testTag("hints_enabled_switch")
                                         )
+                                    }
+                                }
+                            }
+
+                            item {
+                                Card(
+                                    colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
+                                    border = BorderStroke(1.dp, EmberCoral.copy(alpha = 0.65f))
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = "Save Data & Account Deletion",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = EmberCoral
+                                        )
+                                        Text(
+                                            text = "Permanently erase your hero, companions, villager memories, journal, and on-device save cache (Google Play Data Deletion control).",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        OutlinedButton(
+                                            onClick = { confirmDeleteSave = true },
+                                            border = BorderStroke(1.2.dp, EmberCoral),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(min = 48.dp)
+                                                .testTag("hub_delete_save_permanently")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.DeleteForever,
+                                                contentDescription = null,
+                                                tint = EmberCoral,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                            Text("Permanently Delete Save Data", color = EmberCoral)
+                                        }
                                     }
                                 }
                             }
