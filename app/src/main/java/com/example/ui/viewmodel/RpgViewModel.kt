@@ -823,13 +823,23 @@ class RpgViewModel(
                         narration
                     )
                 },
-                onFailure = { err ->
+                onFailure = {
+                    val fallback = com.example.ui.screens.MasterMiniGameRules.fallbackMasterInsight(
+                        profession = profession,
+                        score = score,
+                        rewardLabel = result.insightRewardLabel
+                    )
                     _transient.update {
                         it.copy(
-                            bannerMessage = "Gained +$xpGain ${profession.displayName} XP & +$apGain AP (${result.insightRewardLabel})!",
-                            errorMessage = "Master demonstration narration error: ${err.localizedMessage}"
+                            lastMasterNarration = fallback,
+                            bannerMessage = "Insights from ${profession.masterName}: +$xpGain ${profession.displayName} XP, +$apGain AP (${result.insightRewardLabel})!"
                         )
                     }
+                    repository.addJournalEntry(
+                        LogCategory.PROFESSION,
+                        "Observed ${profession.masterName} ($score/3)",
+                        fallback
+                    )
                 }
             )
             _transient.update { it.copy(aiBusy = false, aiStatusMessage = null) }

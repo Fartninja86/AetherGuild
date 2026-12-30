@@ -181,18 +181,19 @@ class LocalGuestRpgRepository(context: Context) : RpgDataSource {
     }
 
     override suspend fun updateCreature(creatureId: String, fields: Map<String, Any>): Result<Unit> {
+        val safe = HeroProfileTokenGuard.sanitizeCreatureUpdates(fields)
         val updated = _creatures.value.map { c ->
             if (c.id != creatureId) c
             else c.copy(
-                customName = (fields["customName"] as? String) ?: c.customName,
-                epithet = (fields["epithet"] as? String) ?: c.epithet,
-                lore = (fields["lore"] as? String) ?: c.lore,
-                personality = (fields["personality"] as? String) ?: c.personality,
-                level = (fields["level"] as? Number)?.toLong() ?: c.level,
-                bond = (fields["bond"] as? Number)?.toLong() ?: c.bond,
-                baseAtk = (fields["baseAtk"] as? Number)?.toLong() ?: c.baseAtk,
-                baseDef = (fields["baseDef"] as? Number)?.toLong() ?: c.baseDef,
-                baseSpd = (fields["baseSpd"] as? Number)?.toLong() ?: c.baseSpd,
+                customName = (safe["customName"] as? String) ?: c.customName,
+                epithet = (safe["epithet"] as? String) ?: c.epithet,
+                lore = (safe["lore"] as? String) ?: c.lore,
+                personality = (safe["personality"] as? String) ?: c.personality,
+                level = (safe["level"] as? Number)?.toLong() ?: c.level,
+                bond = (safe["bond"] as? Number)?.toLong() ?: c.bond,
+                baseAtk = (safe["baseAtk"] as? Number)?.toLong() ?: c.baseAtk,
+                baseDef = (safe["baseDef"] as? Number)?.toLong() ?: c.baseDef,
+                baseSpd = (safe["baseSpd"] as? Number)?.toLong() ?: c.baseSpd,
                 updatedAt = Timestamp.now()
             )
         }

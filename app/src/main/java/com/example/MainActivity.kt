@@ -459,7 +459,15 @@ private fun AetherguildRoot(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Text("Unable to load chronicle", style = MaterialTheme.typography.titleLarge, color = EmberCoral)
-                        Text(state.message, style = MaterialTheme.typography.bodyMedium)
+                        val isPermissionError = state.message.contains("permission", ignoreCase = true)
+                        Text(
+                            text = if (isPermissionError) {
+                                "Your saved chronicle hit a cloud permission mismatch. Tap Reset Save to start a fresh hero, or Sign Out and sign back in with Google."
+                            } else {
+                                state.message
+                            },
+                            style = MaterialTheme.typography.bodyMedium
+                        )
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Button(
                                 onClick = {

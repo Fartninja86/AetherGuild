@@ -103,6 +103,7 @@ data class MasterMiniGameResult(
 fun MasterMiniGameDialog(
     profession: ProfessionType,
     heroLevel: Int = 1,
+    animationsEnabled: Boolean = true,
     isMusicMuted: Boolean = false,
     onToggleMusicMute: () -> Unit = {},
     onDismiss: () -> Unit,
@@ -110,7 +111,7 @@ fun MasterMiniGameDialog(
 ) {
     BackHandler(onBack = onDismiss)
 
-    var slowMotion by remember { mutableStateOf(false) }
+    var slowMotion by remember(animationsEnabled) { mutableStateOf(!animationsEnabled) }
     var showTierGuide by remember { mutableStateOf(true) }
     var attemptSeed by remember { mutableIntStateOf(0) }
 
@@ -426,26 +427,24 @@ private fun MiniGameSummaryCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                if (result.score < 3) {
-                    OutlinedButton(
-                        onClick = onRetry,
-                        border = BorderStroke(1.dp, AetherCyan),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = AetherCyan),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .testTag("retry_master_minigame_button")
-                    ) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Retry", maxLines = 1)
-                    }
+                OutlinedButton(
+                    onClick = onRetry,
+                    border = BorderStroke(1.dp, AetherCyan),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = AetherCyan),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("retry_master_minigame_button")
+                ) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(if (result.score < 3) "Retry" else "Practice", maxLines = 1)
                 }
                 Button(
                     onClick = onClaim,
                     colors = ButtonDefaults.buttonColors(containerColor = GuildGold, contentColor = ObsidianBg),
                     modifier = Modifier
-                        .weight(if (result.score < 3) 1.4f else 1f)
+                        .weight(1.4f)
                         .height(48.dp)
                         .testTag("claim_master_insights_button")
                 ) {
@@ -466,15 +465,17 @@ private fun BlacksmithMiniGame(
 ) {
     var strikeCount by remember { mutableIntStateOf(0) }
     var sweetHits by remember { mutableIntStateOf(0) }
-    var heat by remember { mutableFloatStateOf(0.78f) }
-    var finalHeatInZone by remember { mutableStateOf(false) }
-    var strikeFeedback by remember { mutableStateOf("Tap Strike when the orb turns emerald green inside the gold band.") }
+    var heatedStrikes by remember { mutableIntStateOf(0) }
+    var heat by remember { mutableFloatStateOf(0.76f) }
+    var finalHeatEarned by remember { mutableStateOf(false) }
+    var strikeFeedback by remember { mutableStateOf("Tap Strike when the orb turns emerald green. Pump or Vent keeps Heat in 55–92%.") }
     var lastStrikeSuccess by remember { mutableStateOf<Boolean?>(null) }
     var finishedResult by remember { mutableStateOf<MasterMiniGameResult?>(null) }
     var missedHints by remember { mutableStateOf<List<String>>(emptyList()) }
 
     val requiredStrikes = remember(heroLevel) { MasterMiniGameRules.blacksmithRequiredStrikes(heroLevel) }
     val requiredSweetHits = remember(heroLevel) { MasterMiniGameRules.blacksmithRequiredSweetHits(heroLevel) }
+    val requiredHeatedStrikes = remember(heroLevel) { MasterMiniGameRules.blacksmithRequiredHeatedStrikes(heroLevel) }
     val hammerSpeedMs = MasterMiniGameRules.blacksmithHammerSweepMs(heroLevel, slowMotion)
     val heatDecay = MasterMiniGameRules.blacksmithHeatDecayPerTick(heroLevel, slowMotion)
 
@@ -496,7 +497,7 @@ private fun BlacksmithMiniGame(
         label = "hammer_cursor"
     )
 
-    val heatInZone = heat in MasterMiniGameRules.BLACKSMITH_HEAT_MIN..MasterMiniGameRules.BLACKSMITH_HEAT_MAX
+    val heatInZone = MasterMiniGameRules.isBlacksmithHeatInZone(heat)
     val cursorInSweetSpot = MasterMiniGameRules.isBlacksmithSweetSpot(cursor)
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -513,8 +514,8 @@ private fun BlacksmithMiniGame(
                     "2/3 Bonus (+10 XP & +6 AP)"
                 )
                 ObjectiveRow(
-                    "Finish Final Strike in 65%–90% Heat",
-                    if (finishedResult != null) finalHeatInZone else heatInZone,
+                    "Final Strike OR $requiredHeatedStrikes+ Heated Hits ($heatedStrikes/$requiredHeatedStrikes)",
+                    if (finishedResult != null) finalHeatEarned else (heatInZone || heatedStrikes >= requiredHeatedStrikes),
                     "3/3 Master (+1 Power Sphere)"
                 )
             }
@@ -554,12 +555,12 @@ private fun BlacksmithMiniGame(
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(
-                        text = if (heatInZone) "Crucible Heat: IN ZONE" else "Crucible Heat: ${if (heat < MasterMiniGameRules.BLACKSMITH_HEAT_MIN) "TOO COOL — Pump!" else "TOO HOT — Wait!"}",
+                        text = if (heatInZone) "Crucible Heat: IN ZONE" else "Crucible Heat: ${if (heat < MasterMiniGameRules.BLACKSMITH_HEAT_MIN) "TOO COOL — Pump!" else "TOO HOT — Vent!"}",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = if (heatInZone) EmeraldSage else EmberCoral
                     )
-                    Text("${(heat * 100).toInt()}% (Target 65–90%)", style = MaterialTheme.typography.labelSmall, color = GuildGold)
+                    Text("${(heat * 100).toInt()}% (Target 55–92%)", style = MaterialTheme.typography.labelSmall, color = GuildGold)
                 }
                 Canvas(
                     modifier = Modifier
@@ -627,41 +628,54 @@ private fun BlacksmithMiniGame(
                 }
             }
 
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedButton(
-                    onClick = { heat = (heat + 0.16f).coerceAtMost(0.96f) },
+                    onClick = { heat = (heat - 0.12f).coerceAtLeast(0.25f) },
                     modifier = Modifier
-                        .weight(1f)
+                        .weight(0.9f)
+                        .height(48.dp)
+                        .testTag("vent_heat_button")
+                ) {
+                    Text("Vent", maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = { heat = (heat + 0.12f).coerceAtMost(0.96f) },
+                    modifier = Modifier
+                        .weight(1.05f)
                         .height(48.dp)
                         .testTag("pump_bellows_button")
                 ) {
-                    Text("Pump Bellows")
+                    Text("Pump +12%", maxLines = 1)
                 }
                 Button(
                     onClick = {
                         val hitSweet = MasterMiniGameRules.isBlacksmithSweetSpot(cursor)
                         val nextSweet = if (hitSweet) sweetHits + 1 else sweetHits
                         val nextStrikes = strikeCount + 1
-                        val inHeatNow = heat in MasterMiniGameRules.BLACKSMITH_HEAT_MIN..MasterMiniGameRules.BLACKSMITH_HEAT_MAX
+                        val inHeatNow = MasterMiniGameRules.isBlacksmithHeatInZone(heat)
+                        val nextHeated = if (inHeatNow) heatedStrikes + 1 else heatedStrikes
                         sweetHits = nextSweet
+                        heatedStrikes = nextHeated
                         strikeCount = nextStrikes
                         lastStrikeSuccess = hitSweet
-                        strikeFeedback = MasterMiniGameRules.blacksmithFeedback(cursor)
+                        strikeFeedback = MasterMiniGameRules.blacksmithFeedback(cursor) +
+                            if (inHeatNow) " (Heat synced!)" else " (Adjust Heat 55–92%)"
 
                         if (nextStrikes >= requiredStrikes) {
-                            finalHeatInZone = inHeatNow
+                            val earnedHeatMaster = inHeatNow || nextHeated >= requiredHeatedStrikes
+                            finalHeatEarned = earnedHeatMaster
                             val earnedSweetBonus = nextSweet >= requiredSweetHits
                             val objectives = buildList {
                                 add("Completed $requiredStrikes Forge Strikes")
                                 if (earnedSweetBonus) add("Landed $nextSweet/$requiredSweetHits Sweet-Spot Strikes")
-                                if (inHeatNow) add("Finished in Crucible Sweet Zone (${(heat * 100).toInt()}%)")
+                                if (earnedHeatMaster) add("Crucible Mastered ($nextHeated heated hits, final ${(heat * 100).toInt()}%)")
                             }
                             missedHints = buildList {
                                 if (!earnedSweetBonus) {
-                                    add("Land $requiredSweetHits Sweet-Spot Strikes ($nextSweet hit). Try toggling Slow Mo ON and tap when the orb turns green.")
+                                    add("Land $requiredSweetHits Sweet-Spot Strikes ($nextSweet hit). Toggle Slow Mo ON and tap when the orb turns green.")
                                 }
-                                if (!inHeatNow) {
-                                    add("Finish the final strike with Crucible Heat between 65%–90% (was ${(heat * 100).toInt()}%). Pump Bellows before the last strike!")
+                                if (!earnedHeatMaster) {
+                                    add("Keep Heat between 55%–92% using Pump (+12%) or Vent (-12%) for $requiredHeatedStrikes+ strikes (final ${(heat * 100).toInt()}%).")
                                 }
                             }
                             finishedResult = MasterMiniGameResult(
@@ -670,7 +684,7 @@ private fun BlacksmithMiniGame(
                                 objectivesMet = objectives,
                                 bonusProfXp = if (earnedSweetBonus) MasterMiniGameRules.BONUS_PROF_XP else 0,
                                 bonusAp = if (earnedSweetBonus) MasterMiniGameRules.BONUS_AP else 0,
-                                insightRewardLabel = if (inHeatNow) "+1 Power Sphere" else "Forge Technique Mastered"
+                                insightRewardLabel = if (earnedHeatMaster) "+1 Power Sphere" else "Forge Technique Mastered"
                             )
                         }
                     },
@@ -679,11 +693,11 @@ private fun BlacksmithMiniGame(
                         contentColor = ObsidianBg
                     ),
                     modifier = Modifier
-                        .weight(1f)
+                        .weight(1.3f)
                         .height(48.dp)
                         .testTag("observe_technique_button")
                 ) {
-                    Text("Strike (${strikeCount + 1}/$requiredStrikes)", fontWeight = FontWeight.Bold)
+                    Text("Strike (${strikeCount + 1}/$requiredStrikes)", fontWeight = FontWeight.Bold, maxLines = 1)
                 }
             }
         }
@@ -749,13 +763,13 @@ private fun AlchemyMiniGame(
                     "1/3 Base (+14 XP, +6 AP)"
                 )
                 ObjectiveRow(
-                    "Zero Wrong Reagents (Mistakes: $mistakes)",
-                    mistakes == 0,
+                    "At Most ${MasterMiniGameRules.ALCHEMY_MAX_MISTAKES_FOR_BONUS} Wrong Reagent (Mistakes: $mistakes)",
+                    MasterMiniGameRules.alchemyEarnedBonus(mistakes),
                     "2/3 Bonus (+10 XP & +6 AP)"
                 )
                 ObjectiveRow(
-                    "Keep Cauldron Purity >= 80% ($purity%)",
-                    purity >= 80,
+                    "Keep Cauldron Purity >= ${MasterMiniGameRules.ALCHEMY_PURITY_MIN}% ($purity%)",
+                    MasterMiniGameRules.alchemyEarnedMasterSphere(purity),
                     "3/3 Master (+1 Elixir & +1 Mana Sphere)"
                 )
             }
@@ -771,8 +785,16 @@ private fun AlchemyMiniGame(
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Cauldron Purity", style = MaterialTheme.typography.labelSmall, color = if (purity >= 80) EmeraldSage else EmberCoral)
-                    Text("$purity% (Need 80%+ for Master Sphere)", style = MaterialTheme.typography.labelSmall, color = GuildGold)
+                    Text(
+                        "Cauldron Purity",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (MasterMiniGameRules.alchemyEarnedMasterSphere(purity)) EmeraldSage else EmberCoral
+                    )
+                    Text(
+                        "$purity% (Need ${MasterMiniGameRules.ALCHEMY_PURITY_MIN}%+ for Master Sphere)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = GuildGold
+                    )
                 }
                 LinearProgressIndicator(
                     progress = { purity / 100f },
@@ -780,7 +802,7 @@ private fun AlchemyMiniGame(
                         .fillMaxWidth()
                         .height(10.dp)
                         .clip(RoundedCornerShape(5.dp)),
-                    color = if (purity >= 80) EmeraldSage else EmberCoral,
+                    color = if (MasterMiniGameRules.alchemyEarnedMasterSphere(purity)) EmeraldSage else EmberCoral,
                     trackColor = ObsidianBg
                 )
             }
@@ -860,6 +882,29 @@ private fun AlchemyMiniGame(
                         Text("Peek Formula")
                     }
                 }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    activeSeq.forEachIndexed { idx, rId ->
+                        val added = idx < stepIdx
+                        val isNext = idx == stepIdx
+                        val label = if (added) "${idx + 1}. ${alchemyReagents[rId].label} ✓" else "${idx + 1}. ?"
+                        Surface(
+                            color = when {
+                                added -> EmeraldSage.copy(alpha = 0.18f)
+                                isNext -> GuildGold.copy(alpha = 0.2f)
+                                else -> ObsidianSurfaceHigh
+                            },
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, if (isNext) GuildGold else if (added) EmeraldSage else Color.White.copy(alpha = 0.18f))
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (added) EmeraldSage else if (isNext) GuildGold else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     alchemyReagents.chunked(2).forEach { pair ->
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -875,27 +920,27 @@ private fun AlchemyMiniGame(
                                                     showingPreview = true
                                                     feedback = "Batch ${round - 1} distilled! Study Batch $round at your own pace."
                                                 } else {
-                                                    val flawless = mistakes == 0
-                                                    val pure = purity >= 80
+                                                    val earnedBonus = MasterMiniGameRules.alchemyEarnedBonus(mistakes)
+                                                    val pure = MasterMiniGameRules.alchemyEarnedMasterSphere(purity)
                                                     val objectives = buildList {
                                                         add("Distilled All $maxRounds Alchemical Batches")
-                                                        if (flawless) add("Flawless Reagent Sequence (0 Mistakes)")
+                                                        if (earnedBonus) add(if (mistakes == 0) "Flawless Reagent Sequence (0 Mistakes)" else "Clean Sequence (1 Slip Forgiven)")
                                                         if (pure) add("Maintained $purity% Cauldron Purity")
                                                     }
                                                     missedHints = buildList {
-                                                        if (!flawless) {
-                                                            add("Avoid wrong reagents ($mistakes made). Tap 'Peek Formula' whenever you want to double-check a step.")
+                                                        if (!earnedBonus) {
+                                                            add("Limit wrong reagents to ${MasterMiniGameRules.ALCHEMY_MAX_MISTAKES_FOR_BONUS} ($mistakes made). Tap 'Peek Formula' freely to double-check.")
                                                         }
                                                         if (!pure) {
-                                                            add("Keep Cauldron Purity at 80%+ (ended at $purity%). Each wrong reagent costs -15% purity.")
+                                                            add("Keep Cauldron Purity at ${MasterMiniGameRules.ALCHEMY_PURITY_MIN}%+ (ended at $purity%). Each slip costs -${MasterMiniGameRules.ALCHEMY_MISTAKE_PENALTY}% purity.")
                                                         }
                                                     }
                                                     finishedResult = MasterMiniGameResult(
                                                         profession = ProfessionType.ALCHEMY,
                                                         score = objectives.size.coerceIn(1, 3),
                                                         objectivesMet = objectives,
-                                                        bonusProfXp = if (flawless) MasterMiniGameRules.BONUS_PROF_XP else 0,
-                                                        bonusAp = if (flawless) MasterMiniGameRules.BONUS_AP else 0,
+                                                        bonusProfXp = if (earnedBonus) MasterMiniGameRules.BONUS_PROF_XP else 0,
+                                                        bonusAp = if (earnedBonus) MasterMiniGameRules.BONUS_AP else 0,
                                                         insightRewardLabel = if (pure) "+1 Elixir & +1 Mana Sphere" else "Distillation Mastered"
                                                     )
                                                 }
@@ -905,8 +950,8 @@ private fun AlchemyMiniGame(
                                             }
                                         } else {
                                             mistakes++
-                                            purity = (purity - 15).coerceAtLeast(35)
-                                            feedback = "Wrong reagent! Needed ${alchemyReagents[activeSeq[stepIdx]].label} (-15% Purity). Tap Peek Formula if unsure!"
+                                            purity = (purity - MasterMiniGameRules.ALCHEMY_MISTAKE_PENALTY).coerceAtLeast(35)
+                                            feedback = "Wrong reagent! Needed ${alchemyReagents[activeSeq[stepIdx]].label} (-${MasterMiniGameRules.ALCHEMY_MISTAKE_PENALTY}% Purity). Tap Peek Formula anytime!"
                                         }
                                     },
                                     colors = ButtonDefaults.buttonColors(containerColor = reagent.color, contentColor = ObsidianBg),
@@ -944,12 +989,17 @@ private fun RuneMiniGame(
     var outerTurns by remember { mutableIntStateOf(startOuter) }
     var rotations by remember { mutableIntStateOf(0) }
     var lastAlignedRing by remember { mutableStateOf("") }
+    var history by remember { mutableStateOf<List<Triple<Int, Int, Int>>>(emptyList()) }
     var finishedResult by remember { mutableStateOf<MasterMiniGameResult?>(null) }
     var missedHints by remember { mutableStateOf<List<String>>(emptyList()) }
 
     val innerStep = innerTurns % 4
     val middleStep = middleTurns % 4
     val outerStep = outerTurns % 4
+
+    val middleTurnsLeft = (4 - middleStep) % 4
+    val innerTurnsLeft = (4 - innerStep) % 4
+    val outerTurnsLeft = (4 - outerStep) % 4
 
     val minMoves = remember(heroLevel) { MasterMiniGameRules.runeMinMoves(startInner, startMiddle, startOuter) }
     val rotationLimit = remember(heroLevel) {
@@ -974,27 +1024,32 @@ private fun RuneMiniGame(
     )
 
     val nextHint = when {
-        middleStep != 0 -> "Hint: Rotate Middle first — it turns Middle AND Inner together."
-        innerStep != 0 -> "Hint: Middle is locked North! Now align Inner to North."
-        outerStep != 0 -> "Perfect setup! Rotate Outer last to trigger +1 Key Sphere Resonance!"
+        outerStep == 0 && (middleStep != 0 || innerStep != 0) ->
+            "Tip: Outer is already North! You can still earn +1 Key Sphere by solving near-optimal (<= ${minMoves + 1} turns), or tap Undo/Outer."
+        middleStep != 0 -> "Next: Tap Middle ($middleTurnsLeft turn${if (middleTurnsLeft == 1) "" else "s"} left — turns Middle & Inner)."
+        innerStep != 0 -> "Next: Middle is North! Tap Inner ($innerTurnsLeft turn${if (innerTurnsLeft == 1) "" else "s"} left)."
+        outerStep != 0 -> "Perfect setup! Tap Outer ($outerTurnsLeft turn${if (outerTurnsLeft == 1) "" else "s"} left) for +1 Key Sphere Resonance!"
         else -> "All rings aligned North!"
     }
 
     fun checkCompletion(nextI: Int, nextM: Int, nextO: Int, nextRotations: Int, ringJustAligned: String) {
         if (nextI == 0 && nextM == 0 && nextO == 0) {
             val efficient = nextRotations <= rotationLimit
-            val resonantOrder = ringJustAligned == "outer"
+            val resonantOrder = MasterMiniGameRules.runeEarnedResonance(ringJustAligned, nextRotations, minMoves)
             val objectives = buildList {
                 add("Aligned All 3 Runic Rings")
                 if (efficient) add("Solved in $nextRotations Rotations (Par <= $rotationLimit)")
-                if (resonantOrder) add("Locked Outer Ring Last (Golden Resonance)")
+                if (resonantOrder) add(
+                    if (ringJustAligned == "outer") "Locked Outer Ring Last (Golden Resonance)"
+                    else "Near-Optimal Resonance ($nextRotations <= ${minMoves + 1} turns)"
+                )
             }
             missedHints = buildList {
                 if (!efficient) {
-                    add("Solve in $rotationLimit rotations or fewer (used $nextRotations; best possible is $minMoves). Align Middle first, then Inner, then Outer.")
+                    add("Solve in $rotationLimit rotations or fewer (used $nextRotations; best is $minMoves). Align Middle first, then Inner, then Outer.")
                 }
                 if (!resonantOrder) {
-                    add("Leave the Outer Ring misaligned until last, then finish with the Outer button to unlock Golden Resonance (+1 Key Sphere).")
+                    add("Finish with the Outer ring last OR solve in ${minMoves + 1} turns or fewer for +1 Key Sphere. Use Undo/Reset anytime!")
                 }
             }
             finishedResult = MasterMiniGameResult(
@@ -1018,8 +1073,8 @@ private fun RuneMiniGame(
                     "2/3 Bonus (+10 XP & +6 AP)"
                 )
                 ObjectiveRow(
-                    "Lock Outer Ring Very Last for Resonance",
-                    lastAlignedRing == "outer" && finishedResult != null,
+                    "Outer Last OR <= ${minMoves + 1} Turns for Resonance",
+                    (lastAlignedRing == "outer" || rotations <= minMoves + 1) && finishedResult != null,
                     "3/3 Master (+1 Key Sphere)"
                 )
             }
@@ -1092,6 +1147,7 @@ private fun RuneMiniGame(
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedButton(
                     onClick = {
+                        history = history + Triple(innerTurns, middleTurns, outerTurns)
                         val nextTurns = innerTurns + 1
                         val nextI = nextTurns % 4
                         val nextR = rotations + 1
@@ -1100,7 +1156,10 @@ private fun RuneMiniGame(
                         if (nextI == 0) lastAlignedRing = "inner"
                         checkCompletion(nextI, middleStep, outerStep, nextR, "inner")
                     },
-                    border = BorderStroke(1.dp, if (innerStep == 0) EmeraldSage else GuildGold),
+                    border = BorderStroke(
+                        if (middleStep == 0 && innerStep != 0) 2.dp else 1.dp,
+                        if (innerStep == 0) EmeraldSage else if (middleStep == 0) EmeraldSage else GuildGold
+                    ),
                     modifier = Modifier
                         .weight(1f)
                         .height(52.dp)
@@ -1113,7 +1172,7 @@ private fun RuneMiniGame(
                             Text("Inner", maxLines = 1, style = MaterialTheme.typography.labelMedium)
                         }
                         Text(
-                            if (innerStep == 0) "ALIGNED" else "+90°",
+                            if (innerStep == 0) "ALIGNED" else "$innerTurnsLeft left",
                             style = MaterialTheme.typography.labelSmall,
                             color = if (innerStep == 0) EmeraldSage else MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1121,6 +1180,7 @@ private fun RuneMiniGame(
                 }
                 OutlinedButton(
                     onClick = {
+                        history = history + Triple(innerTurns, middleTurns, outerTurns)
                         val nextMTurns = middleTurns + 1
                         val nextITurns = innerTurns + 1
                         val nextM = nextMTurns % 4
@@ -1132,7 +1192,10 @@ private fun RuneMiniGame(
                         if (nextM == 0) lastAlignedRing = "middle"
                         checkCompletion(nextI, nextM, outerStep, nextR, "middle")
                     },
-                    border = BorderStroke(1.dp, if (middleStep == 0) EmeraldSage else AetherCyan),
+                    border = BorderStroke(
+                        if (middleStep != 0) 2.dp else 1.dp,
+                        if (middleStep == 0) EmeraldSage else AetherCyan
+                    ),
                     modifier = Modifier
                         .weight(1f)
                         .height(52.dp)
@@ -1145,7 +1208,7 @@ private fun RuneMiniGame(
                             Text("Middle", maxLines = 1, style = MaterialTheme.typography.labelMedium)
                         }
                         Text(
-                            if (middleStep == 0) "ALIGNED" else "+Inner",
+                            if (middleStep == 0) "ALIGNED" else "$middleTurnsLeft left",
                             style = MaterialTheme.typography.labelSmall,
                             color = if (middleStep == 0) EmeraldSage else AetherCyan
                         )
@@ -1153,6 +1216,7 @@ private fun RuneMiniGame(
                 }
                 Button(
                     onClick = {
+                        history = history + Triple(innerTurns, middleTurns, outerTurns)
                         val nextOTurns = outerTurns + 1
                         val nextO = nextOTurns % 4
                         val nextR = rotations + 1
@@ -1177,10 +1241,49 @@ private fun RuneMiniGame(
                             Text("Outer", maxLines = 1, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                         }
                         Text(
-                            if (outerStep == 0) "ALIGNED" else "Last!",
+                            if (outerStep == 0) "ALIGNED" else "$outerTurnsLeft left",
                             style = MaterialTheme.typography.labelSmall
                         )
                     }
+                }
+            }
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = {
+                        val prev = history.lastOrNull() ?: return@OutlinedButton
+                        history = history.dropLast(1)
+                        innerTurns = prev.first
+                        middleTurns = prev.second
+                        outerTurns = prev.third
+                        rotations = (rotations - 1).coerceAtLeast(0)
+                    },
+                    enabled = history.isNotEmpty(),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("rune_undo_button")
+                ) {
+                    Text("Undo Turn", maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = {
+                        innerTurns = startInner
+                        middleTurns = startMiddle
+                        outerTurns = startOuter
+                        rotations = 0
+                        lastAlignedRing = ""
+                        history = emptyList()
+                    },
+                    enabled = rotations > 0,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("rune_reset_button")
+                ) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Reset Rings", maxLines = 1)
                 }
             }
         }
@@ -1223,20 +1326,20 @@ private fun BeastTamingMiniGame(
     var moodCorrectCount by remember { mutableIntStateOf(0) }
     var pulseSyncCount by remember { mutableIntStateOf(0) }
     var cueFeedback by remember { mutableStateOf("Read the mood calmly first, then tap when the ring turns emerald green.") }
-    var lastCuePositive by remember { mutableStateOf<Boolean?>(null) }
+    var lastCueState by remember { mutableStateOf<String?>(null) }
     var finishedResult by remember { mutableStateOf<MasterMiniGameResult?>(null) }
     var missedHints by remember { mutableStateOf<List<String>>(emptyList()) }
 
     val extraCues = remember {
         listOf(
             CreatureMoodCue(
-                cueText = "A Tide Wyrmling bubbles gently in a crystalline pool, splashing cool mist.",
-                options = listOf("Offer Fresh Stream Water", "Stir the Water Firmly", "Sing a Tide Lullaby"),
+                cueText = "A Tide Wyrmling bubbles shyly in a crystalline pool, tucking beneath the ripples.",
+                options = listOf("Splash Back Loudly", "Stir the Pool Firmly", "Sing a Soft Tide Lullaby"),
                 correctIndex = 2
             ),
             CreatureMoodCue(
                 cueText = "A Basalt Tortoise thumps its heavy flipper against the mossy flagstone.",
-                options = listOf("Tough Armor Massage", "Gently Scratch Its Ridge", "Offer Iron Ore"),
+                options = listOf("Tap Its Shell Loudly", "Gently Scratch Its Ridge", "Roll a Heavy Pebble"),
                 correctIndex = 1
             )
         )
@@ -1245,7 +1348,8 @@ private fun BeastTamingMiniGame(
         if (heroLevel >= 4) (beastCues + extraCues).shuffled() else beastCues
     }
     val targetCuesCount = allCues.size
-    val requiredPulses = if (heroLevel >= 3) 3 else 2
+    val requiredMoods = MasterMiniGameRules.beastRequiredMoods(targetCuesCount)
+    val requiredPulses = MasterMiniGameRules.beastRequiredPulses(heroLevel)
 
     val transition = rememberInfiniteTransition(label = "heartbeat_ring")
     val pulseSpeedMs = MasterMiniGameRules.beastPulseDurationMs(heroLevel, slowMotion)
@@ -1269,8 +1373,8 @@ private fun BeastTamingMiniGame(
                     "1/3 Base (+14 XP, +6 AP)"
                 )
                 ObjectiveRow(
-                    "Read All $targetCuesCount Moods Correctly ($moodCorrectCount/$targetCuesCount)",
-                    moodCorrectCount == targetCuesCount,
+                    "Calm $requiredMoods+ Creature Moods ($moodCorrectCount/$requiredMoods, 1 slip ok)",
+                    moodCorrectCount >= requiredMoods,
                     "2/3 Bonus (+10 XP & +6 AP)"
                 )
                 ObjectiveRow(
@@ -1289,26 +1393,23 @@ private fun BeastTamingMiniGame(
                 onClaim = { onComplete(finishedResult!!) }
             )
         } else {
-            // Fixed IndexOutOfBoundsException by reading from allCues instead of beastCues!
             val currentCue = allCues[cueIndex.coerceIn(0, allCues.lastIndex)]
+            val feedbackColor = when (lastCueState) {
+                "both" -> EmeraldSage
+                "partial" -> AetherCyan
+                "miss" -> EmberCoral
+                else -> AetherCyan
+            }
 
             Surface(
-                color = when (lastCuePositive) {
-                    true -> EmeraldSage.copy(alpha = 0.16f)
-                    false -> EmberCoral.copy(alpha = 0.14f)
-                    null -> AetherCyan.copy(alpha = 0.12f)
-                },
+                color = feedbackColor.copy(alpha = 0.14f),
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
                     text = cueFeedback,
                     style = MaterialTheme.typography.bodySmall,
-                    color = when (lastCuePositive) {
-                        true -> EmeraldSage
-                        false -> EmberCoral
-                        null -> AetherCyan
-                    },
+                    color = feedbackColor,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
                 )
             }
@@ -1325,7 +1426,6 @@ private fun BeastTamingMiniGame(
                     val outerBandR = maxR * MasterMiniGameRules.HEARTBEAT_BAND_MAX
                     val bandMidR = (innerBandR + outerBandR) / 2f
                     val bandWidth = outerBandR - innerBandR
-                    // Exact visual match to HEARTBEAT_BAND_MIN..HEARTBEAT_BAND_MAX
                     drawCircle(
                         color = if (inHeartBand) EmeraldSage.copy(alpha = 0.30f) else GuildGold.copy(alpha = 0.28f),
                         radius = bandMidR,
@@ -1352,12 +1452,18 @@ private fun BeastTamingMiniGame(
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text(
-                    text = currentCue.cueText,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(12.dp)
-                )
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = currentCue.cueText,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Calm Tip: Choose the softest, most reassuring gesture.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = AetherCyan
+                    )
+                }
             }
 
             currentCue.options.forEachIndexed { idx, label ->
@@ -1369,36 +1475,40 @@ private fun BeastTamingMiniGame(
                         val nextSync = if (syncedPulse) pulseSyncCount + 1 else pulseSyncCount
                         moodCorrectCount = nextMood
                         pulseSyncCount = nextSync
-                        lastCuePositive = rightMood && syncedPulse
+                        lastCueState = when {
+                            rightMood && syncedPulse -> "both"
+                            rightMood || syncedPulse -> "partial"
+                            else -> "miss"
+                        }
                         cueFeedback = when {
                             rightMood && syncedPulse -> "Perfect bond! Right mood + Heartbeat synced!"
                             rightMood && !syncedPulse -> "Right mood! Next cue, tap while the ring is green inside the gold band."
-                            !rightMood && syncedPulse -> "Heartbeat synced, but that startled the creature. Look for gentle calming cues!"
-                            else -> "Startled the creature & missed the gold band. Take your time — try Slow Mo if helpful!"
+                            !rightMood && syncedPulse -> "Heartbeat synced! That gesture was a bit startling — pick the gentlest option next."
+                            else -> "Startled the creature & missed the gold band. Take your time — Slow Mo is free!"
                         }
 
                         if (cueIndex >= allCues.lastIndex) {
-                            val perfectMood = nextMood == targetCuesCount
+                            val enoughMood = nextMood >= requiredMoods
                             val enoughSync = nextSync >= requiredPulses
                             val objectives = buildList {
                                 add("Observed All $targetCuesCount Sanctuary Cues")
-                                if (perfectMood) add("Read All $targetCuesCount Creature Moods Correctly")
+                                if (enoughMood) add("Calmed $nextMood/$targetCuesCount Creature Moods")
                                 if (enoughSync) add("Synced $nextSync/$requiredPulses Heartbeat Pulses")
                             }
                             missedHints = buildList {
-                                if (!perfectMood) {
-                                    add("Choose the calmest, gentlest action for every creature ($nextMood/$targetCuesCount right).")
+                                if (!enoughMood) {
+                                    add("Choose $requiredMoods+ calming gestures ($nextMood/$targetCuesCount right). Up to 1 slip is forgiven!")
                                 }
                                 if (!enoughSync) {
-                                    add("Wait until the ring glows emerald green before tapping your answer ($nextSync/$requiredPulses synced). Slow Mo makes this effortless!")
+                                    add("Tap while the ring glows emerald green ($nextSync/$requiredPulses synced). Slow Mo makes this effortless!")
                                 }
                             }
                             finishedResult = MasterMiniGameResult(
                                 profession = ProfessionType.BEAST_TAMING,
                                 score = objectives.size.coerceIn(1, 3),
                                 objectivesMet = objectives,
-                                bonusProfXp = if (perfectMood) MasterMiniGameRules.BONUS_PROF_XP else 0,
-                                bonusAp = if (perfectMood) MasterMiniGameRules.BONUS_AP else 0,
+                                bonusProfXp = if (enoughMood) MasterMiniGameRules.BONUS_PROF_XP else 0,
+                                bonusAp = if (enoughMood) MasterMiniGameRules.BONUS_AP else 0,
                                 insightRewardLabel = if (enoughSync) "+1 Ability Sphere & +6% Bond" else "Empathy Mastered"
                             )
                         } else {

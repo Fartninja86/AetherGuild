@@ -1197,6 +1197,12 @@ fun TownAndProfessionsScreen(
                                 progressDetail = "$xpIntoStep/${StageRatingCatalog.XP_PER_PROFESSION_STEP} XP"
                             )
 
+                            Text(
+                                text = MasterMiniGameRules.masterInsightSummary(profession),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = EmeraldSage
+                            )
+
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1427,6 +1433,7 @@ fun TownAndProfessionsScreen(
         MasterMiniGameDialog(
             profession = profession,
             heroLevel = hero.level.toInt(),
+            animationsEnabled = animationsEnabled,
             isMusicMuted = !audioState.isZoneAudible(AmbientMusicZone.MINI_GAME),
             onToggleMusicMute = { onToggleZoneMute(AmbientMusicZone.MINI_GAME) },
             onDismiss = { activeWatchMaster = null },

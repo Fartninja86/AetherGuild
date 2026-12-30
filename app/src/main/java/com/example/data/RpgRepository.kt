@@ -78,7 +78,11 @@ class RpgRepository(
             db.collection("users").document(uid).collection("villagers")
                 .snapshots()
                 .map { snap ->
-                    snap.toObjects(VillagerMemory::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    snap.documents.mapNotNull { doc ->
+                        runCatching {
+                            doc.toObject(VillagerMemory::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        }.getOrNull()
+                    }
                 }
                 .catch { error ->
                     val firestoreError = generateSequence(error) { it.cause }
@@ -102,7 +106,11 @@ class RpgRepository(
             db.collection("users").document(uid).collection("creatures")
                 .snapshots()
                 .map { snap ->
-                    snap.toObjects(AetherCreature::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    snap.documents.mapNotNull { doc ->
+                        runCatching {
+                            doc.toObject(AetherCreature::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        }.getOrNull()
+                    }
                 }
                 .catch { error ->
                     val firestoreError = generateSequence(error) { it.cause }
@@ -128,7 +136,11 @@ class RpgRepository(
                 .limit(25)
                 .snapshots()
                 .map { snap ->
-                    snap.toObjects(AdventureLogEntry::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    snap.documents.mapNotNull { doc ->
+                        runCatching {
+                            doc.toObject(AdventureLogEntry::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        }.getOrNull()
+                    }
                 }
                 .catch { error ->
                     val firestoreError = generateSequence(error) { it.cause }
@@ -159,25 +171,16 @@ class RpgRepository(
             docPath = userDoc.path
 
             val batch = db.batch()
-            val creaturePayload = mapOf(
-                "userId" to uid,
-                "speciesId" to starterCreature.speciesId,
-                "customName" to starterCreature.customName.take(40),
-                "epithet" to starterCreature.epithet.take(60),
-                "element" to starterCreature.element,
-                "lore" to starterCreature.lore.take(600),
-                "personality" to starterCreature.personality.take(100),
-                "level" to starterCreature.level.coerceAtLeast(1L),
-                "bond" to starterCreature.bond.coerceIn(0L, 100L),
-                "baseAtk" to starterCreature.baseAtk.coerceAtLeast(1L),
-                "baseDef" to starterCreature.baseDef.coerceAtLeast(1L),
-                "baseSpd" to starterCreature.baseSpd.coerceAtLeast(1L),
-                "abilityName" to starterCreature.abilityName.take(50),
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
+            val creaturePayload = HeroProfileTokenGuard.sanitizeCreatureCreate(starterCreature).toMutableMap().apply {
+                put("userId", uid)
+                put("createdAt", FieldValue.serverTimestamp())
+                put("updatedAt", FieldValue.serverTimestamp())
+            }
             batch.set(creatureDoc, creaturePayload)
 
+            val cleanTokens = (listOf(heroClass.startNodeId) + initialUnlockedTokens)
+                .map { it.trim().take(64) }
+                .filter { it.isNotEmpty() }
             val heroPayload = mapOf(
                 "userId" to uid,
                 "heroName" to cleanName,
@@ -191,14 +194,14 @@ class RpgRepository(
                 "manaSpheres" to 2L,
                 "abilitySpheres" to 1L,
                 "keySpheres" to 1L,
-                "activeNodeId" to heroClass.startNodeId,
-                "unlockedNodeIds" to HeroProfileTokenGuard.mergeTokens(listOf(heroClass.startNodeId), initialUnlockedTokens),
+                "activeNodeId" to heroClass.startNodeId.trim().take(64).ifEmpty { "ab_start" },
+                "unlockedNodeIds" to HeroProfileTokenGuard.mergeTokens(cleanTokens),
                 "townTier" to 1L,
                 "townDayPhase" to TownDayPhase.MORNING.name,
                 "dungeonsCleared" to 0L,
                 "arenaRating" to 1000L,
                 "arenaWins" to 0L,
-                "activeCreatureId" to creatureDoc.id,
+                "activeCreatureId" to creatureDoc.id.take(128),
                 "blacksmithXp" to 0L,
                 "alchemyXp" to 0L,
                 "runeXp" to 0L,
@@ -212,17 +215,16 @@ class RpgRepository(
             batch.set(userDoc, heroPayload)
 
             val logDoc = userDoc.collection("journal").document()
-            batch.set(
-                logDoc,
-                mapOf(
-                    "userId" to uid,
-                    "category" to LogCategory.TOWN.name,
-                    "title" to "$cleanName arrived in Oakhaven",
-                    "narration" to "Taking up the mantle of ${heroClass.displayName} alongside ${starterCreature.customName}, you entered the Guildhall.",
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            )
+            val logPayload = HeroProfileTokenGuard.sanitizeJournalFields(
+                category = LogCategory.TOWN,
+                title = "$cleanName arrived in Oakhaven",
+                narration = "Taking up the mantle of ${heroClass.displayName} alongside ${starterCreature.customName.ifBlank { "your partner" }}, you entered the Guildhall."
+            ).toMutableMap().apply {
+                put("userId", uid)
+                put("createdAt", FieldValue.serverTimestamp())
+                put("updatedAt", FieldValue.serverTimestamp())
+            }
+            batch.set(logDoc, logPayload)
             batch.commit().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -242,7 +244,23 @@ class RpgRepository(
             val payload = HeroProfileTokenGuard.sanitizeHeroUpdates(fields).toMutableMap().apply {
                 put("updatedAt", FieldValue.serverTimestamp())
             }
-            userDoc.update(payload).await()
+            try {
+                userDoc.update(payload).await()
+            } catch (permErr: FirebaseFirestoreException) {
+                if (permErr.code != FirebaseFirestoreException.Code.PERMISSION_DENIED) throw permErr
+                val snap = userDoc.get().await()
+                val existing = snap.data ?: throw permErr
+                val extraKeys = existing.keys - HeroProfileTokenGuard.ALLOWED_HERO_DOC_KEYS
+                if (extraKeys.isNotEmpty()) {
+                    throw IllegalStateException(
+                        "Saved hero contains outdated fields (${extraKeys.take(3).joinToString()}). Tap Reset Save to continue."
+                    )
+                }
+                val repaired = HeroProfileTokenGuard.buildRepairedHeroMutableFields(existing, fields)
+                    .toMutableMap()
+                    .apply { put("updatedAt", FieldValue.serverTimestamp()) }
+                userDoc.update(repaired).await()
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -262,39 +280,49 @@ class RpgRepository(
         lastDialogue: String,
         exists: Boolean
     ): Result<Unit> {
-        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/villagers/$villagerId"
+        val safeId = HeroProfileTokenGuard.sanitizeDocId(villagerId, "villager")
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/villagers/$safeId"
         return try {
             val uid = requireUserId()
-            require(villagerId.isNotBlank()) { "Villager ID cannot be blank" }
-            val docRef = db.collection("users").document(uid).collection("villagers").document(villagerId)
+            val docRef = db.collection("users").document(uid).collection("villagers").document(safeId)
             docPath = docRef.path
-            val boundedNotes = memoryNotes.takeLast(20).map { it.take(160) }
+            val cleanFields = HeroProfileTokenGuard.sanitizeVillagerFields(
+                villagerName = villagerName,
+                role = role,
+                affinity = affinity,
+                lastChoiceSummary = lastChoiceSummary,
+                memoryNotes = memoryNotes,
+                lastDialogue = lastDialogue
+            )
+            val updatePayload = cleanFields.toMutableMap().apply {
+                put("updatedAt", FieldValue.serverTimestamp())
+            }
+            val createPayload = updatePayload.toMutableMap().apply {
+                put("userId", uid)
+                put("createdAt", FieldValue.serverTimestamp())
+            }
             if (exists) {
-                docRef.update(
-                    mapOf(
-                        "villagerName" to villagerName.take(50),
-                        "role" to role.take(60),
-                        "affinity" to affinity.coerceIn(0L, 100L),
-                        "lastChoiceSummary" to lastChoiceSummary.take(300),
-                        "memoryNotes" to boundedNotes,
-                        "lastDialogue" to lastDialogue.take(600),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
+                try {
+                    docRef.update(updatePayload).await()
+                } catch (err: FirebaseFirestoreException) {
+                    if (err.code == FirebaseFirestoreException.Code.NOT_FOUND) {
+                        docRef.set(createPayload).await()
+                    } else {
+                        throw err
+                    }
+                }
             } else {
-                docRef.set(
-                    mapOf(
-                        "userId" to uid,
-                        "villagerName" to villagerName.take(50),
-                        "role" to role.take(60),
-                        "affinity" to affinity.coerceIn(0L, 100L),
-                        "lastChoiceSummary" to lastChoiceSummary.take(300),
-                        "memoryNotes" to boundedNotes,
-                        "lastDialogue" to lastDialogue.take(600),
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
+                try {
+                    docRef.set(createPayload).await()
+                } catch (err: FirebaseFirestoreException) {
+                    // If the document already existed in Firestore despite stale local cache,
+                    // update it without touching the immutable createdAt field.
+                    if (err.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                        docRef.update(updatePayload).await()
+                    } else {
+                        throw err
+                    }
+                }
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -311,25 +339,12 @@ class RpgRepository(
             val uid = requireUserId()
             val docRef = db.collection("users").document(uid).collection("creatures").document()
             docPath = docRef.path
-            docRef.set(
-                mapOf(
-                    "userId" to uid,
-                    "speciesId" to creature.speciesId.take(40),
-                    "customName" to creature.customName.take(40),
-                    "epithet" to creature.epithet.take(60),
-                    "element" to creature.element,
-                    "lore" to creature.lore.take(600),
-                    "personality" to creature.personality.take(100),
-                    "level" to creature.level.coerceAtLeast(1L),
-                    "bond" to creature.bond.coerceIn(0L, 100L),
-                    "baseAtk" to creature.baseAtk.coerceAtLeast(1L),
-                    "baseDef" to creature.baseDef.coerceAtLeast(1L),
-                    "baseSpd" to creature.baseSpd.coerceAtLeast(1L),
-                    "abilityName" to creature.abilityName.take(50),
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
+            val payload = HeroProfileTokenGuard.sanitizeCreatureCreate(creature).toMutableMap().apply {
+                put("userId", uid)
+                put("createdAt", FieldValue.serverTimestamp())
+                put("updatedAt", FieldValue.serverTimestamp())
+            }
+            docRef.set(payload).await()
             Result.success(docRef.id)
         } catch (e: CancellationException) {
             throw e
@@ -340,14 +355,14 @@ class RpgRepository(
     }
 
     override suspend fun updateCreature(creatureId: String, fields: Map<String, Any>): Result<Unit> {
-        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/creatures/$creatureId"
+        val safeId = HeroProfileTokenGuard.sanitizeDocId(creatureId, "")
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/creatures/$safeId"
         return try {
             val uid = requireUserId()
-            val docRef = db.collection("users").document(uid).collection("creatures").document(creatureId)
+            require(safeId.isNotEmpty()) { "Creature ID cannot be blank" }
+            val docRef = db.collection("users").document(uid).collection("creatures").document(safeId)
             docPath = docRef.path
-            val payload = fields.toMutableMap().apply {
-                remove("userId")
-                remove("createdAt")
+            val payload = HeroProfileTokenGuard.sanitizeCreatureUpdates(fields).toMutableMap().apply {
                 put("updatedAt", FieldValue.serverTimestamp())
             }
             docRef.update(payload).await()
@@ -361,10 +376,12 @@ class RpgRepository(
     }
 
     override suspend fun deleteCreature(creatureId: String): Result<Unit> {
-        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/creatures/$creatureId"
+        val safeId = HeroProfileTokenGuard.sanitizeDocId(creatureId, "")
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/creatures/$safeId"
         return try {
             val uid = requireUserId()
-            val docRef = db.collection("users").document(uid).collection("creatures").document(creatureId)
+            require(safeId.isNotEmpty()) { "Creature ID cannot be blank" }
+            val docRef = db.collection("users").document(uid).collection("creatures").document(safeId)
             docPath = docRef.path
             docRef.delete().await()
             Result.success(Unit)
@@ -382,16 +399,12 @@ class RpgRepository(
             val uid = requireUserId()
             val docRef = db.collection("users").document(uid).collection("journal").document()
             docPath = docRef.path
-            docRef.set(
-                mapOf(
-                    "userId" to uid,
-                    "category" to category.name,
-                    "title" to title.take(80),
-                    "narration" to narration.take(800),
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
+            val payload = HeroProfileTokenGuard.sanitizeJournalFields(category, title, narration).toMutableMap().apply {
+                put("userId", uid)
+                put("createdAt", FieldValue.serverTimestamp())
+                put("updatedAt", FieldValue.serverTimestamp())
+            }
+            docRef.set(payload).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

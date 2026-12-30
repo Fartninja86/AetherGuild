@@ -452,7 +452,7 @@ fun CharacterHubDialog(
                                             }
                                         }
                                         Text(
-                                            text = "Active State: Animations ${if (performanceState.animationsEnabled) "ON" else "OFF"} • Graphics ${if (performanceState.lowGraphicsMode) "LOW (Lite)" else "HIGH"}",
+                                            text = "Active State: Animations ${if (performanceState.animationsEnabled) "ON" else "OFF"} • Graphics ${if (performanceState.lowGraphicsMode) "LOW (Lite)" else "HIGH"} • API: ${performanceState.hardware.graphicsApi.label}",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = if (performanceState.lowGraphicsMode) EmeraldSage else AetherCyan
                                         )

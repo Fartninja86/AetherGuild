@@ -788,6 +788,11 @@ private fun GameOptionsDialog(
                     style = MaterialTheme.typography.labelSmall,
                     color = EmeraldSage
                 )
+                Text(
+                    text = "Graphics API: ${perfState.hardware.graphicsApi.label} — ${perfState.hardware.graphicsApi.detail}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = AetherCyan
+                )
 
                 Text("Audio & Voices", style = MaterialTheme.typography.titleSmall, color = AetherCyan)
                 AudioToggleRow(

@@ -2,6 +2,7 @@ package com.example.data
 
 import android.app.ActivityManager
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,6 +27,12 @@ enum class ScreenOrientationPreference(val label: String, val subtitle: String, 
     PORTRAIT("Portrait", "Classic single-handed vertical screen", android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)
 }
 
+enum class GraphicsApiBackend(val label: String, val detail: String) {
+    VULKAN_PRIMARY("Vulkan (Primary)", "Modern low-overhead GPU pipeline active"),
+    OPENGLES_3_0_FALLBACK("OpenGL ES 3.0 (Fallback)", "Vulkan unavailable; running OpenGL ES 3.0 fallback"),
+    SOFTWARE_LITE_FALLBACK("Lite Compatibility Renderer", "Ultra-safe fallback for low-spec hardware")
+}
+
 data class DeviceHardwareSnapshot(
     val totalRamMb: Long,
     val availableRamMb: Long,
@@ -33,7 +40,10 @@ data class DeviceHardwareSnapshot(
     val cpuCores: Int,
     val sdkInt: Int,
     val systemAnimatorScale: Float,
-    val modelLabel: String
+    val modelLabel: String,
+    val supportsVulkan: Boolean = false,
+    val supportsGles30: Boolean = true,
+    val graphicsApi: GraphicsApiBackend = GraphicsApiBackend.OPENGLES_3_0_FALLBACK
 ) {
     val isLiteHardware: Boolean
         get() = isLowRamFlag ||
@@ -95,6 +105,21 @@ class DevicePerformanceManager(context: Context) {
             Build.MODEL?.takeIf { it.isNotBlank() }
         ).joinToString(" ").ifBlank { "Android Device" }
 
+        val pm = appContext.packageManager
+        val hasVulkan = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            pm.hasSystemFeature(PackageManager.FEATURE_VULKAN_HARDWARE_LEVEL) ||
+                pm.hasSystemFeature(PackageManager.FEATURE_VULKAN_HARDWARE_VERSION)
+        } else {
+            false
+        }
+        val glEsVersion = am?.deviceConfigurationInfo?.reqGlEsVersion ?: 0x00020000
+        val hasGles30 = glEsVersion >= 0x00030000
+        val backend = resolveGraphicsApi(
+            supportsVulkan = hasVulkan,
+            supportsGles30 = hasGles30,
+            isLowRamFlag = lowRamFlag
+        )
+
         return DeviceHardwareSnapshot(
             totalRamMb = totalMb,
             availableRamMb = availMb,
@@ -102,7 +127,10 @@ class DevicePerformanceManager(context: Context) {
             cpuCores = cores,
             sdkInt = Build.VERSION.SDK_INT,
             systemAnimatorScale = animatorScale,
-            modelLabel = model
+            modelLabel = model,
+            supportsVulkan = hasVulkan,
+            supportsGles30 = hasGles30,
+            graphicsApi = backend
         )
     }
 
@@ -257,5 +285,15 @@ class DevicePerformanceManager(context: Context) {
         private const val KEY_PREF_MODE = "graphics_mode_pref"
         private const val KEY_ORIENTATION_PREF = "screen_orientation_pref"
         private const val KEY_ANIMATION_RES_PREF = "animation_resolution_pref"
+
+        fun resolveGraphicsApi(
+            supportsVulkan: Boolean,
+            supportsGles30: Boolean,
+            isLowRamFlag: Boolean = false
+        ): GraphicsApiBackend = when {
+            supportsVulkan && !isLowRamFlag -> GraphicsApiBackend.VULKAN_PRIMARY
+            supportsGles30 -> GraphicsApiBackend.OPENGLES_3_0_FALLBACK
+            else -> GraphicsApiBackend.SOFTWARE_LITE_FALLBACK
+        }
     }
 }

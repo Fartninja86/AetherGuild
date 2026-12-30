@@ -1,11 +1,19 @@
 package com.example
 
 import android.content.Context
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import com.example.audio.AmbientMusicZone
 import com.example.audio.AmbientSynthEngine
 import com.example.audio.EventMusicGenre
+import com.example.data.DevicePerformanceManager
+import com.example.data.GraphicsApiBackend
+import com.example.model.AetherCreature
 import com.example.model.ArmorTextureFinish
+import com.example.model.LogCategory
 import com.example.model.BodyBuildOption
 import com.example.model.CharacterAppearanceCustom
 import com.example.model.CharacterAppearanceStore
@@ -31,6 +39,9 @@ import com.example.model.StudioLightingMood
 import com.example.ui.screens.WalkableWorldCatalog
 import com.example.ui.screens.WildEventKind
 import com.example.ui.screens.WildEventsEngine
+import com.example.ui.auth.HeroCreationScreen
+import com.example.ui.theme.AetherguildTheme
+import org.junit.Rule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -53,6 +64,9 @@ import kotlin.math.sqrt
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class WeeklyPlaytestSuiteTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
 
     @Test
     fun all17HeroClasses_resolveValidDnaAndFinisher() {
@@ -255,4 +269,204 @@ class WeeklyPlaytestSuiteTest {
         assertTrue("Protected gender token must be preserved", trimmed.contains("gender_male"))
         assertTrue("Protected academy token must be preserved", trimmed.contains("academy_graduated"))
     }
+
+    @Test
+    fun ruleParitySanitizers_protectAllSubcollectionsAndRepairLegacyHero() {
+        assertEquals("master_bram_1", HeroProfileTokenGuard.sanitizeDocId(" master bram.1 "))
+        assertEquals("villager", HeroProfileTokenGuard.sanitizeDocId("   ", "villager"))
+
+        val legacyHeroDoc = mapOf<String, Any?>(
+            "userId" to "u123",
+            "heroName" to "",
+            "heroClass" to "LEGACY_BROKEN",
+            "gold" to 500.75,
+            "potionsCount" to 2500.0,
+            "unlockedNodeIds" to (1..650).map { "tok_$it" } + listOf("race_elf")
+        )
+        val repaired = HeroProfileTokenGuard.buildRepairedHeroMutableFields(
+            existingDoc = legacyHeroDoc,
+            pendingUpdates = mapOf("gold" to 600L)
+        )
+        assertEquals("Exile", repaired["heroName"])
+        assertEquals(HeroClass.AETHERBLADE.name, repaired["heroClass"])
+        assertEquals(600L, repaired["gold"])
+        assertEquals(999L, repaired["potionsCount"])
+        assertEquals(1L, repaired["weaponTier"])
+        assertEquals(1L, repaired["charmTier"])
+        assertEquals(1L, repaired["townTier"])
+        assertEquals(TownDayPhase.MORNING.name, repaired["townDayPhase"])
+        @Suppress("UNCHECKED_CAST")
+        val repairedTokens = repaired["unlockedNodeIds"] as List<String>
+        assertTrue(repairedTokens.size <= HeroProfileTokenGuard.SAFE_MAX_TOKENS)
+        assertTrue(repairedTokens.contains("race_elf"))
+
+        val villager = HeroProfileTokenGuard.sanitizeVillagerFields(
+            villagerName = "   ",
+            role = "",
+            affinity = 150L,
+            lastChoiceSummary = "x".repeat(400),
+            memoryNotes = (1..25).map { "note_$it" } + listOf("   "),
+            lastDialogue = "y".repeat(700)
+        )
+        assertEquals("Villager", villager["villagerName"])
+        assertEquals("Townsfolk", villager["role"])
+        assertEquals(100L, villager["affinity"])
+        assertEquals(300, (villager["lastChoiceSummary"] as String).length)
+        assertEquals(600, (villager["lastDialogue"] as String).length)
+        @Suppress("UNCHECKED_CAST")
+        assertEquals(20, (villager["memoryNotes"] as List<String>).size)
+
+        val badCreature = AetherCreature(
+            speciesId = "  ",
+            customName = "",
+            epithet = "  ",
+            element = "PLASMA",
+            lore = "",
+            personality = "",
+            level = 0L,
+            bond = 999L,
+            baseAtk = -5L,
+            baseDef = 5_000_000L,
+            baseSpd = 0L,
+            abilityName = ""
+        )
+        val creatureCreate = HeroProfileTokenGuard.sanitizeCreatureCreate(badCreature)
+        assertEquals("EMBER", creatureCreate["element"])
+        assertEquals(1L, creatureCreate["level"])
+        assertEquals(100L, creatureCreate["bond"])
+        assertEquals(1L, creatureCreate["baseAtk"])
+        assertEquals(1_000_000L, creatureCreate["baseDef"])
+        assertEquals(1L, creatureCreate["baseSpd"])
+        assertTrue((creatureCreate["customName"] as String).isNotBlank())
+        assertTrue((creatureCreate["abilityName"] as String).isNotBlank())
+
+        val creatureUpdate = HeroProfileTokenGuard.sanitizeCreatureUpdates(
+            mapOf(
+                "userId" to "nope",
+                "speciesId" to "nope",
+                "element" to "nope",
+                "customName" to "   ",
+                "bond" to -10L,
+                "baseAtk" to 2_000_000L,
+                "level" to 0L
+            )
+        )
+        assertFalse(creatureUpdate.containsKey("userId"))
+        assertFalse(creatureUpdate.containsKey("speciesId"))
+        assertFalse(creatureUpdate.containsKey("element"))
+        assertFalse(creatureUpdate.containsKey("customName"))
+        assertEquals(0L, creatureUpdate["bond"])
+        assertEquals(1_000_000L, creatureUpdate["baseAtk"])
+        assertEquals(1L, creatureUpdate["level"])
+
+        val journal = HeroProfileTokenGuard.sanitizeJournalFields(LogCategory.TOWN, "  ", "z".repeat(900))
+        assertEquals("Chronicle Entry", journal["title"])
+        assertEquals(800, (journal["narration"] as String).length)
+    }
+
+    @Test
+    fun graphicsApi_prefersVulkanWithGles30AndLiteFallback() {
+        assertEquals(
+            GraphicsApiBackend.VULKAN_PRIMARY,
+            DevicePerformanceManager.resolveGraphicsApi(supportsVulkan = true, supportsGles30 = true, isLowRamFlag = false)
+        )
+        assertEquals(
+            GraphicsApiBackend.OPENGLES_3_0_FALLBACK,
+            DevicePerformanceManager.resolveGraphicsApi(supportsVulkan = false, supportsGles30 = true, isLowRamFlag = false)
+        )
+        assertEquals(
+            GraphicsApiBackend.OPENGLES_3_0_FALLBACK,
+            DevicePerformanceManager.resolveGraphicsApi(supportsVulkan = true, supportsGles30 = true, isLowRamFlag = true)
+        )
+        assertEquals(
+            GraphicsApiBackend.SOFTWARE_LITE_FALLBACK,
+            DevicePerformanceManager.resolveGraphicsApi(supportsVulkan = false, supportsGles30 = false, isLowRamFlag = true)
+        )
+    }
+
+    @Test
+    fun characterStudio_livePreviewTogglesAndCreatesHero() {
+        var createdGender: HeroGender? = null
+        var createdRace: HeroRace? = null
+        var createdName: String? = null
+
+        composeRule.setContent {
+            AetherguildTheme {
+                HeroCreationScreen(
+                    isBusy = false,
+                    statusMessage = null,
+                    errorMessage = null,
+                    suggestedName = "Aldric",
+                    isGuest = true,
+                    lowGraphicsMode = true,
+                    onCreateHero = { name, _, race, gender, _, _, _ ->
+                        createdName = name
+                        createdRace = race
+                        createdGender = gender
+                    }
+                )
+            }
+        }
+
+        // Live full-body preview renders immediately on load
+        composeRule.onNodeWithTag("hero_live_preview_canvas").assertIsDisplayed()
+
+        // Toggle Live -> Art -> Live
+        composeRule.onNodeWithTag("preview_mode_toggle").performClick()
+        composeRule.onNodeWithTag("preview_mode_toggle").performClick()
+        composeRule.onNodeWithTag("hero_live_preview_canvas").assertIsDisplayed()
+
+        // Switch Gender Female -> Male & walk through all 4 studio steps
+        composeRule.onNodeWithTag("gender_option_female").performClick()
+        composeRule.onNodeWithTag("gender_option_male").performClick()
+        composeRule.onNodeWithTag("studio_tab_class").performClick()
+        composeRule.onNodeWithTag("studio_tab_destiny").performClick()
+        composeRule.onNodeWithTag("studio_tab_ready").performClick()
+        composeRule.onNodeWithTag("create_hero_button").performClick()
+
+        assertEquals("Aldric", createdName)
+        assertEquals(HeroRace.HUMAN, createdRace)
+        assertEquals(HeroGender.MALE, createdGender)
+    }
+
+    @Test
+    fun professionMiniGames_allExtraInsightsAreReachableAndHaveFallbacks() {
+        val rules = com.example.ui.screens.MasterMiniGameRules
+
+        // Blacksmithing heat zone is reachable & forgiving
+        assertTrue(rules.isBlacksmithHeatInZone(0.55f))
+        assertTrue(rules.isBlacksmithHeatInZone(0.76f))
+        assertTrue(rules.isBlacksmithHeatInZone(0.92f))
+        assertFalse(rules.isBlacksmithHeatInZone(0.40f))
+        assertTrue(rules.blacksmithRequiredSweetHits(10) <= 4)
+        assertTrue(rules.blacksmithRequiredHeatedStrikes(10) <= 3)
+
+        // Alchemy forgives 1 mistake for bonus XP/AP and accepts 70%+ purity for the Sphere
+        assertTrue(rules.alchemyEarnedBonus(mistakes = 0))
+        assertTrue(rules.alchemyEarnedBonus(mistakes = 1))
+        assertFalse(rules.alchemyEarnedBonus(mistakes = 2))
+        assertTrue(rules.alchemyEarnedMasterSphere(purity = 70))
+        assertFalse(rules.alchemyEarnedMasterSphere(purity = 69))
+
+        // Rune Resonance no longer locks out players who solved Outer early if they solve near-optimal
+        assertTrue(rules.runeEarnedResonance(ringJustAligned = "outer", rotationsUsed = 12, minMoves = 7))
+        assertTrue(rules.runeEarnedResonance(ringJustAligned = "inner", rotationsUsed = 7, minMoves = 7))
+        assertTrue(rules.runeEarnedResonance(ringJustAligned = "inner", rotationsUsed = 8, minMoves = 7))
+        assertFalse(rules.runeEarnedResonance(ringJustAligned = "inner", rotationsUsed = 10, minMoves = 7))
+
+        // Beast Taming forgives 1 mood slip and keeps heartbeat pulse targets achievable
+        assertEquals(2, rules.beastRequiredMoods(totalCues = 3))
+        assertEquals(4, rules.beastRequiredMoods(totalCues = 5))
+        assertEquals(2, rules.beastRequiredPulses(heroLevel = 5))
+        assertEquals(3, rules.beastRequiredPulses(heroLevel = 10))
+        assertTrue(rules.isInHeartbeatBand(0.40f))
+        assertTrue(rules.isInHeartbeatBand(0.84f))
+
+        // Every profession exposes a clear insight summary & offline/fallback narration text
+        com.example.model.ProfessionType.entries.forEach { prof ->
+            assertTrue(rules.masterInsightSummary(prof).isNotBlank())
+            assertTrue(rules.fallbackMasterInsight(prof, 3, "+1 Sphere").isNotBlank())
+        }
+    }
 }
+
