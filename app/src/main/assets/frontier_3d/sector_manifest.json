@@ -1,0 +1,104 @@
+{
+  "schemaVersion": 1,
+  "assetDirectory": "assets/frontier_3d",
+  "artSourceOutsideApk": "art_source/",
+  "namingPattern": "<domain>_<asset>_<variant>_<map>.ktx2",
+  "forbiddenRuntimeFormats": [".png", ".jpg", ".jpeg", ".tga", ".bmp"],
+  "minMipSizePx": 4,
+  "colorSpace": {
+    "alb": "sRGB",
+    "emi": "sRGB",
+    "nrm": "Linear (OpenGL +Y)",
+    "orm": "Linear (R=Occlusion, G=Roughness, B=Metallic)",
+    "msk": "Linear"
+  },
+  "compressionTargets": {
+    "heroNormalOrmEmissive": "UASTC + Zstd",
+    "distantBackdropOrMask": "BasisLZ / ETC1S"
+  },
+  "qualityTierBudgets": {
+    "LITE": {
+      "maxTerrainPropPx": 1024,
+      "maxHeroPx": 1024,
+      "maps": ["alb", "nrm"],
+      "maxSceneTextureMemoryMb": 96,
+      "shadowIbl": "Baked AO, no dynamic PCF",
+      "postFeedback": "Clamped shake, no hitstop stack"
+    },
+    "STANDARD": {
+      "maxTerrainPropPx": 2048,
+      "maxHeroPx": 2048,
+      "maps": ["alb", "nrm", "orm"],
+      "maxSceneTextureMemoryMb": 192,
+      "shadowIbl": "1 cascade / soft shadow",
+      "postFeedback": "Micro-shake + AP flash"
+    },
+    "HIGH": {
+      "maxTerrainPropPx": 2048,
+      "maxHeroPx": 4096,
+      "maps": ["alb", "nrm", "orm", "emi", "msk"],
+      "maxSceneTextureMemoryMb": 320,
+      "shadowIbl": "Cascaded shadow + full IBL",
+      "postFeedback": "Full shake, hitstop, bloom"
+    }
+  },
+  "sectorBundles": [
+    {
+      "sectorId": "hearth_ridge",
+      "domain": "sec",
+      "fallbackVariant": "base",
+      "plannedFiles": [
+        "sec_hearth_ridge_base_alb.ktx2",
+        "sec_hearth_ridge_base_nrm.ktx2",
+        "sec_hearth_ridge_base_orm.ktx2",
+        "hrth_brazier_siege_orm.ktx2"
+      ]
+    },
+    {
+      "sectorId": "sunken_causeway",
+      "domain": "sec",
+      "fallbackVariant": "base",
+      "plannedFiles": [
+        "sec_sunken_causeway_base_alb.ktx2",
+        "sec_sunken_causeway_flood_alb.ktx2",
+        "sec_sunken_causeway_flood_nrm.ktx2",
+        "sec_sunken_causeway_flood_orm.ktx2"
+      ]
+    },
+    {
+      "sectorId": "cinder_quarry",
+      "domain": "sec",
+      "fallbackVariant": "base",
+      "plannedFiles": [
+        "sec_cinder_quarry_base_alb.ktx2",
+        "sec_cinder_quarry_ash_alb.ktx2",
+        "sec_cinder_quarry_ash_nrm.ktx2",
+        "sec_cinder_quarry_ash_emi.ktx2"
+      ]
+    },
+    {
+      "sectorId": "gale_viaduct",
+      "domain": "sec",
+      "fallbackVariant": "base",
+      "plannedFiles": [
+        "sec_gale_viaduct_base_alb.ktx2",
+        "sec_gale_viaduct_siege_alb.ktx2",
+        "sec_gale_viaduct_siege_nrm.ktx2",
+        "sec_gale_viaduct_siege_orm.ktx2"
+      ]
+    },
+    {
+      "sectorId": "rift_bastion",
+      "domain": "sec",
+      "fallbackVariant": "base",
+      "plannedFiles": [
+        "sec_rift_bastion_base_alb.ktx2",
+        "sec_rift_bastion_rift_alb.ktx2",
+        "sec_rift_bastion_rift_nrm.ktx2",
+        "sec_rift_bastion_rift_orm.ktx2",
+        "sec_rift_bastion_rift_emi.ktx2",
+        "sec_rift_bastion_rift_msk.ktx2"
+      ]
+    }
+  ]
+}

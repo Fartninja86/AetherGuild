@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -103,6 +104,8 @@ import com.example.data.ScreenOrientationPreference
 import com.example.data.SystemAuditReport
 import com.example.data.rememberHdPainter
 import com.example.model.HeroProfile
+import com.example.ui.frontier.FrontierJuiceBus
+import com.example.ui.frontier.FrontierVerticalSliceDialog
 import com.example.ui.components.DepthCameraPreset
 import com.example.ui.components.DepthParallaxStage
 import com.example.ui.components.HeroPortraitAvatar
@@ -159,7 +162,14 @@ fun GameTitleScreen(
 ) {
     var showOptionsDialog by remember { mutableStateOf(false) }
     var showSettingsDialog by remember { mutableStateOf(false) }
+    var showFrontierSlice by remember { mutableStateOf(false) }
     var confirmOverwriteSave by remember { mutableStateOf(false) }
+    val frontierJuiceBus = remember(perfState.animationsEnabled, sfxMuted) {
+        FrontierJuiceBus(
+            masterMutedProvider = { sfxMuted || musicMuted },
+            animationsEnabledProvider = { perfState.animationsEnabled }
+        )
+    }
 
     val scrimBrush = remember {
         Brush.verticalGradient(
@@ -455,6 +465,31 @@ fun GameTitleScreen(
                             }
                         }
 
+                        OutlinedButton(
+                            onClick = { showFrontierSlice = true },
+                            border = BorderStroke(1.3.dp, AmethystArcane.copy(alpha = 0.85f)),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = Color(0xBB14112B),
+                                contentColor = Color.White
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("title_frontier_slice_button")
+                        ) {
+                            Icon(Icons.Rounded.Explore, contentDescription = null, modifier = Modifier.size(18.dp), tint = AmethystArcane)
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "RIFT-SCARRED FRONTIER",
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    letterSpacing = 1.4.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = AmethystArcane
+                            )
+                        }
+
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -593,6 +628,14 @@ fun GameTitleScreen(
                     Text("Cancel")
                 }
             }
+        )
+    }
+
+    if (showFrontierSlice) {
+        FrontierVerticalSliceDialog(
+            perfState = perfState,
+            juiceBus = frontierJuiceBus,
+            onDismiss = { showFrontierSlice = false }
         )
     }
 

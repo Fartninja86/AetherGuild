@@ -51,3 +51,20 @@ fun handleFirestoreError(exception: Throwable, operationType: OperationType, pat
     Log.e("FirestoreError", "Firestore Error: $jsonString")
     return jsonString
 }
+
+fun toDegradedSyncStatus(
+    exception: Throwable,
+    operationType: OperationType,
+    path: String?
+): SyncStatus.Degraded {
+    val rootMsg = generateSequence(exception) { it.cause }
+        .firstOrNull { !it.message.isNullOrBlank() }
+        ?.message
+        ?: exception::class.simpleName
+        ?: "Cloud sync unavailable"
+    return SyncStatus.Degraded(
+        reason = rootMsg.take(140),
+        operation = operationType.value,
+        path = path
+    )
+}
