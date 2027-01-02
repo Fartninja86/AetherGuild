@@ -173,6 +173,13 @@ fun AcademyTutorialScreen(
     val accent = Color(academy.accentHex)
     var activeLab by remember { mutableStateOf<AcademyTutorialStep?>(null) }
 
+    LaunchedEffect(status.completedSteps, activeLab) {
+        val lab = activeLab
+        if (lab != null && status.completedSteps.contains(lab)) {
+            activeLab = null
+        }
+    }
+
     BackHandler(enabled = activeLab != null) {
         activeLab = null
     }
